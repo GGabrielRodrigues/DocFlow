@@ -137,6 +137,9 @@ export interface components {
       media_id: string
       user_id: string
     }
+    MergeSpeakersRequest: {
+      target_speaker_id: string
+    }
     MessageResponse: {
       message: string
     }
@@ -177,15 +180,66 @@ export interface components {
       institution: components["schemas"]["InstitutionResponse"]
       administrator: components["schemas"]["AdministratorResponse"]
     }
+    RenameSpeakerRequest: {
+      name: string
+    }
     ResetPasswordRequest: {
       token: string
       new_password: string
+    }
+    SegmentEditRequest: {
+      text?: string | null
+      speaker_id?: string | null
+    }
+    SegmentResponse: {
+      id: string
+      transcript_id: string
+      speaker_id: string | null
+      speaker: components["schemas"]["SpeakerResponse"] | null
+      start_ms: number
+      end_ms: number
+      text: string
+      confidence: number | null
+    }
+    SpeakerResponse: {
+      id: string
+      name: string
     }
     TokenResponse: {
       access_token: string
       refresh_token: string
       token_type?: string
       expires_in?: number
+    }
+    TranscriptEditResponse: {
+      id: string
+      transcript_id: string
+      editor_id: string
+      version: number
+      action: string
+      details: Record<string, unknown>
+      created_at: string
+    }
+    TranscriptEditsResponse: {
+      transcript_id: string
+      current_version: number
+      items: components["schemas"]["TranscriptEditResponse"][]
+      total: number
+    }
+    TranscriptResponse: {
+      id: string
+      media_id: string
+      language: string
+      version: number
+      speakers: components["schemas"]["SpeakerResponse"][]
+    }
+    TranscriptSegmentsResponse: {
+      transcript: components["schemas"]["TranscriptResponse"]
+      items: components["schemas"]["SegmentResponse"][]
+      total: number
+      page: number
+      page_size: number
+      total_pages: number
     }
     UploadInitRequest: {
       filename: string
@@ -854,6 +908,167 @@ export interface operations {
       }
     }
   }
+  get_transcript_endpoint_api_v1_transcripts__transcript_id__get: {
+    parameters: {
+      path: {
+        transcript_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["TranscriptResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  list_segments_api_v1_transcripts__transcript_id__segments_get: {
+    parameters: {
+      path: {
+        transcript_id: string
+      }
+      query?: {
+        page?: number
+        page_size?: number
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["TranscriptSegmentsResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  edit_segment_api_v1_transcripts__transcript_id__segments__segment_id__patch: {
+    parameters: {
+      path: {
+        transcript_id: string
+        segment_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SegmentEditRequest"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["SegmentResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  rename_speaker_api_v1_transcripts__transcript_id__speakers__speaker_id__patch: {
+    parameters: {
+      path: {
+        transcript_id: string
+        speaker_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RenameSpeakerRequest"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["SpeakerResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  merge_speakers_api_v1_transcripts__transcript_id__speakers__speaker_id__merge_post: {
+    parameters: {
+      path: {
+        transcript_id: string
+        speaker_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MergeSpeakersRequest"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["SpeakerResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  list_edits_api_v1_transcripts__transcript_id__edits_get: {
+    parameters: {
+      path: {
+        transcript_id: string
+      }
+      query?: {
+        limit?: number
+        offset?: number
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["TranscriptEditsResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
 }
 
 export interface paths {
@@ -935,6 +1150,24 @@ export interface paths {
   "/api/v1/auth/me": {
     get: operations["get_me_api_v1_auth_me_get"]
   }
+  "/api/v1/transcripts/{transcript_id}": {
+    get: operations["get_transcript_endpoint_api_v1_transcripts__transcript_id__get"]
+  }
+  "/api/v1/transcripts/{transcript_id}/segments": {
+    get: operations["list_segments_api_v1_transcripts__transcript_id__segments_get"]
+  }
+  "/api/v1/transcripts/{transcript_id}/segments/{segment_id}": {
+    patch: operations["edit_segment_api_v1_transcripts__transcript_id__segments__segment_id__patch"]
+  }
+  "/api/v1/transcripts/{transcript_id}/speakers/{speaker_id}": {
+    patch: operations["rename_speaker_api_v1_transcripts__transcript_id__speakers__speaker_id__patch"]
+  }
+  "/api/v1/transcripts/{transcript_id}/speakers/{speaker_id}/merge": {
+    post: operations["merge_speakers_api_v1_transcripts__transcript_id__speakers__speaker_id__merge_post"]
+  }
+  "/api/v1/transcripts/{transcript_id}/edits": {
+    get: operations["list_edits_api_v1_transcripts__transcript_id__edits_get"]
+  }
 }
 
 export type AdministratorRegistrationData = components["schemas"]["AdministratorRegistrationData"]
@@ -960,6 +1193,7 @@ export type MediaListResponse = components["schemas"]["MediaListResponse"]
 export type MediaResponse = components["schemas"]["MediaResponse"]
 export type MediaShareRequest = components["schemas"]["MediaShareRequest"]
 export type MediaShareResponse = components["schemas"]["MediaShareResponse"]
+export type MergeSpeakersRequest = components["schemas"]["MergeSpeakersRequest"]
 export type MessageResponse = components["schemas"]["MessageResponse"]
 export type PaginatedAuditLogsResponse = components["schemas"]["PaginatedAuditLogsResponse"]
 export type PresignPartsRequest = components["schemas"]["PresignPartsRequest"]
@@ -969,8 +1203,16 @@ export type RecordAuditLogRequest = components["schemas"]["RecordAuditLogRequest
 export type RefreshRequest = components["schemas"]["RefreshRequest"]
 export type RegistrationRequest = components["schemas"]["RegistrationRequest"]
 export type RegistrationResponse = components["schemas"]["RegistrationResponse"]
+export type RenameSpeakerRequest = components["schemas"]["RenameSpeakerRequest"]
 export type ResetPasswordRequest = components["schemas"]["ResetPasswordRequest"]
+export type SegmentEditRequest = components["schemas"]["SegmentEditRequest"]
+export type SegmentResponse = components["schemas"]["SegmentResponse"]
+export type SpeakerResponse = components["schemas"]["SpeakerResponse"]
 export type TokenResponse = components["schemas"]["TokenResponse"]
+export type TranscriptEditResponse = components["schemas"]["TranscriptEditResponse"]
+export type TranscriptEditsResponse = components["schemas"]["TranscriptEditsResponse"]
+export type TranscriptResponse = components["schemas"]["TranscriptResponse"]
+export type TranscriptSegmentsResponse = components["schemas"]["TranscriptSegmentsResponse"]
 export type UploadInitRequest = components["schemas"]["UploadInitRequest"]
 export type UploadInitResponse = components["schemas"]["UploadInitResponse"]
 export type UploadStatusResponse = components["schemas"]["UploadStatusResponse"]

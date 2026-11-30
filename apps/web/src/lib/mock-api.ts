@@ -1,14 +1,22 @@
-import { setAccessToken } from './http-client'
+import {
+  getRefreshToken,
+  notifySessionExpired,
+  setAccessToken,
+  setRefreshToken,
+  setSessionRefreshHandler,
+} from "./http-client"
 import type {
+  AuthAttemptResult,
   CreateUserWithPasswordInput,
   DocumentItem,
   DocumentStatus,
   Institution,
   MediaItem,
   MediaKind,
+  SessionTokens,
   Store,
   User,
-} from './types'
+} from "./types"
 
 export const DEMO_INSTITUTION = 'inst-demo'
 export const DEMO_ADMIN = 'user-demo-admin'
@@ -204,23 +212,57 @@ function createInitialStore(): Store {
   }
 }
 
+export interface PasswordResetEntry {
+  userId: string
+  expiresAt: number
+}
+
+export interface PasswordResetRequestResult {
+  sent: boolean
+  demoToken?: string
+}
+
 let memoryStore: Store = createInitialStore()
+let activeSessionUserId: string | null = null
+let activeSessionTokens: SessionTokens | null = null
+const passwordResetTokens = new Map<string, PasswordResetEntry>()
 
 /**
  * Verificador efêmero de credenciais de demonstração em memória.
  * Senhas nunca fazem parte da entidade `User` nem são persistidas em `localStorage`.
  */
 const demoCredentialMap = new Map<string, string>([
-  [DEMO_ADMIN, 'demo123'],
-  [DEMO_EMPLOYEE, 'demo123'],
+  [DEMO_ADMIN, "demo123"],
+  [DEMO_EMPLOYEE, "demo123"],
 ])
+
+function issueSessionTokens(user: User): SessionTokens {
+  const accessToken = `demo-jwt-${user.id}-${crypto.randomUUID().slice(0, 8)}`
+  const refreshToken = `demo-refresh-${user.id}-${crypto.randomUUID().slice(0, 8)}`
+  const expiresAt = Date.now() + 15 * 60 * 1000
+  activeSessionUserId = user.id
+  activeSessionTokens = {
+    accessToken,
+    refreshToken,
+    expiresAt,
+  }
+  setAccessToken(accessToken)
+  setRefreshToken(refreshToken)
+  setSessionRefreshHandler(() => docflowApi.refreshSession())
+  return activeSessionTokens
+}
 
 export function resetMemoryStore(): void {
   memoryStore = createInitialStore()
   demoCredentialMap.clear()
-  demoCredentialMap.set(DEMO_ADMIN, 'demo123')
-  demoCredentialMap.set(DEMO_EMPLOYEE, 'demo123')
+  demoCredentialMap.set(DEMO_ADMIN, "demo123")
+  demoCredentialMap.set(DEMO_EMPLOYEE, "demo123")
+  passwordResetTokens.clear()
+  activeSessionUserId = null
+  activeSessionTokens = null
   setAccessToken(null)
+  setRefreshToken(null)
+  setSessionRefreshHandler(null)
 }
 
 export function getStoreSnapshot(): Store {
@@ -249,35 +291,140 @@ export const docflowApi = {
     return memoryStore
   },
 
-  authenticate(email: string, password: string): User | null {
-    const normalizedEmail = email.trim().toLowerCase()
-    const user = memoryStore.users.find(
-      (item) => item.email.toLowerCase() === normalizedEmail && item.status === 'Ativo',
-    )
-    if (!user) return null
-    const expectedPassword = demoCredentialMap.get(user.id)
-    if (!expectedPassword || expectedPassword !== password) return null
+  getSessionTokens(): SessionTokens | null {
+    return activeSessionTokens
+  },
 
-    setAccessToken(`demo-jwt-${user.id}`)
-    recordAudit(user, 'Acesso realizado', 'Usuário entrou na aplicação')
-    return user
+  authenticateWithStatus(email: string, password: string): AuthAttemptResult {
+    const normalizedEmail = email.trim().toLowerCase()
+    const matchedUser = memoryStore.users.find(
+      (item) => item.email.toLowerCase() === normalizedEmail,
+    )
+    if (!matchedUser) {
+      return { user: null, reason: "invalid_credentials" }
+    }
+    const expectedPassword = demoCredentialMap.get(matchedUser.id)
+    if (!expectedPassword || expectedPassword !== password) {
+      return { user: null, reason: "invalid_credentials" }
+    }
+    if (matchedUser.status !== "Ativo") {
+      return { user: null, reason: "inactive_user" }
+    }
+
+    issueSessionTokens(matchedUser)
+    recordAudit(matchedUser, "Acesso realizado", "Usuário entrou na aplicação")
+    return { user: matchedUser }
+  },
+
+  authenticate(email: string, password: string): User | null {
+    return this.authenticateWithStatus(email, password).user
   },
 
   authenticateDemo(): User | null {
     const demoUser = memoryStore.users.find(
-      (user) => user.id === DEMO_ADMIN && user.status === 'Ativo',
+      (user) => user.id === DEMO_ADMIN && user.status === "Ativo",
     )
     if (!demoUser) return null
-    setAccessToken(`demo-jwt-${demoUser.id}`)
-    recordAudit(demoUser, 'Acesso demonstrativo', 'Sessão de demonstração iniciada')
+    issueSessionTokens(demoUser)
+    recordAudit(
+      demoUser,
+      "Acesso demonstrativo",
+      "Sessão de demonstração iniciada",
+    )
     return demoUser
+  },
+
+  refreshSession(): string | null {
+    const currentRefreshToken = getRefreshToken()
+    if (
+      !activeSessionUserId ||
+      !activeSessionTokens ||
+      !currentRefreshToken ||
+      currentRefreshToken !== activeSessionTokens.refreshToken
+    ) {
+      activeSessionUserId = null
+      activeSessionTokens = null
+      return null
+    }
+    const user = memoryStore.users.find(
+      (item) => item.id === activeSessionUserId && item.status === "Ativo",
+    )
+    if (!user) {
+      activeSessionUserId = null
+      activeSessionTokens = null
+      return null
+    }
+    const nextTokens = issueSessionTokens(user)
+    recordAudit(
+      user,
+      "Sessão renovada",
+      "Par de tokens (access_token + refresh_token) rotacionado",
+    )
+    return nextTokens.accessToken
+  },
+
+  expireSession(): void {
+    activeSessionUserId = null
+    activeSessionTokens = null
+    notifySessionExpired()
+  },
+
+  requestPasswordReset(email: string): PasswordResetRequestResult {
+    const normalizedEmail = email.trim().toLowerCase()
+    const user = memoryStore.users.find(
+      (item) =>
+        item.email.toLowerCase() === normalizedEmail && item.status === "Ativo",
+    )
+    if (!user) {
+      return { sent: true }
+    }
+    const token = `RST-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
+    passwordResetTokens.set(token, {
+      userId: user.id,
+      expiresAt: Date.now() + 60 * 60 * 1000,
+    })
+    recordAudit(
+      user,
+      "Recuperação de senha solicitada",
+      `Token de uso único enviado para ${user.email}`,
+    )
+    return { sent: true, demoToken: token }
+  },
+
+  resetPassword(token: string, newPassword: string): boolean {
+    const trimmedToken = token.trim()
+    if (!trimmedToken || newPassword.length < 6) return false
+    const entry = passwordResetTokens.get(trimmedToken)
+    if (!entry) return false
+    if (Date.now() > entry.expiresAt) {
+      passwordResetTokens.delete(trimmedToken)
+      return false
+    }
+    const user = memoryStore.users.find(
+      (item) => item.id === entry.userId && item.status === "Ativo",
+    )
+    if (!user) {
+      passwordResetTokens.delete(trimmedToken)
+      return false
+    }
+    demoCredentialMap.set(user.id, newPassword)
+    passwordResetTokens.delete(trimmedToken)
+    recordAudit(
+      user,
+      "Senha redefinida",
+      "Senha atualizada por meio de token de uso único",
+    )
+    return true
   },
 
   logout(currentUser: User | null | undefined): void {
     if (currentUser) {
-      recordAudit(currentUser, 'Sessão encerrada', 'Usuário saiu da aplicação')
+      recordAudit(currentUser, "Sessão encerrada", "Usuário saiu da aplicação")
     }
+    activeSessionUserId = null
+    activeSessionTokens = null
     setAccessToken(null)
+    setRefreshToken(null)
   },
 
   createInstitution(newInstitution: Institution): Institution {
@@ -309,16 +456,16 @@ export const docflowApi = {
         {
           id: crypto.randomUUID(),
           institutionId: user.institutionId,
-          name: 'Ata de reunião',
-          type: 'Ata',
-          description: 'Modelo base para reuniões administrativas.',
+          name: "Ata de reunião",
+          type: "Ata",
+          description: "Modelo base para reuniões administrativas.",
         },
         {
           id: crypto.randomUUID(),
           institutionId: user.institutionId,
-          name: 'Ofício institucional',
-          type: 'Ofício',
-          description: 'Modelo para comunicações oficiais.',
+          name: "Ofício institucional",
+          type: "Ofício",
+          description: "Modelo para comunicações oficiais.",
         },
       ],
       audits: [
@@ -326,14 +473,14 @@ export const docflowApi = {
           id: crypto.randomUUID(),
           institutionId: user.institutionId,
           userId: user.id,
-          action: 'Conta criada',
-          detail: 'Primeiro administrador da instituição cadastrado',
+          action: "Conta criada",
+          detail: "Primeiro administrador da instituição cadastrado",
           date: new Date().toISOString(),
         },
         ...memoryStore.audits,
       ],
     }
-    setAccessToken(`demo-jwt-${user.id}`)
+    issueSessionTokens(user)
     return user
   },
 

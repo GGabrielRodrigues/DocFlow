@@ -1,4 +1,4 @@
-import { env } from './env'
+import { env } from "./env"
 
 export interface FieldValidationError {
   field: string
@@ -29,8 +29,10 @@ export class ApiProblemError extends Error {
   readonly errors: FieldValidationError[]
 
   constructor(problem: ProblemDetails) {
-    super(problem.detail || problem.title || 'Erro ao comunicar com o servidor.')
-    this.name = 'ApiProblemError'
+    super(
+      problem.detail || problem.title || "Erro ao comunicar com o servidor.",
+    )
+    this.name = "ApiProblemError"
     this.type = problem.type
     this.title = problem.title
     this.status = problem.status
@@ -41,15 +43,21 @@ export class ApiProblemError extends Error {
   }
 }
 
-export interface HttpRequestOptions extends Omit<RequestInit, 'body'> {
+export interface HttpRequestOptions extends Omit<RequestInit, "body"> {
   body?: unknown
   params?: Record<string, string | number | boolean | undefined>
+  skipAuthRefresh?: boolean
 }
 
 export type ErrorListener = (error: ApiProblemError) => void
+export type SessionExpiredListener = () => void
+export type SessionRefreshHandler = () => Promise<string | null> | string | null
 
 let inMemoryAccessToken: string | null = null
+let inMemoryRefreshToken: string | null = null
+let refreshHandler: SessionRefreshHandler | null = null
 const errorListeners = new Set<ErrorListener>()
+const sessionExpiredListeners = new Set<SessionExpiredListener>()
 
 export function setAccessToken(token: string | null): void {
   inMemoryAccessToken = token
@@ -57,6 +65,20 @@ export function setAccessToken(token: string | null): void {
 
 export function getAccessToken(): string | null {
   return inMemoryAccessToken
+}
+
+export function setRefreshToken(token: string | null): void {
+  inMemoryRefreshToken = token
+}
+
+export function getRefreshToken(): string | null {
+  return inMemoryRefreshToken
+}
+
+export function setSessionRefreshHandler(
+  handler: SessionRefreshHandler | null,
+): void {
+  refreshHandler = handler
 }
 
 export function onGlobalApiError(listener: ErrorListener): () => void {
@@ -72,16 +94,31 @@ export function notifyGlobalApiError(error: ApiProblemError): void {
   }
 }
 
+export function onSessionExpired(listener: SessionExpiredListener): () => void {
+  sessionExpiredListeners.add(listener)
+  return () => {
+    sessionExpiredListeners.delete(listener)
+  }
+}
+
+export function notifySessionExpired(): void {
+  inMemoryAccessToken = null
+  inMemoryRefreshToken = null
+  for (const listener of sessionExpiredListeners) {
+    listener()
+  }
+}
+
 function buildUrl(
   baseUrl: string,
   path: string,
   params?: Record<string, string | number | boolean | undefined>,
 ): string {
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`
   const url = new URL(`${baseUrl}${normalizedPath}`)
   if (params) {
     for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== '') {
+      if (value !== undefined && value !== "") {
         url.searchParams.set(key, String(value))
       }
     }
@@ -89,24 +126,37 @@ function buildUrl(
   return url.toString()
 }
 
-export async function httpRequest<T>(path: string, options: HttpRequestOptions = {}): Promise<T> {
-  const { body, params, headers: customHeaders, ...rest } = options
+export async function httpRequest<T>(
+  path: string,
+  options: HttpRequestOptions = {},
+): Promise<T> {
+  const {
+    body,
+    params,
+    headers: customHeaders,
+    skipAuthRefresh,
+    ...rest
+  } = options
   const requestId = crypto.randomUUID()
   const headers = new Headers(customHeaders)
 
-  headers.set('Accept', 'application/json, application/problem+json')
-  headers.set('X-Request-ID', requestId)
+  headers.set("Accept", "application/json, application/problem+json")
+  headers.set("X-Request-ID", requestId)
 
-  if (inMemoryAccessToken && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${inMemoryAccessToken}`)
+  if (inMemoryAccessToken && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${inMemoryAccessToken}`)
   }
 
   let serializedBody: BodyInit | undefined
   if (body !== undefined) {
-    if (body instanceof FormData || body instanceof Blob || typeof body === 'string') {
+    if (
+      body instanceof FormData ||
+      body instanceof Blob ||
+      typeof body === "string"
+    ) {
       serializedBody = body
     } else {
-      headers.set('Content-Type', 'application/json; charset=utf-8')
+      headers.set("Content-Type", "application/json; charset=utf-8")
       serializedBody = JSON.stringify(body)
     }
   }
@@ -120,37 +170,51 @@ export async function httpRequest<T>(path: string, options: HttpRequestOptions =
     })
   } catch {
     const networkError = new ApiProblemError({
-      type: 'https://api.docflow.com.br/errors/network-error',
-      title: 'Falha de conexão com a API',
+      type: "https://api.docflow.com.br/errors/network-error",
+      title: "Falha de conexão com a API",
       status: 0,
-      detail: 'Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.',
+      detail:
+        "Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.",
       request_id: requestId,
     })
     notifyGlobalApiError(networkError)
     throw networkError
   }
 
+  if (response.status === 401 && !skipAuthRefresh && refreshHandler) {
+    const refreshedAccessToken = await Promise.resolve(refreshHandler()).catch(
+      () => null,
+    )
+    if (refreshedAccessToken) {
+      return httpRequest<T>(path, {
+        ...options,
+        skipAuthRefresh: true,
+      })
+    }
+    notifySessionExpired()
+  }
+
   if (response.status === 204) {
     return undefined as T
   }
 
-  const contentType = response.headers.get('content-type') ?? ''
-  const isJson = contentType.includes('json')
+  const contentType = response.headers.get("content-type") ?? ""
+  const isJson = contentType.includes("json")
   const payload = isJson ? await response.json().catch(() => null) : null
 
   if (!response.ok) {
     const problem: ProblemDetails =
-      payload && typeof payload === 'object' && 'title' in payload
+      payload && typeof payload === "object" && "title" in payload
         ? (payload as ProblemDetails)
         : {
-            type: 'https://api.docflow.com.br/errors/http-error',
+            type: "https://api.docflow.com.br/errors/http-error",
             title: `Erro HTTP ${response.status}`,
             status: response.status,
             detail:
-              payload && typeof payload === 'object' && 'detail' in payload
+              payload && typeof payload === "object" && "detail" in payload
                 ? String((payload as { detail: unknown }).detail)
-                : 'Ocorreu um erro inesperado ao processar a solicitação.',
-            request_id: response.headers.get('x-request-id') ?? requestId,
+                : "Ocorreu um erro inesperado ao processar a solicitação.",
+            request_id: response.headers.get("x-request-id") ?? requestId,
           }
 
     const apiError = new ApiProblemError(problem)
@@ -162,14 +226,27 @@ export async function httpRequest<T>(path: string, options: HttpRequestOptions =
 }
 
 export const httpClient = {
-  get: <T>(path: string, options?: Omit<HttpRequestOptions, 'method' | 'body'>) =>
-    httpRequest<T>(path, { ...options, method: 'GET' }),
-  post: <T>(path: string, body?: unknown, options?: Omit<HttpRequestOptions, 'method' | 'body'>) =>
-    httpRequest<T>(path, { ...options, method: 'POST', body }),
-  put: <T>(path: string, body?: unknown, options?: Omit<HttpRequestOptions, 'method' | 'body'>) =>
-    httpRequest<T>(path, { ...options, method: 'PUT', body }),
-  patch: <T>(path: string, body?: unknown, options?: Omit<HttpRequestOptions, 'method' | 'body'>) =>
-    httpRequest<T>(path, { ...options, method: 'PATCH', body }),
-  delete: <T>(path: string, options?: Omit<HttpRequestOptions, 'method' | 'body'>) =>
-    httpRequest<T>(path, { ...options, method: 'DELETE' }),
+  get: <T>(
+    path: string,
+    options?: Omit<HttpRequestOptions, "method" | "body">,
+  ) => httpRequest<T>(path, { ...options, method: "GET" }),
+  post: <T>(
+    path: string,
+    body?: unknown,
+    options?: Omit<HttpRequestOptions, "method" | "body">,
+  ) => httpRequest<T>(path, { ...options, method: "POST", body }),
+  put: <T>(
+    path: string,
+    body?: unknown,
+    options?: Omit<HttpRequestOptions, "method" | "body">,
+  ) => httpRequest<T>(path, { ...options, method: "PUT", body }),
+  patch: <T>(
+    path: string,
+    body?: unknown,
+    options?: Omit<HttpRequestOptions, "method" | "body">,
+  ) => httpRequest<T>(path, { ...options, method: "PATCH", body }),
+  delete: <T>(
+    path: string,
+    options?: Omit<HttpRequestOptions, "method" | "body">,
+  ) => httpRequest<T>(path, { ...options, method: "DELETE" }),
 }

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react"
+import { type ReactNode, useEffect, useMemo, useState } from "react"
 import { Icon, type IconName } from "@/components/Icon"
 import { Brand, SkipLink, Toast } from "@/components/ui"
 import { firstName, initials, shortRole } from "@/lib/formatters"
-import { onGlobalApiError } from "@/lib/http-client"
+import { onGlobalApiError, onSessionExpired } from "@/lib/http-client"
 import { docflowApi } from "@/lib/mock-api"
 import { useMutation, useQuery, useQueryClient } from "@/lib/query"
 import { Navigate, Route, Routes, useLocation, useNavigate } from "@/lib/router"
@@ -14,14 +14,16 @@ import type {
   Institution,
   MediaItem,
   Page,
+  Role,
   Store,
+  User,
 } from "@/lib/types"
 import { AuditPage } from "@/modules/admin/AuditPage"
 import { DashboardPage } from "@/modules/admin/DashboardPage"
 import { GlobalSearchModal } from "@/modules/admin/GlobalSearchModal"
 import { InstitutionPage } from "@/modules/admin/InstitutionPage"
 import { UsersPage } from "@/modules/admin/UsersPage"
-import { AuthFlow } from "@/modules/auth/AuthFlow"
+import { AuthFlow, type LoginAttemptOutcome } from "@/modules/auth/AuthFlow"
 import { DocumentFormPage } from "@/modules/documents/DocumentFormPage"
 import { DocumentsPage } from "@/modules/documents/DocumentsPage"
 import { ValidationsPage } from "@/modules/documents/ValidationsPage"
@@ -100,6 +102,26 @@ const pageToPath: Record<Page, string> = {
   users: "/users",
 }
 
+export interface ProtectedRouteProps {
+  user: User | undefined
+  allowedRoles?: Role[]
+  children: ReactNode
+}
+
+export function ProtectedRoute({
+  user,
+  allowedRoles,
+  children,
+}: ProtectedRouteProps) {
+  if (!user || user.status !== "Ativo") {
+    return <Navigate to="/" replace />
+  }
+  if (allowedRoles && !allowedRoles.includes(user.role)) {
+    return <Navigate to="/" replace />
+  }
+  return <>{children}</>
+}
+
 export function AppShell() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -124,6 +146,36 @@ export function AppShell() {
       setToast(apiError.detail || apiError.title)
     })
   }, [])
+
+  useEffect(() => {
+    return onSessionExpired(() => {
+      setCurrentUserId(null)
+      setAuthView("login")
+      setSidebarOpen(false)
+      setSearchOpen(false)
+      navigate("/")
+      setToast("Sua sessão expirou. Faça login novamente para continuar.")
+    })
+  }, [navigate])
+
+  useEffect(() => {
+    if (!currentUserId) return
+    const timer = window.setInterval(() => {
+      const tokens = docflowApi.getSessionTokens()
+      if (!tokens) return
+      if (Date.now() >= tokens.expiresAt - 60 * 1000) {
+        const refreshed = docflowApi.refreshSession()
+        if (!refreshed) {
+          docflowApi.expireSession()
+        } else {
+          queryClient.setQueryData(["docflow-store"], {
+            ...docflowApi.getStore(),
+          })
+        }
+      }
+    }, 60 * 1000)
+    return () => window.clearInterval(timer)
+  }, [currentUserId, queryClient])
 
   useEffect(() => {
     if (!toast) return
@@ -183,11 +235,14 @@ export function AppShell() {
     setSidebarOpen(false)
   }
 
-  const login = (email: string, password: string): boolean => {
-    const user = docflowApi.authenticate(email, password)
-    if (!user) return false
+  const login = (email: string, password: string): LoginAttemptOutcome => {
+    const attempt = docflowApi.authenticateWithStatus(email, password)
+    if (attempt.reason === "inactive_user") {
+      return "inactive_user"
+    }
+    if (!attempt.user) return false
     refreshStore()
-    setCurrentUserId(user.id)
+    setCurrentUserId(attempt.user.id)
     navigate("/")
     return true
   }
@@ -334,6 +389,21 @@ export function AppShell() {
             setPendingInstitutionId(null)
             navigate("/")
             notify("Instituição e conta criadas com sucesso.")
+          }}
+          onRequestPasswordReset={(email) => {
+            const result = docflowApi.requestPasswordReset(email)
+            refreshStore()
+            return result
+          }}
+          onResetPassword={(token, newPassword) => {
+            const ok = docflowApi.resetPassword(token, newPassword)
+            if (ok) {
+              refreshStore()
+              notify(
+                "Senha redefinida com sucesso. Faça login com sua nova senha.",
+              )
+            }
+            return ok
           }}
         />
         <Toast message={toast} onDismiss={() => setToast("")} />
@@ -575,11 +645,12 @@ export function AppShell() {
             <Route
               path="/audit"
               element={
-                isAdmin ? (
+                <ProtectedRoute
+                  user={currentUser}
+                  allowedRoles={["Administrador da instituição"]}
+                >
                   <AuditPage audits={scopedAudits} users={store.users} />
-                ) : (
-                  <Navigate to="/" replace />
-                )
+                </ProtectedRoute>
               }
             />
             <Route
@@ -595,15 +666,16 @@ export function AppShell() {
             <Route
               path="/users"
               element={
-                isAdmin ? (
+                <ProtectedRoute
+                  user={currentUser}
+                  allowedRoles={["Administrador da instituição"]}
+                >
                   <UsersPage
                     users={scopedUsers}
                     currentUser={currentUser}
                     save={(userInput) => saveEmployeeMutation.mutate(userInput)}
                   />
-                ) : (
-                  <Navigate to="/" replace />
-                )
+                </ProtectedRoute>
               }
             />
             <Route path="*" element={<Navigate to="/" replace />} />
