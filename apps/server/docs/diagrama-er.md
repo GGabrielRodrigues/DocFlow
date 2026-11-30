@@ -85,7 +85,9 @@ erDiagram
   MEDIA ||--o{ JOB : "processada por"
   TRANSCRIPT ||--o{ SPEAKER : "identifica"
   TRANSCRIPT ||--o{ TRANSCRIPT_SEGMENT : "contem"
+  TRANSCRIPT ||--o{ TRANSCRIPT_EDIT : "versiona edicoes"
   SPEAKER ||--o{ TRANSCRIPT_SEGMENT : "fala em"
+  USER ||--o{ TRANSCRIPT_EDIT : "edita"
 
   MEDIA {
     uuid id PK
@@ -143,26 +145,35 @@ erDiagram
     uuid id PK
     uuid institution_id FK
     uuid transcript_id FK
-    string speaker_label "Ex: Falante 1 (RN-17)"
-    string display_name "Nome renomeado pelo humano (RF-11)"
-    int speaking_order
-    timestamp updated_at
+    string name "Rotulo neutro ate edicao humana (RN-17)"
+    uuid merged_into_id FK "Falante canonico se mesclado"
+    timestamp created_at
   }
 
   TRANSCRIPT_SEGMENT {
     uuid id PK
     uuid institution_id FK
     uuid transcript_id FK
-    uuid speaker_id FK
-    int segment_index
+    uuid speaker_id FK "Nullable"
     int start_ms "Inicio em ms"
     int end_ms "Fim em ms"
-    text content "Texto editavel"
+    text text "Texto editavel"
     float confidence "0.0 a 1.0 (RF-14)"
-    boolean is_edited
-    timestamp updated_at
+  }
+
+  TRANSCRIPT_EDIT {
+    uuid id PK
+    uuid institution_id FK
+    uuid transcript_id FK
+    uuid editor_id FK
+    int version "Unica por transcricao"
+    string action "SEGMENT_UPDATED | SPEAKER_RENAMED | SPEAKERS_MERGED"
+    json details "Diferencas e IDs afetados"
+    timestamp created_at "Append-only"
   }
 ```
+
+Cada edição altera a versão atual da transcrição e grava, na mesma transação, o histórico da mudança e um evento append-only em `AUDIT_LOG`. A renomeação atualiza o registro `SPEAKER`, portanto todos os trechos que referenciam esse falante passam a exibir o novo nome. Mesclar falantes reatribui os trechos ao destino e preserva a origem com `merged_into_id`.
 
 ---
 

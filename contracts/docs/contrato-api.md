@@ -168,9 +168,10 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 | `POST` | `/api/v1/media/{media_id}/transcribe` | Autenticado | Solicita transcrição em `pt-BR` com diarização (retorna `202 Accepted` com o `Job`, `RF-10`). |
 | `GET` | `/api/v1/transcripts/{transcript_id}` | Autenticado | Retorna metadados da transcrição e lista de `Speaker`s identificados. |
 | `GET` | `/api/v1/transcripts/{transcript_id}/segments` | Autenticado | Lista trechos (`TranscriptSegment`) paginados com `start_ms`, `end_ms`, `speaker_id`, `content` e `confidence` (`RF-12`, `RF-14`). |
-| `PATCH` | `/api/v1/transcripts/{transcript_id}/segments/{segment_id}` | Autenticado | Corrige o texto de um trecho ou altera o falante atribuído a ele (`RF-12`). |
-| `PATCH` | `/api/v1/transcripts/{transcript_id}/speakers/{speaker_id}` | Autenticado | Renomeia um falante (ex.: `"Falante 1"` → `"Marina"`), propagando em todos os trechos (`RF-11`, `RN-17`). |
-| `POST` | `/api/v1/transcripts/{transcript_id}/speakers/merge` | Autenticado | Mescla dois falantes duplicados em um único `speaker_id`. |
+| `PATCH` | `/api/v1/transcripts/{transcript_id}/segments/{segment_id}` | Autenticado | Corrige o texto de um trecho e/ou altera seu `speaker_id`; edições exigem falante da mesma transcrição (`RF-12`). |
+| `PATCH` | `/api/v1/transcripts/{transcript_id}/speakers/{speaker_id}` | Autenticado | Renomeia um falante (ex.: `"Falante 1"` → `"Marina"`); os trechos refletem o nome pelo vínculo do falante (`RF-11`, `RN-17`). |
+| `POST` | `/api/v1/transcripts/{transcript_id}/speakers/{speaker_id}/merge` | Autenticado | Reatribui trechos do falante origem ao destino e marca a origem como mesclada. |
+| `GET` | `/api/v1/transcripts/{transcript_id}/edits` | Autenticado | Consulta versões numeradas das edições e respectivos autores/detalhes; cada alteração também gera evento append-only de auditoria. |
 | `GET` | `/api/v1/transcripts/{transcript_id}/export` | Autenticado | Exporta a transcrição em `?format=txt|docx|srt|vtt` (`RF-13`). |
 
 ### 5.6. Modelos de Documento (`templates`)
