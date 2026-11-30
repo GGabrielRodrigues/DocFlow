@@ -462,9 +462,9 @@ Depende de BE-23. Gerar cliente TS a partir do OpenAPI (`orval`/`openapi-typescr
 
 ### FE-04 · Cadastro de instituição, login e recuperação de senha `[M1][frontend][feature][M]`
 Cobre RF-01, RF-02. Depende de BE-04, BE-05.
-- [ ] Fluxos de cadastro, login, esqueci/redefinir senha
-- [ ] Renovação de sessão e redirecionamento ao expirar
-- [ ] Rotas protegidas por perfil
+- [x] Fluxos de cadastro, login, esqueci/redefinir senha
+- [x] Renovação de sessão e redirecionamento ao expirar
+- [x] Rotas protegidas por perfil
 
 ### FE-05 · Gestão de usuários (administrador) `[M1][frontend][feature][M]`
 Cobre RF-03. Depende de BE-06.

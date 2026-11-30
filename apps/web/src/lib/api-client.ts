@@ -1,12 +1,22 @@
 import type {
   AuditLogItemResponse,
+  CompleteUploadRequest,
+  CreateJobRequest,
   ForgotPasswordRequest,
+  JobListResponse,
+  JobResponse,
   LivenessResponse,
   LoginRequest,
   LogoutRequest,
   MeResponse,
+  MediaDetailResponse,
+  MediaListResponse,
+  MediaShareRequest,
+  MediaShareResponse,
   MessageResponse,
   PaginatedAuditLogsResponse,
+  PresignPartsRequest,
+  PresignPartsResponse,
   ReadinessResponse,
   RecordAuditLogRequest,
   RefreshRequest,
@@ -14,6 +24,9 @@ import type {
   RegistrationResponse,
   ResetPasswordRequest,
   TokenResponse,
+  UploadInitRequest,
+  UploadInitResponse,
+  UploadStatusResponse,
   operations,
   paths,
 } from "./api-schema.gen"
@@ -131,6 +144,14 @@ export type AuditListQuery = NonNullable<
   operations["list_audit_logs_api_v1_audit_get"]["parameters"]["query"]
 >
 
+export type MediaListQuery = NonNullable<
+  operations["list_media_api_v1_media_get"]["parameters"]["query"]
+>
+
+export type JobListQuery = NonNullable<
+  operations["list_jobs_api_v1_jobs_get"]["parameters"]["query"]
+>
+
 /**
  * Cliente de API de alto nível tipado a partir do esquema OpenAPI (`contracts/openapi.json`).
  */
@@ -160,6 +181,82 @@ export const docflowTypedApi = {
       openapiRequest("/api/v1/auth/reset-password", "post", { body }),
     getMe: (): Promise<MeResponse> =>
       openapiRequest("/api/v1/auth/me", "get"),
+  },
+  media: {
+    initUpload: (body: UploadInitRequest): Promise<UploadInitResponse> =>
+      openapiRequest("/api/v1/media/uploads/init", "post", { body }),
+    presignParts: (
+      mediaId: string,
+      body: PresignPartsRequest,
+    ): Promise<PresignPartsResponse> =>
+      openapiRequest("/api/v1/media/{media_id}/uploads/presign-parts", "post", {
+        pathParams: { media_id: mediaId },
+        body,
+      }),
+    completeUpload: (
+      mediaId: string,
+      body: CompleteUploadRequest,
+    ): Promise<UploadStatusResponse> =>
+      openapiRequest("/api/v1/media/{media_id}/uploads/complete", "post", {
+        pathParams: { media_id: mediaId },
+        body,
+      }),
+    abortUpload: (mediaId: string): Promise<void> =>
+      openapiRequest("/api/v1/media/{media_id}/uploads/abort", "post", {
+        pathParams: { media_id: mediaId },
+      }),
+    listMedia: (query?: MediaListQuery): Promise<MediaListResponse> =>
+      openapiRequest("/api/v1/media", "get", { query }),
+    getMedia: (mediaId: string): Promise<MediaDetailResponse> =>
+      openapiRequest("/api/v1/media/{media_id}", "get", {
+        pathParams: { media_id: mediaId },
+      }),
+    deleteMedia: (mediaId: string): Promise<void> =>
+      openapiRequest("/api/v1/media/{media_id}", "delete", {
+        pathParams: { media_id: mediaId },
+      }),
+    shareMedia: (
+      mediaId: string,
+      body: MediaShareRequest,
+    ): Promise<MediaShareResponse> =>
+      openapiRequest("/api/v1/media/{media_id}/shares", "post", {
+        pathParams: { media_id: mediaId },
+        body,
+      }),
+    unshareMedia: (mediaId: string, userId: string): Promise<void> =>
+      openapiRequest("/api/v1/media/{media_id}/shares/{user_id}", "delete", {
+        pathParams: { media_id: mediaId, user_id: userId },
+      }),
+  },
+  jobs: {
+    listJobs: (query?: JobListQuery): Promise<JobListResponse> =>
+      openapiRequest("/api/v1/jobs", "get", { query }),
+    createJob: (
+      body: CreateJobRequest,
+      idempotencyKey?: string,
+    ): Promise<JobResponse> =>
+      openapiRequest("/api/v1/jobs", "post", {
+        body,
+        headers: idempotencyKey
+          ? { "Idempotency-Key": idempotencyKey }
+          : undefined,
+      }),
+    getJob: (jobId: string): Promise<JobResponse> =>
+      openapiRequest("/api/v1/jobs/{job_id}", "get", {
+        pathParams: { job_id: jobId },
+      }),
+    cancelJob: (jobId: string): Promise<JobResponse> =>
+      openapiRequest("/api/v1/jobs/{job_id}/cancel", "post", {
+        pathParams: { job_id: jobId },
+      }),
+    retryJob: (jobId: string): Promise<JobResponse> =>
+      openapiRequest("/api/v1/jobs/{job_id}/retry", "post", {
+        pathParams: { job_id: jobId },
+      }),
+    reprocessJob: (jobId: string): Promise<JobResponse> =>
+      openapiRequest("/api/v1/jobs/{job_id}/reprocess", "post", {
+        pathParams: { job_id: jobId },
+      }),
   },
   audit: {
     listAuditLogs: (

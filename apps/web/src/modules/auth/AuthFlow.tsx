@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react"
 import { Icon } from "@/components/Icon"
 import { Brand, Button, Field, SelectField, SkipLink } from "@/components/ui"
+import type { PasswordResetRequestResult } from "@/lib/mock-api"
 import type {
   AuthView,
   CreateUserWithPasswordInput,
@@ -8,15 +9,19 @@ import type {
   Store,
 } from "@/lib/types"
 
+export type LoginAttemptOutcome = boolean | "inactive_user"
+
 export interface AuthFlowProps {
   view: AuthView
   setView: (view: AuthView) => void
   store: Store
-  login: (email: string, password: string) => boolean
+  login: (email: string, password: string) => LoginAttemptOutcome
   demoLogin: () => void
   pendingInstitutionId: string | null
   onInstitutionCreated: (institution: Institution) => void
   onAdminCreated: (user: CreateUserWithPasswordInput) => void
+  onRequestPasswordReset?: (email: string) => PasswordResetRequestResult
+  onResetPassword?: (token: string, newPassword: string) => boolean
 }
 
 export function AuthFlow({
@@ -28,7 +33,11 @@ export function AuthFlow({
   pendingInstitutionId,
   onInstitutionCreated,
   onAdminCreated,
+  onRequestPasswordReset,
+  onResetPassword,
 }: AuthFlowProps) {
+  const [recoveryTokenHint, setRecoveryTokenHint] = useState("")
+
   return (
     <div className="auth">
       <SkipLink targetId="main-content" />
@@ -74,6 +83,20 @@ export function AuthFlow({
         )}
         {view === "login" && (
           <Login setView={setView} login={login} demoLogin={demoLogin} />
+        )}
+        {view === "forgot-password" && (
+          <ForgotPassword
+            setView={setView}
+            onRequestPasswordReset={onRequestPasswordReset}
+            onTokenIssued={(token) => setRecoveryTokenHint(token)}
+          />
+        )}
+        {view === "reset-password" && (
+          <ResetPassword
+            setView={setView}
+            initialToken={recoveryTokenHint}
+            onResetPassword={onResetPassword}
+          />
         )}
         {view === "institution" && (
           <InstitutionSignup
@@ -166,7 +189,7 @@ function DemoAccess({ onClick }: DemoAccessProps) {
 
 interface LoginProps {
   setView: (view: AuthView) => void
-  login: (email: string, password: string) => boolean
+  login: (email: string, password: string) => LoginAttemptOutcome
   demoLogin: () => void
 }
 
@@ -177,7 +200,14 @@ function Login({ setView, login, demoLogin }: LoginProps) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (!login(email, password)) {
+    const result = login(email, password)
+    if (result === "inactive_user") {
+      setError(
+        "Sua conta está inativa. Contate o administrador da instituição (RN-04).",
+      )
+      return
+    }
+    if (!result) {
       setError(
         "E-mail ou senha inválidos. Verifique os dados e tente novamente.",
       )
@@ -224,6 +254,21 @@ function Login({ setView, login, demoLogin }: LoginProps) {
           }}
           required
         />
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "flex-end",
+            marginTop: "-4px",
+          }}
+        >
+          <button
+            type="button"
+            className="text-link"
+            onClick={() => setView("forgot-password")}
+          >
+            Esqueci minha senha
+          </button>
+        </div>
         <Button type="submit" className="button--full" icon="arrow">
           Entrar
         </Button>
@@ -235,6 +280,210 @@ function Login({ setView, login, demoLogin }: LoginProps) {
         </button>
       </p>
       <DemoAccess onClick={demoLogin} />
+    </div>
+  )
+}
+
+interface ForgotPasswordProps {
+  setView: (view: AuthView) => void
+  onRequestPasswordReset?: (email: string) => PasswordResetRequestResult
+  onTokenIssued: (token: string) => void
+}
+
+function ForgotPassword({
+  setView,
+  onRequestPasswordReset,
+  onTokenIssued,
+}: ForgotPasswordProps) {
+  const [email, setEmail] = useState("")
+  const [error, setError] = useState("")
+  const [submitted, setSubmitted] = useState(false)
+  const [issuedToken, setIssuedToken] = useState("")
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault()
+    if (!/\S+@\S+\.\S+/.test(email.trim())) {
+      setError("Informe um e-mail institucional válido.")
+      return
+    }
+    const result = onRequestPasswordReset
+      ? onRequestPasswordReset(email.trim())
+      : { sent: true }
+    const token = result.demoToken ?? ""
+    setIssuedToken(token)
+    onTokenIssued(token)
+    setSubmitted(true)
+  }
+
+  return (
+    <div className="auth-card">
+      <button
+        type="button"
+        className="back-link"
+        onClick={() => setView("login")}
+      >
+        ← Voltar para o login
+      </button>
+      <span className="eyebrow">RECUPERAÇÃO DE ACESSO (RF-02)</span>
+      <h2>Esqueceu sua senha?</h2>
+      <p className="muted">
+        Informe seu e-mail institucional para receber um código de uso único de
+        redefinição de senha.
+      </p>
+      {!submitted ? (
+        <form className="form-stack" onSubmit={handleSubmit}>
+          <Field
+            label="E-mail institucional"
+            type="email"
+            placeholder="voce@instituicao.org"
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value)
+              setError("")
+            }}
+            error={error}
+            required
+          />
+          <Button type="submit" className="button--full" icon="arrow">
+            Enviar instruções de recuperação
+          </Button>
+        </form>
+      ) : (
+        <div className="form-stack" role="status" aria-live="polite">
+          <div className="role-note">
+            <Icon name="check" size={20} />
+            <span>
+              <strong>Solicitação processada</strong>
+              <small>
+                Se o e-mail <strong>{email}</strong> pertencer a uma conta
+                ativa, um código de uso único foi enviado.
+              </small>
+              {issuedToken && (
+                <small style={{ display: "block", marginTop: "6px" }}>
+                  Código de recuperação (demonstração):{" "}
+                  <strong data-testid="recovery-demo-token">
+                    {issuedToken}
+                  </strong>
+                </small>
+              )}
+            </span>
+          </div>
+          <Button
+            className="button--full"
+            icon="arrow"
+            onClick={() => setView("reset-password")}
+          >
+            Redefinir senha agora
+          </Button>
+        </div>
+      )}
+      <p className="auth-switch">
+        Já possui um código?{" "}
+        <button type="button" onClick={() => setView("reset-password")}>
+          Informar código e nova senha
+        </button>
+      </p>
+    </div>
+  )
+}
+
+interface ResetPasswordProps {
+  setView: (view: AuthView) => void
+  initialToken: string
+  onResetPassword?: (token: string, newPassword: string) => boolean
+}
+
+function ResetPassword({
+  setView,
+  initialToken,
+  onResetPassword,
+}: ResetPasswordProps) {
+  const [token, setToken] = useState(initialToken)
+  const [password, setPassword] = useState("")
+  const [confirm, setConfirm] = useState("")
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [formError, setFormError] = useState("")
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault()
+    const next: Record<string, string> = {}
+    if (!token.trim()) {
+      next.token = "Informe o código de recuperação."
+    }
+    if (password.length < 6) {
+      next.password = "A nova senha deve ter pelo menos 6 caracteres."
+    }
+    if (confirm !== password) {
+      next.confirm = "A confirmação de senha não confere."
+    }
+    setErrors(next)
+    setFormError("")
+    if (Object.keys(next).length > 0) return
+
+    const ok = onResetPassword ? onResetPassword(token.trim(), password) : false
+    if (!ok) {
+      setFormError(
+        "Código de recuperação inválido, expirado ou já utilizado. Solicite um novo código.",
+      )
+      return
+    }
+    setView("login")
+  }
+
+  return (
+    <div className="auth-card">
+      <button
+        type="button"
+        className="back-link"
+        onClick={() => setView("forgot-password")}
+      >
+        ← Voltar
+      </button>
+      <span className="eyebrow">REDEFINIR SENHA (RF-02)</span>
+      <h2>Crie uma nova senha</h2>
+      <p className="muted">
+        Utilize o código de uso único recebido por e-mail para definir sua nova
+        credencial.
+      </p>
+      <form className="form-stack" onSubmit={handleSubmit}>
+        {formError && (
+          <div className="form-alert" role="alert">
+            {formError}
+          </div>
+        )}
+        <Field
+          label="Código de recuperação"
+          placeholder="Ex.: RST-1A2B3C4D"
+          value={token}
+          onChange={(event) => {
+            setToken(event.target.value)
+            setFormError("")
+          }}
+          error={errors.token}
+          required
+        />
+        <Field
+          label="Nova senha"
+          type="password"
+          placeholder="Mínimo de 6 caracteres"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          error={errors.password}
+          required
+        />
+        <Field
+          label="Confirmar nova senha"
+          type="password"
+          placeholder="Repita a nova senha"
+          value={confirm}
+          onChange={(event) => setConfirm(event.target.value)}
+          error={errors.confirm}
+          required
+        />
+        <Button type="submit" className="button--full" icon="check">
+          Salvar nova senha
+        </Button>
+      </form>
     </div>
   )
 }
@@ -270,6 +519,20 @@ function InstitutionSignup({ store, setView, submit }: InstitutionSignupProps) {
     ) {
       next.email = "Já existe uma instituição com este e-mail."
     }
+
+    const cnpjDigits = form.cnpj.replace(/\D/g, "")
+    if (form.cnpj.trim()) {
+      if (cnpjDigits.length !== 14) {
+        next.cnpj = "Informe um CNPJ válido com 14 dígitos."
+      } else if (
+        store.institutions.some(
+          (item) => item.cnpj.replace(/\D/g, "") === cnpjDigits,
+        )
+      ) {
+        next.cnpj = "Já existe uma instituição cadastrada com este CNPJ."
+      }
+    }
+
     setErrors(next)
     if (Object.keys(next).length) return
     submit({
@@ -330,6 +593,7 @@ function InstitutionSignup({ store, setView, submit }: InstitutionSignupProps) {
           placeholder="00.000.000/0000-00"
           value={form.cnpj}
           onChange={(event) => setForm({ ...form, cnpj: event.target.value })}
+          error={errors.cnpj}
         />
         <Field
           label="E-mail institucional"

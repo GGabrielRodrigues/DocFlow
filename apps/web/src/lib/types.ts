@@ -12,7 +12,24 @@ export type Page =
   | 'institution'
   | 'users'
 
-export type AuthView = 'welcome' | 'login' | 'institution' | 'first-user'
+export type AuthView =
+  | "welcome"
+  | "login"
+  | "institution"
+  | "first-user"
+  | "forgot-password"
+  | "reset-password"
+
+export interface SessionTokens {
+  accessToken: string
+  refreshToken: string
+  expiresAt: number
+}
+
+export interface AuthAttemptResult {
+  user: User | null
+  reason?: "invalid_credentials" | "inactive_user"
+}
 
 export type DocumentStatus = 'Rascunho' | 'Em validação' | 'Aprovado' | 'Devolvido'
 
