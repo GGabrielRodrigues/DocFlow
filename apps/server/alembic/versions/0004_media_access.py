@@ -18,7 +18,13 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.add_column("media", sa.Column("author_id", sa.String(length=36), nullable=True))
     op.create_index("ix_media_author_id", "media", ["author_id"])
-    op.create_foreign_key("fk_media_author_id", "media", "users", ["author_id"], ["id"])
+    with op.batch_alter_table("media") as batch_op:
+        batch_op.create_foreign_key(
+            "fk_media_author_id",
+            "users",
+            ["author_id"],
+            ["id"],
+        )
     op.create_table(
         "media_shares",
         sa.Column("id", sa.String(length=36), nullable=False),
@@ -37,6 +43,7 @@ def downgrade() -> None:
     op.drop_index("ix_media_shares_user_id", table_name="media_shares")
     op.drop_index("ix_media_shares_media_id", table_name="media_shares")
     op.drop_table("media_shares")
-    op.drop_constraint("fk_media_author_id", "media", type_="foreignkey")
     op.drop_index("ix_media_author_id", table_name="media")
-    op.drop_column("media", "author_id")
+    with op.batch_alter_table("media") as batch_op:
+        batch_op.drop_constraint("fk_media_author_id", type_="foreignkey")
+        batch_op.drop_column("author_id")

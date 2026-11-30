@@ -1,6 +1,6 @@
 # Modelo de Domínio, Glossário e Diagrama ER (`apps/server/docs/modelo-dominio.md`)
 
-Este documento define o modelo de domínio do **DocFlow**, incluindo o glossário da linguagem ubíqua, o Diagrama Entidade-Relacionamento (ER) das **13 entidades centrais**, os contratos de campos estruturados e as máquinas de estado de **`Document`**, **`Media`** e **`Job`**.
+Este documento define o modelo de domínio do **DocFlow**, incluindo o glossário da linguagem ubíqua, o Diagrama Entidade-Relacionamento (ER) das **14 entidades centrais**, os contratos de campos estruturados e as máquinas de estado de **`Document`**, **`Media`** e **`Job`**.
 
 ---
 
@@ -15,6 +15,7 @@ Este documento define o modelo de domínio do **DocFlow**, incluindo o glossári
 | **Transcrição** | `Transcript` | Resultado da conversão de uma `Media` em texto em português (`pt-BR`), contendo a lista de falantes e os trechos temporais (`RF-10`). |
 | **Falante** | `Speaker` | Pessoa identificada na diarização da transcrição. Nasce com rótulo neutro (`"Falante 1"`, `"Falante 2"`, `RN-17`) e pode ser renomeada por um humano (ex.: `"Marina Carvalho"`), propagando o nome em todos os trechos (`RF-11`). |
 | **Trecho de Transcrição** | `TranscriptSegment` | Segmento contínuo de fala dentro de uma `Transcript`, com tempo inicial (`start_ms`), tempo final (`end_ms`), falante (`speaker_id`), texto e índice de confiança (`0.0–1.0`, `RF-12`, `RF-14`). |
+| **Edição de Transcrição** | `TranscriptEdit` | Registro imutável e sequencial de cada correção de texto, reatribuição/renomeação/mesclagem de falantes, com autor e diferenças; cada edição também grava um `AuditLog` (`BE-12`). |
 | **Modelo de Documento** | `Template` | Estrutura padronizada de documento administrativo (`ATA`, `OFICIO`, `MEMORANDO`, `PRESTACAO_CONTAS`). Pode ser um **modelo padrão do sistema** (`is_system_default = true`, `RF-16`) ou **exclusivo de uma instituição** (`RF-15`). |
 | **Versão do Modelo** | `TemplateVersion` | Fotografia imutável de um `Template` publicado, contendo o arquivo base `.docx` e o esquema tipado de campos exigidos. Documentos gerados apontam sempre para uma `TemplateVersion` específica (`RN-12`). |
 | **Documento** | `Document` | Documento administrativo gerado ou redigido na instituição. Nasce sempre como `DRAFT` (`Rascunho`, `RN-06`) e passa pelo fluxo de revisão e validação pelo próprio solicitante (`author_id`, `RN-07`). |
@@ -27,7 +28,7 @@ Este documento define o modelo de domínio do **DocFlow**, incluindo o glossári
 
 ## 2. Visão Geral dos Relacionamentos e Diagrama ER
 
-Abaixo está o **mapa macro** de como as 13 entidades se conectam. Para visualizar todas as colunas, tipos e chaves de cada tabela em diagramas menores (divididos por contexto), acesse:
+Abaixo está o **mapa macro** de como as 14 entidades se conectam. Para visualizar todas as colunas, tipos e chaves de cada tabela em diagramas menores (divididos por contexto), acesse:
 
 👉 **[Diagramas Entidade-Relacionamento Detalhados (`docs/diagrama-er.md`)](./diagrama-er.md)**
 
@@ -46,6 +47,7 @@ flowchart TB
     TRN["Transcript (pt-BR)"]
     SPK["Speaker (Falante 1, 2...)"]
     SEG["TranscriptSegment (Trecho + Timestamp)"]
+    TED["TranscriptEdit (Histórico imutável)"]
   end
 
   subgraph Docs["3. Modelos e Documentos"]
@@ -62,6 +64,8 @@ flowchart TB
   MED -->|processada por| JOB
   TRN --> SPK & SEG
   SPK --> SEG
+  TRN --> TED
+  USR -->|edita| TED
   TPL --> TPV
   TPV -->|estrutura| DOC
   TRN -.->|embasa evidências| DOC

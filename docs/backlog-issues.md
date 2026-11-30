@@ -302,8 +302,8 @@ Cobre RF-10, RF-13, RF-14. Depende de BE-10, WK-03.
 
 ### BE-12 · Transcrição: edição de texto e de falantes `[M2][backend][feature][M]`
 Cobre RF-11, RF-12, RN-17.
-- [ ] Editar texto de segmentos, reatribuir falante, renomear falante (propaga em todos os trechos), mesclar falantes
-- [ ] Versionamento simples das edições e auditoria
+- [x] Editar texto de segmentos, reatribuir falante, renomear falante (propaga em todos os trechos), mesclar falantes
+- [x] Versionamento simples das edições e auditoria
 
 ### BE-13 · Modelos de documento: CRUD e versionamento `[M3][backend][feature][L]`
 Cobre RF-15, RF-16, RN-12.
