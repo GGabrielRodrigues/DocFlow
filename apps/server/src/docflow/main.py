@@ -9,7 +9,11 @@ from docflow.core.celery import create_celery_app
 from docflow.core.config import Settings, get_settings
 from docflow.core.logging import configure_logging
 from docflow.core.middleware import RequestIdMiddleware
-from docflow.infra.database.models import Base
+from docflow.infra.database.models import (
+    Base,
+    ensure_sqlite_template_version_triggers,
+    seed_system_templates,
+)
 from docflow.infra.database.session import create_session_factory
 from docflow.infra.storage import InMemoryObjectStorage, ObjectStorage, S3ObjectStorage
 
@@ -22,7 +26,10 @@ def create_app(
     app_settings = settings or get_settings()
     session_factory = create_session_factory(app_settings)
     if app_settings.database_url.startswith("sqlite"):
-        Base.metadata.create_all(session_factory.kw["bind"])
+        engine = session_factory.kw["bind"]
+        Base.metadata.create_all(engine)
+        seed_system_templates(session_factory)
+        ensure_sqlite_template_version_triggers(engine)
     configure_logging(app_settings.log_level)
     app = FastAPI(
         title="DocFlow API",

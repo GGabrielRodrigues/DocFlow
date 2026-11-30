@@ -307,10 +307,10 @@ Cobre RF-11, RF-12, RN-17.
 
 ### BE-13 · Modelos de documento: CRUD e versionamento `[M3][backend][feature][L]`
 Cobre RF-15, RF-16, RN-12.
-- [ ] Modelo com campos tipados (texto, data, lista, obrigatório, validação) e corpo (DOCX/template)
-- [ ] Versão imutável por publicação; ativar/desativar
-- [ ] Modelos padrão do sistema (ata, ofício, memorando, prestação de contas), com seed
-- [ ] Testes de domínio para versionamento
+- [x] Modelo com campos tipados (texto, data, lista, obrigatório, validação) e corpo (DOCX/template)
+- [x] Versão imutável por publicação; ativar/desativar
+- [x] Modelos padrão do sistema (ata, ofício, memorando, prestação de contas), com seed
+- [x] Testes de domínio para versionamento
 
 ### BE-14 · Geração de documento por IA (orquestração) `[M3][backend][feature][L]`
 Cobre RF-18, RF-19, RF-20, RN-06, RN-08. Depende de BE-13, WK-05.

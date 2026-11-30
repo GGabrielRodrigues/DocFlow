@@ -17,7 +17,7 @@ Este documento define o modelo de domínio do **DocFlow**, incluindo o glossári
 | **Trecho de Transcrição** | `TranscriptSegment` | Segmento contínuo de fala dentro de uma `Transcript`, com tempo inicial (`start_ms`), tempo final (`end_ms`), falante (`speaker_id`), texto e índice de confiança (`0.0–1.0`, `RF-12`, `RF-14`). |
 | **Edição de Transcrição** | `TranscriptEdit` | Registro imutável e sequencial de cada correção de texto, reatribuição/renomeação/mesclagem de falantes, com autor e diferenças; cada edição também grava um `AuditLog` (`BE-12`). |
 | **Modelo de Documento** | `Template` | Estrutura padronizada de documento administrativo (`ATA`, `OFICIO`, `MEMORANDO`, `PRESTACAO_CONTAS`). Pode ser um **modelo padrão do sistema** (`is_system_default = true`, `RF-16`) ou **exclusivo de uma instituição** (`RF-15`). |
-| **Versão do Modelo** | `TemplateVersion` | Fotografia imutável de um `Template` publicado, contendo o arquivo base `.docx` e o esquema tipado de campos exigidos. Documentos gerados apontam sempre para uma `TemplateVersion` específica (`RN-12`). |
+| **Versão do Modelo** | `TemplateVersion` | Fotografia imutável de um `Template` publicado, contendo o esquema tipado (texto, data ou lista), validações e corpo HTML/Jinja ou DOCX. Documentos gerados apontam sempre para uma `TemplateVersion` específica (`RN-12`). |
 | **Documento** | `Document` | Documento administrativo gerado ou redigido na instituição. Nasce sempre como `DRAFT` (`Rascunho`, `RN-06`) e passa pelo fluxo de revisão e validação pelo próprio solicitante (`author_id`, `RN-07`). |
 | **Versão do Documento** | `DocumentVersion` | Registro imutável de cada revisão do `Document`, guardando o conteúdo textual, os campos extraídos com suas **evidências** na transcrição (`RF-20`), o status de cada campo (`FILLED`, `PENDING`, `AMBIGUOUS`) e os arquivos exportados (`.docx`/`.pdf`). |
 | **Evidência de Campo** | *(Valor em `DocumentVersion`)* | Vínculo entre um campo extraído pela IA e o(s) trecho(s) da transcrição (`transcript_segment_id`, `start_ms`, `end_ms`, citação) que comprovam a informação (`RF-20`, `RN-08`). |
@@ -77,7 +77,7 @@ flowchart TB
 ## 3. Estruturas JSONB Importantes (Campos e Evidências)
 
 ### 3.1. Esquema de Campos do Modelo (`TemplateVersion.fields_schema`)
-Define quais informações a IA deve extrair da transcrição e quais são obrigatórias para permitir a aprovação (`RN-08`):
+Cada campo possui `key`, `label`, `type` (`text`, `date` ou `list`), `required`, descrição opcional e regras `validation` próprias do tipo. Por exemplo:
 
 ```json
 [
@@ -86,19 +86,21 @@ Define quais informações a IA deve extrair da transcrição e quais são obrig
     "label": "Data da Reunião",
     "type": "date",
     "required": true,
-    "description": "Data em que a reunião ocorreu (DD/MM/AAAA)"
+    "description": "Data em que a reunião ocorreu",
+    "validation": { "min_date": "2020-01-01", "max_date": "2030-12-31" }
   },
   {
     "key": "participantes",
     "label": "Lista de Participantes",
     "type": "list",
     "required": true,
-    "description": "Nomes e cargos dos presentes identificados na reunião"
+    "description": "Nomes e cargos dos presentes identificados na reunião",
+    "validation": { "min_items": 1 }
   },
   {
     "key": "deliberacoes",
     "label": "Deliberações e Encaminhamentos",
-    "type": "table",
+    "type": "text",
     "required": true,
     "description": "Decisões tomadas, responsável e prazo acordado"
   }
@@ -134,6 +136,12 @@ Garante o cumprimento de `RF-19`, `RF-20` e `RN-08` (a IA nunca inventa valores;
 }
 ```
 > **Regra de Domínio (`RN-08`):** Enquanto existir qualquer campo com `required == true` no `TemplateVersion` cujo `status` em `DocumentVersion.extracted_fields` seja `"PENDING"` ou `"AMBIGUOUS"`, a transição do `Document` para `APPROVED` é bloqueada pelo domínio.
+
+### 3.2. Publicação e modelos padrão
+
+Cada publicação cria uma `TemplateVersion` numerada e imutável; edições seguintes geram uma nova versão, sem sobrescrever o conteúdo publicado. O modelo atual aponta para a versão publicada mais recente. Desativar ou excluir via API é uma desativação lógica, preservando versões e referências. A instalação inicial inclui os modelos padrão de ata, ofício, memorando e prestação de contas, disponíveis para leitura em todas as instituições e protegidos contra alterações institucionais.
+
+O corpo pode ser HTML com sintaxe Jinja validada na publicação ou um arquivo DOCX em Base64, limitado a 10 MiB e validado como pacote Office Open XML.
 
 ---
 

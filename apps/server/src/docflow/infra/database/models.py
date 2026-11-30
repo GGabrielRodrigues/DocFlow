@@ -9,13 +9,20 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
+    Text,
     UniqueConstraint,
     event,
+    select,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, declared_attr, mapped_column
 
 from docflow.domain.audit import AuditLog, AuditLogImmutableError
+from docflow.domain.templates import (
+    SYSTEM_DEFAULT_TEMPLATES,
+    TemplateVersionImmutableError,
+)
 from docflow.domain.transcription import TranscriptEditImmutableError
 
 Id = Annotated[str, mapped_column(String(36), primary_key=True)]
@@ -267,6 +274,100 @@ class TranscriptEditModel(TenantScopedMixin, Base):
     )
 
 
+class TemplateModel(Base):
+    __tablename__ = "templates"
+    __table_args__ = (
+        CheckConstraint(
+            "current_version_number > 0",
+            name="ck_templates_current_version_positive",
+        ),
+        CheckConstraint(
+            "(is_system_default = 1 AND institution_id IS NULL AND system_key IS NOT NULL) "
+            "OR (is_system_default = 0 AND institution_id IS NOT NULL AND system_key IS NULL)",
+            name="ck_templates_system_scope",
+        ),
+        UniqueConstraint("institution_id", "name", name="uq_templates_institution_name"),
+        UniqueConstraint("system_key", name="uq_templates_system_key"),
+    )
+
+    id: Mapped[Id] = mapped_column(default=lambda: str(uuid4()))
+    institution_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("institutions.id"),
+        nullable=True,
+        index=True,
+    )
+    system_key: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    created_by_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id"),
+        nullable=True,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    category: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_system_default: Mapped[bool] = mapped_column(default=False, nullable=False)
+    is_active: Mapped[bool] = mapped_column(default=True, nullable=False, index=True)
+    current_version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+
+class TemplateVersionModel(Base):
+    __tablename__ = "template_versions"
+    __table_args__ = (
+        CheckConstraint("version_number > 0", name="ck_template_versions_number_positive"),
+        CheckConstraint(
+            "body_format IN ('HTML', 'DOCX')",
+            name="ck_template_versions_body_format",
+        ),
+        UniqueConstraint(
+            "template_id",
+            "version_number",
+            name="uq_template_versions_template_number",
+        ),
+    )
+
+    id: Mapped[Id] = mapped_column(default=lambda: str(uuid4()))
+    template_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("templates.id"),
+        nullable=False,
+        index=True,
+    )
+    institution_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("institutions.id"),
+        nullable=True,
+        index=True,
+    )
+    published_by_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id"),
+        nullable=True,
+        index=True,
+    )
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    fields_schema: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    body_format: Mapped[str] = mapped_column(String(20), nullable=False)
+    body_content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+
 class AuditLogModel(TenantScopedMixin, Base):
     __tablename__ = "audit_logs"
 
@@ -337,16 +438,12 @@ class AuditLogModel(TenantScopedMixin, Base):
 
 @event.listens_for(TranscriptEditModel, "before_update")
 def _prevent_transcript_edit_update(mapper: Any, connection: Any, target: Any) -> None:
-    raise TranscriptEditImmutableError(
-        "O histórico de edições de transcrição é append-only."
-    )
+    raise TranscriptEditImmutableError("O histórico de edições de transcrição é append-only.")
 
 
 @event.listens_for(TranscriptEditModel, "before_delete")
 def _prevent_transcript_edit_delete(mapper: Any, connection: Any, target: Any) -> None:
-    raise TranscriptEditImmutableError(
-        "O histórico de edições de transcrição é append-only."
-    )
+    raise TranscriptEditImmutableError("O histórico de edições de transcrição é append-only.")
 
 
 @event.listens_for(AuditLogModel, "before_update")
@@ -363,10 +460,22 @@ def _prevent_audit_log_delete(mapper: Any, connection: Any, target: Any) -> None
     )
 
 
+@event.listens_for(TemplateVersionModel, "before_update")
+def _prevent_template_version_update(mapper: Any, connection: Any, target: Any) -> None:
+    raise TemplateVersionImmutableError("Versões publicadas de modelos são imutáveis.")
+
+
+@event.listens_for(TemplateVersionModel, "before_delete")
+def _prevent_template_version_delete(mapper: Any, connection: Any, target: Any) -> None:
+    raise TemplateVersionImmutableError("Versões publicadas de modelos são imutáveis.")
+
+
 @event.listens_for(Session, "do_orm_execute")
 def _prevent_audit_log_bulk_mutation(orm_execute_state: Any) -> None:
     if orm_execute_state.is_delete or orm_execute_state.is_update:
         for bind_mapper in orm_execute_state.all_mappers:
+            if issubclass(bind_mapper.class_, TemplateVersionModel):
+                raise TemplateVersionImmutableError("Versões publicadas de modelos são imutáveis.")
             if issubclass(bind_mapper.class_, AuditLogModel):
                 raise AuditLogImmutableError(
                     "Operações em lote de alteração ou exclusão em AuditLog são proibidas (append-only)."
@@ -375,3 +484,63 @@ def _prevent_audit_log_bulk_mutation(orm_execute_state: Any) -> None:
                 raise TranscriptEditImmutableError(
                     "Operações em lote de alteração ou exclusão no histórico de transcrições são proibidas."
                 )
+
+
+def seed_system_templates(session_factory: Any) -> None:
+    with session_factory() as session:
+        for definition in SYSTEM_DEFAULT_TEMPLATES:
+            template = session.scalar(
+                select(TemplateModel).where(TemplateModel.system_key == definition["system_key"])
+            )
+            if template is not None:
+                continue
+            template_id = str(uuid4())
+            session.add(
+                TemplateModel(
+                    id=template_id,
+                    institution_id=None,
+                    system_key=definition["system_key"],
+                    created_by_id=None,
+                    name=definition["name"],
+                    category=definition["category"],
+                    description=definition["description"],
+                    is_system_default=True,
+                    is_active=True,
+                    current_version_number=1,
+                )
+            )
+            session.add(
+                TemplateVersionModel(
+                    id=str(uuid4()),
+                    template_id=template_id,
+                    institution_id=None,
+                    published_by_id=None,
+                    version_number=1,
+                    fields_schema=definition["fields_schema"],
+                    body_format=definition["body_format"],
+                    body_content=str(definition["body_content"]).encode("utf-8"),
+                )
+            )
+        session.commit()
+
+
+def ensure_sqlite_template_version_triggers(engine: Any) -> None:
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_template_versions_prevent_update
+            BEFORE UPDATE ON template_versions
+            BEGIN
+                SELECT RAISE(ABORT, 'Published template versions are immutable');
+            END
+            """
+        )
+        connection.exec_driver_sql(
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_template_versions_prevent_delete
+            BEFORE DELETE ON template_versions
+            BEGIN
+                SELECT RAISE(ABORT, 'Published template versions are immutable');
+            END
+            """
+        )

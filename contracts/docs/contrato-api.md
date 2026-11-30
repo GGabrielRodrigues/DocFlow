@@ -179,9 +179,12 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/templates` | Autenticado | Lista modelos padrão do sistema (`RF-16`) e modelos da instituição (`RF-15`). |
 | `GET` | `/api/v1/templates/{template_id}` | Autenticado | Retorna detalhes do modelo e sua `TemplateVersion` ativa (incluindo `fields_schema`). |
-| `POST` | `/api/v1/templates` | `ADMIN` | Cria novo modelo institucional e publica sua versão `v1` (`RN-03`). |
+| `POST` | `/api/v1/templates` | `ADMIN` | Cria modelo institucional e publica sua versão `v1`; aceita corpo HTML/Jinja ou DOCX (máximo 10 MiB) e campos tipados com validações. |
 | `POST` | `/api/v1/templates/{template_id}/versions` | `ADMIN` | Publica uma nova `TemplateVersion` imutável do modelo (`RN-12`). |
-| `PATCH` | `/api/v1/templates/{template_id}` | `ADMIN` | Ativa/desativa modelo ou atualiza metadados básicos. |
+| `GET` | `/api/v1/templates/{template_id}/versions` | Autenticado | Lista versões imutáveis em ordem decrescente, paginadas, com campos e formato publicados. |
+| `GET` | `/api/v1/templates/{template_id}/versions/{version_number}` | Autenticado | Consulta uma versão publicada específica, incluindo o conteúdo HTML ou DOCX codificado em Base64. |
+| `PATCH` | `/api/v1/templates/{template_id}` | `ADMIN` | Atualiza nome, categoria, descrição ou ativa/desativa o modelo (`is_active`). |
+| `DELETE` | `/api/v1/templates/{template_id}` | `ADMIN` | Desativa logicamente o modelo, preservando versões e referências históricas; modelos padrão não podem ser alterados/removidos. |
 
 ### 5.7. Documentos, Geração por IA e Validação (`documents`)
 | Método | Rota | Acesso | Descrição |
