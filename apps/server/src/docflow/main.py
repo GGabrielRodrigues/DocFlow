@@ -3,6 +3,7 @@ from __future__ import annotations
 import uvicorn
 from celery import Celery
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from docflow.api.router import create_api_router
 from docflow.core.celery import create_celery_app
@@ -40,6 +41,17 @@ def create_app(
     )
     app.dependency_overrides[get_settings] = lambda: app_settings
     app.add_middleware(RequestIdMiddleware)
+    # Adicionado por último para ser o middleware mais externo: assim respostas de erro
+    # (401, 403, 500...) também levam os cabeçalhos CORS e o front consegue lê-las.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=app_settings.cors_allowed_origins,
+        allow_credentials=False,  # tokens vão no cabeçalho Authorization, não em cookies
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "Last-Event-ID"],
+        expose_headers=["X-Request-ID", "Retry-After", "Content-Disposition"],
+        max_age=600,
+    )
     configured_storage = storage
     if configured_storage is None and app_settings.storage_endpoint:
         if not app_settings.storage_access_key or not app_settings.storage_secret_key:
