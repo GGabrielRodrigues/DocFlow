@@ -72,6 +72,7 @@ Com `DOCFLOW_DEBUG=true`, a documentação interativa fica disponível em
   - `celery -A docflow.worker worker -Q cpu`: inicia worker para a fila `cpu` (processamento de CPU e conversão de documentos).
   - `celery -A docflow.worker worker -Q ai`: inicia worker para a fila `ai` (normalização FFmpeg e transcrição).
   - `docflow-worker`: alias do entrypoint CLI configurado em `pyproject.toml`.
+  - `Dockerfile` produz a imagem Python 3.12 do backend e instala `ffmpeg` (incluindo `ffprobe`) para os workers.
   - O worker da fila `io` requer o executável `ffprobe` disponível no `PATH` para validar mídias.
   - O worker da fila `ai` requer o executável `ffmpeg` disponível no `PATH`. O pipeline lê a mídia da URL S3 assinada,
     grava somente o áudio FLAC mono/16 kHz em disco temporário e o remove após a transcrição. O provedor recebe

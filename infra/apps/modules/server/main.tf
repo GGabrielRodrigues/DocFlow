@@ -29,7 +29,7 @@ resource "docker_container" "api" {
   restart = "unless-stopped"
 
   env     = local.common_env
-  command = ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+  command = ["uvicorn", "docflow.main:app", "--host", "0.0.0.0", "--port", "8000"]
 
   ports {
     internal = 8000
@@ -58,7 +58,7 @@ resource "docker_container" "worker_io" {
   restart = "unless-stopped"
 
   env     = local.common_env
-  command = ["celery", "-A", "app.worker", "worker", "-Q", "io", "--loglevel=info"]
+  command = ["celery", "-A", "docflow.worker", "worker", "-Q", "io", "--loglevel=info"]
 
   networks_advanced {
     name = var.network_name
@@ -81,7 +81,7 @@ resource "docker_container" "worker_cpu" {
   restart = "unless-stopped"
 
   env     = local.common_env
-  command = ["celery", "-A", "app.worker", "worker", "-Q", "cpu", "--loglevel=info"]
+  command = ["celery", "-A", "docflow.worker", "worker", "-Q", "cpu", "--loglevel=info"]
 
   memory     = var.worker_cpu_memory_limit
   cpu_shares = var.worker_cpu_shares
@@ -108,7 +108,7 @@ resource "docker_container" "worker_ai" {
   restart = "unless-stopped"
 
   env     = local.common_env
-  command = ["celery", "-A", "app.worker", "worker", "-Q", "ai", "--loglevel=info"]
+  command = ["celery", "-A", "docflow.worker", "worker", "-Q", "ai", "--loglevel=info"]
 
   networks_advanced {
     name = var.network_name
