@@ -484,6 +484,8 @@ Cobre RF-07, RF-09. Lista, filtros, status do processamento em tempo real (SSE/p
 
 ### FE-08 · Solicitar e acompanhar transcrição `[M2][frontend][feature][M]`
 Cobre RF-09, RF-10. Depende de BE-11.
+- [x] Solicitação de transcrição em `pt-BR` com diarização (`RN-05`, `RN-15`, `RN-17`) via modal dedicado e atalho rápido na biblioteca de mídias
+- [x] Acompanhamento de fila e progresso em tempo real (`SSE/Polling`), notificação ao concluir e ações de cancelar/reprocessar (`RF-09`)
 
 ### FE-09 · Editor de transcrição com player sincronizado `[M2][frontend][feature][L]`
 Cobre RF-11, RF-12, RF-14. Depende de BE-12.

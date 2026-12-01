@@ -132,6 +132,30 @@ export type TranscriptItem = {
   segments: TranscriptSegment[]
 }
 
+export type TranscriptionJobStatus =
+  | 'Na fila'
+  | 'Em processamento'
+  | 'Concluído'
+  | 'Falhou'
+  | 'Cancelado'
+
+export interface TranscriptionJob {
+  id: string
+  institutionId: string
+  mediaId: string
+  mediaTitle: string
+  language: 'pt-BR'
+  provider: string
+  diarization: boolean
+  status: TranscriptionJobStatus
+  progressPercent: number
+  requestedBy: string
+  createdAt: string
+  updatedAt: string
+  transcriptId?: string
+  errorMessage?: string
+}
+
 export type Store = {
   institutions: Institution[]
   users: User[]
@@ -140,6 +164,7 @@ export type Store = {
   audits: Audit[]
   media: MediaItem[]
   transcripts: TranscriptItem[]
+  transcriptionJobs: TranscriptionJob[]
 }
 
 export type CreateUserWithPasswordInput = {

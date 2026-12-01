@@ -89,6 +89,11 @@ interface UpdateValidationInput {
   status: DocumentStatus
 }
 
+interface RequestTranscriptionInput {
+  mediaId: string
+  provider?: string
+}
+
 const pageToPath: Record<Page, string> = {
   dashboard: "/",
   documents: "/documents",
@@ -366,6 +371,40 @@ export function AppShell() {
     },
   })
 
+  const requestTranscriptionMutation = useMutation({
+    mutationFn: ({ mediaId, provider }: RequestTranscriptionInput) => {
+      if (!currentUser) throw new Error("Sessão inválida.")
+      return docflowApi.requestTranscription(currentUser, mediaId, provider)
+    },
+    onSuccess: () => {
+      refreshStore()
+      notify("Transcrição solicitada e adicionada à fila (pt-BR).")
+      navigate("/transcripts")
+    },
+  })
+
+  const cancelTranscriptionJobMutation = useMutation({
+    mutationFn: (jobId: string) => {
+      if (!currentUser) throw new Error("Sessão inválida.")
+      return docflowApi.cancelTranscriptionJob(currentUser, jobId)
+    },
+    onSuccess: () => {
+      refreshStore()
+      notify("Transcrição cancelada.")
+    },
+  })
+
+  const retryTranscriptionJobMutation = useMutation({
+    mutationFn: (jobId: string) => {
+      if (!currentUser) throw new Error("Sessão inválida.")
+      return docflowApi.retryTranscriptionJob(currentUser, jobId)
+    },
+    onSuccess: () => {
+      refreshStore()
+      notify("Reprocessamento da transcrição iniciado.")
+    },
+  })
+
   if (!currentUser || !institution) {
     return (
       <>
@@ -427,6 +466,9 @@ export function AppShell() {
     (item) => item.institutionId === institution.id,
   )
   const scopedTranscripts = store.transcripts.filter(
+    (item) => item.institutionId === institution.id,
+  )
+  const scopedTranscriptionJobs = store.transcriptionJobs.filter(
     (item) => item.institutionId === institution.id,
   )
   const isAdmin = currentUser.role === "Administrador da instituição"
@@ -627,6 +669,9 @@ export function AppShell() {
                   onRetryJob={(mediaId) =>
                     retryMediaJobMutation.mutate(mediaId)
                   }
+                  onRequestTranscription={(mediaId) =>
+                    requestTranscriptionMutation.mutate({ mediaId })
+                  }
                   onDownload={() => refreshStore()}
                   onRefresh={refreshStore}
                   onNotify={notify}
@@ -638,7 +683,22 @@ export function AppShell() {
               element={
                 <TranscriptsPage
                   transcripts={scopedTranscripts}
+                  jobs={scopedTranscriptionJobs}
+                  media={scopedMedia}
+                  users={store.users}
+                  currentUser={currentUser}
                   onNavigate={navigateToPage}
+                  onRequestTranscription={(mediaId, provider) =>
+                    requestTranscriptionMutation.mutate({ mediaId, provider })
+                  }
+                  onCancelTranscriptionJob={(jobId) =>
+                    cancelTranscriptionJobMutation.mutate(jobId)
+                  }
+                  onRetryTranscriptionJob={(jobId) =>
+                    retryTranscriptionJobMutation.mutate(jobId)
+                  }
+                  onRefresh={refreshStore}
+                  onNotify={notify}
                 />
               }
             />

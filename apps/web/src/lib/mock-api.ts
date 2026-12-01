@@ -15,6 +15,8 @@ import type {
   MediaKind,
   SessionTokens,
   Store,
+  TranscriptItem,
+  TranscriptionJob,
   User,
 } from "./types"
 
@@ -207,6 +209,23 @@ function createInitialStore(): Store {
             confidence: 0.95,
           },
         ],
+      },
+    ],
+    transcriptionJobs: [
+      {
+        id: 'tjob-1',
+        institutionId: DEMO_INSTITUTION,
+        mediaId: 'media-1',
+        mediaTitle: 'Reunião Pedagógica — Maio',
+        language: 'pt-BR',
+        provider: 'Deepgram Nova-3',
+        diarization: true,
+        status: 'Concluído',
+        progressPercent: 100,
+        requestedBy: DEMO_ADMIN,
+        createdAt: '2025-05-22T13:45:00.000Z',
+        updatedAt: '2025-05-22T14:00:00.000Z',
+        transcriptId: 'tr-1',
       },
     ],
   }
@@ -694,8 +713,177 @@ export const docflowApi = {
       ...memoryStore,
       media: memoryStore.media.filter((item) => item.id !== mediaId),
       transcripts: memoryStore.transcripts.filter((tr) => tr.mediaId !== mediaId),
+      transcriptionJobs: memoryStore.transcriptionJobs.filter(
+        (job) => job.mediaId !== mediaId,
+      ),
     }
     recordAudit(currentUser, 'Mídia excluída', target.title)
     return true
+  },
+
+  requestTranscription(
+    currentUser: User,
+    mediaId: string,
+    provider = 'Deepgram Nova-3',
+  ): TranscriptionJob | null {
+    const mediaItem = memoryStore.media.find(
+      (item) =>
+        item.id === mediaId && item.institutionId === currentUser.institutionId,
+    )
+    if (!mediaItem) return null
+
+    const now = new Date().toISOString()
+    const job: TranscriptionJob = {
+      id: `tjob-${crypto.randomUUID().slice(0, 8)}`,
+      institutionId: currentUser.institutionId,
+      mediaId: mediaItem.id,
+      mediaTitle: mediaItem.title,
+      language: 'pt-BR',
+      provider,
+      diarization: true,
+      status: 'Na fila',
+      progressPercent: 15,
+      requestedBy: currentUser.id,
+      createdAt: now,
+      updatedAt: now,
+    }
+
+    memoryStore = {
+      ...memoryStore,
+      transcriptionJobs: [job, ...memoryStore.transcriptionJobs],
+    }
+    recordAudit(
+      currentUser,
+      'Transcrição solicitada',
+      `${mediaItem.title} (${provider} · pt-BR)`,
+    )
+    return job
+  },
+
+  advanceTranscriptionJobs(institutionId?: string): string[] {
+    const completedTitles: string[] = []
+    const newTranscripts: TranscriptItem[] = []
+    const completedMediaIds = new Set<string>()
+    let changed = false
+    const now = new Date().toISOString()
+
+    const updatedJobs = memoryStore.transcriptionJobs.map((job) => {
+      if (institutionId && job.institutionId !== institutionId) {
+        return job
+      }
+      if (job.status === 'Na fila') {
+        changed = true
+        return {
+          ...job,
+          status: 'Em processamento' as const,
+          progressPercent: Math.max(40, job.progressPercent + 30),
+          updatedAt: now,
+        }
+      }
+      if (job.status === 'Em processamento') {
+        changed = true
+        const nextProgress = job.progressPercent + 35
+        if (nextProgress >= 100) {
+          const transcriptId = `tr-${crypto.randomUUID().slice(0, 8)}`
+          completedTitles.push(job.mediaTitle)
+          completedMediaIds.add(job.mediaId)
+          newTranscripts.push({
+            id: transcriptId,
+            institutionId: job.institutionId,
+            mediaId: job.mediaId,
+            title: `Transcrição — ${job.mediaTitle}`,
+            language: 'pt-BR',
+            speakersCount: 2,
+            updatedAt: now,
+            segments: [
+              {
+                id: `seg-${crypto.randomUUID().slice(0, 8)}`,
+                speaker: 'Falante 1',
+                startTime: '00:00:05',
+                endTime: '00:00:24',
+                text: `Abertura da gravação "${job.mediaTitle}" com apresentação dos pontos de pauta em português (pt-BR).`,
+                confidence: 0.96,
+              },
+              {
+                id: `seg-${crypto.randomUUID().slice(0, 8)}`,
+                speaker: 'Falante 2',
+                startTime: '00:00:25',
+                endTime: '00:00:48',
+                text: 'Encaminhamentos e prazos definidos pela equipe para registro na ata institucional.',
+                confidence: 0.92,
+              },
+            ],
+          })
+          return {
+            ...job,
+            status: 'Concluído' as const,
+            progressPercent: 100,
+            transcriptId,
+            updatedAt: now,
+          }
+        }
+        return {
+          ...job,
+          progressPercent: nextProgress,
+          updatedAt: now,
+        }
+      }
+      return job
+    })
+
+    if (changed) {
+      memoryStore = {
+        ...memoryStore,
+        transcriptionJobs: updatedJobs,
+        transcripts: [...newTranscripts, ...memoryStore.transcripts],
+        media: memoryStore.media.map((item) =>
+          completedMediaIds.has(item.id)
+            ? { ...item, status: 'Transcrito' as const, progressPercent: 100 }
+            : item,
+        ),
+      }
+    }
+
+    return completedTitles
+  },
+
+  cancelTranscriptionJob(currentUser: User, jobId: string): TranscriptionJob | null {
+    const target = memoryStore.transcriptionJobs.find((item) => item.id === jobId)
+    if (!target) return null
+
+    const updated: TranscriptionJob = {
+      ...target,
+      status: 'Cancelado',
+      updatedAt: new Date().toISOString(),
+    }
+    memoryStore = {
+      ...memoryStore,
+      transcriptionJobs: memoryStore.transcriptionJobs.map((item) =>
+        item.id === jobId ? updated : item,
+      ),
+    }
+    recordAudit(currentUser, 'Transcrição cancelada', target.mediaTitle)
+    return updated
+  },
+
+  retryTranscriptionJob(currentUser: User, jobId: string): TranscriptionJob | null {
+    const target = memoryStore.transcriptionJobs.find((item) => item.id === jobId)
+    if (!target) return null
+
+    const updated: TranscriptionJob = {
+      ...target,
+      status: 'Na fila',
+      progressPercent: 15,
+      errorMessage: undefined,
+      updatedAt: new Date().toISOString(),
+    }
+    memoryStore = {
+      ...memoryStore,
+      transcriptionJobs: memoryStore.transcriptionJobs.map((item) =>
+        item.id === jobId ? updated : item,
+      ),
+    }
+    recordAudit(currentUser, 'Transcrição reprocessada', target.mediaTitle)
+    return updated
   },
 }

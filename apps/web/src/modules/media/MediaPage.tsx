@@ -60,6 +60,8 @@ export interface MediaPageProps {
 
   onRetryJob?: (mediaId: string) => void
 
+  onRequestTranscription?: (mediaId: string) => void
+
   onDownload?: (mediaItem: MediaItem, signedUrl: string) => void
 
   onRefresh?: () => void
@@ -87,6 +89,8 @@ export function MediaPage({
   onCancelJob,
 
   onRetryJob,
+
+  onRequestTranscription,
 
   onDownload,
 
@@ -367,6 +371,17 @@ export function MediaPage({
                     >
                       <Icon name="download" size={16} />
                     </button>
+                    {item.status === "Pronto" && onRequestTranscription && (
+                      <button
+                        type="button"
+                        className="icon-button"
+                        onClick={() => onRequestTranscription(item.id)}
+                        aria-label={`Solicitar transcrição de ${item.title}`}
+                        title="Solicitar transcrição (pt-BR)"
+                      >
+                        <Icon name="mic" size={16} />
+                      </button>
+                    )}
                     {isProcessing && canManageMedia(item) && (
                       <button
                         type="button"
