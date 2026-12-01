@@ -156,6 +156,35 @@ export interface TranscriptionJob {
   errorMessage?: string
 }
 
+export type CompressionProfile = 'LIGHT' | 'HIGH_QUALITY' | 'AUDIO_ONLY'
+
+export type CompressionJobStatus =
+  | 'Na fila'
+  | 'Em processamento'
+  | 'Concluído'
+  | 'Falhou'
+  | 'Cancelado'
+
+export interface CompressionJob {
+  id: string
+  institutionId: string
+  sourceMediaId: string
+  sourceTitle: string
+  sourceFileName: string
+  profile: CompressionProfile
+  profileLabel: string
+  originalSizeBytes: number
+  compressedSizeBytes?: number
+  outputMediaId?: string
+  outputFileName?: string
+  status: CompressionJobStatus
+  progressPercent: number
+  requestedBy: string
+  createdAt: string
+  updatedAt: string
+  errorMessage?: string
+}
+
 export type Store = {
   institutions: Institution[]
   users: User[]
@@ -165,6 +194,7 @@ export type Store = {
   media: MediaItem[]
   transcripts: TranscriptItem[]
   transcriptionJobs: TranscriptionJob[]
+  compressionJobs: CompressionJob[]
 }
 
 export type CreateUserWithPasswordInput = {

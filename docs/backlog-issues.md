@@ -500,6 +500,8 @@ Cobre RF-11, RF-12, RF-14. Depende de BE-12.
 
 ### FE-10 · Compressão de vídeo `[M4][frontend][feature][M]`
 Cobre RF-08, RN-18. Seleção de perfil, progresso, comparativo antes/depois e download.
+- [x] Modal de seleção de perfil (`Reunião – leve`, `Alta qualidade`, `Somente áudio`) com estimativa antes/depois e garantia não destrutiva (`RN-18`)
+- [x] Painel de acompanhamento em tempo real com progresso, cancelar/reprocessar, comparativo antes/depois (`%` e economia) e download do novo arquivo gerado
 
 ### FE-11 · Biblioteca de modelos `[M3][frontend][feature][L]`
 Cobre RF-15, RF-16. Depende de BE-13.
