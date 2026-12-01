@@ -9,7 +9,10 @@ from docflow.api.routers.institutions import create_institutions_router
 from docflow.api.routers.jobs import create_jobs_router
 from docflow.api.routers.media import create_media_router
 from docflow.api.routers.templates import create_templates_router
-from docflow.api.routers.transcripts import create_transcripts_router
+from docflow.api.routers.transcripts import (
+    create_transcription_requests_router,
+    create_transcripts_router,
+)
 from docflow.application.media import CeleryMetadataValidationWorker, MediaUploadService
 from docflow.infra.storage import ObjectStorage, S3ObjectStorage
 
@@ -41,6 +44,10 @@ def create_api_router(
     v1_router.include_router(audit_router)
     v1_router.include_router(auth_router)
     v1_router.include_router(create_transcripts_router(session_factory))
+    if celery_app is not None:
+        v1_router.include_router(
+            create_transcription_requests_router(session_factory, celery_app)
+        )
     v1_router.include_router(create_templates_router(session_factory))
     router.include_router(v1_router)
     return router

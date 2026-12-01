@@ -87,34 +87,35 @@ class MediaShareResponse(BaseModel):
     user_id: UUID
 
 
+def can_access_media(
+    db: Session,
+    media: MediaModel,
+    institution_id: UUID,
+    user_id: str | None,
+    user_role: str | None,
+) -> bool:
+    if media.institution_id != str(institution_id):
+        return False
+    if user_role and user_role.upper() == "ADMIN":
+        return True
+    if user_id and media.author_id == user_id:
+        return True
+    if user_id:
+        share = db.scalar(
+            select(MediaShareModel).where(
+                MediaShareModel.media_id == media.id,
+                MediaShareModel.user_id == user_id,
+            )
+        )
+        return share is not None
+    return False
+
+
 def create_media_router(
     session_factory: sessionmaker[Session],
     upload_service: MediaUploadService,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1/media", tags=["media"])
-
-    def can_access(
-        db: Session,
-        media: MediaModel,
-        institution_id: UUID,
-        user_id: str | None,
-        user_role: str | None,
-    ) -> bool:
-        if media.institution_id != str(institution_id):
-            return False
-        if user_role and user_role.upper() == "ADMIN":
-            return True
-        if user_id and media.author_id == user_id:
-            return True
-        if user_id:
-            share = db.scalar(
-                select(MediaShareModel).where(
-                    MediaShareModel.media_id == media.id,
-                    MediaShareModel.user_id == user_id,
-                )
-            )
-            return share is not None
-        return False
 
     def forbidden() -> HTTPException:
         return HTTPException(
@@ -235,7 +236,13 @@ def create_media_router(
             visible = [
                 media
                 for media in all_media
-                if can_access(db, media, institution_id, current_user.id, current_user.role)
+                if can_access_media(
+                    db,
+                    media,
+                    institution_id,
+                    current_user.id,
+                    current_user.role,
+                )
             ]
             paged = visible[offset : offset + limit]
             return MediaListResponse(
@@ -304,7 +311,13 @@ def create_media_router(
             media = db.get(MediaModel, str(media_id))
             if media is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mídia não encontrada")
-            if not can_access(db, media, institution_id, current_user.id, current_user.role):
+            if not can_access_media(
+                db,
+                media,
+                institution_id,
+                current_user.id,
+                current_user.role,
+            ):
                 raise forbidden()
             expires_in = 900
             preview_url = None

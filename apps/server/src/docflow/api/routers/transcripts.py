@@ -1,17 +1,28 @@
 from __future__ import annotations
 
 from datetime import datetime
+from io import BytesIO
 from math import ceil
+from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from celery import Celery
+from docx import Document
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.routers.auth import get_current_user
+from docflow.api.routers.jobs import JobResponse, job_response
+from docflow.api.routers.media import can_access_media
+from docflow.domain.jobs import JobState, JobType
 from docflow.infra.database.models import (
     AuditLogModel,
+    JobModel,
+    MediaModel,
     SpeakerModel,
     TranscriptEditModel,
     TranscriptModel,
@@ -91,6 +102,25 @@ class TranscriptEditsResponse(BaseModel):
     current_version: int
     items: list[TranscriptEditResponse]
     total: int
+
+
+class TranscriptionRequest(BaseModel):
+    language: str = Field(default="pt-BR", min_length=2, max_length=20)
+    expected_speakers: int | None = Field(default=None, ge=1)
+
+
+def _format_timestamp(milliseconds: int, separator: str = ".") -> str:
+    total_seconds, millis = divmod(milliseconds, 1000)
+    hours, remainder = divmod(total_seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    return f"{hours:02}:{minutes:02}:{seconds:02}{separator}{millis:03}"
+
+
+def _speaker_label(segment: TranscriptSegmentModel, speaker_names: dict[str, str]) -> str:
+    if segment.speaker_id is None:
+        return ""
+    name = speaker_names.get(segment.speaker_id)
+    return f"{name}: " if name else ""
 
 
 def create_transcripts_router(session_factory: sessionmaker[Session]) -> APIRouter:
@@ -278,6 +308,31 @@ def create_transcripts_router(session_factory: sessionmaker[Session]) -> APIRout
                 total_pages=ceil(total / page_size) if total else 0,
             )
 
+    @router.get(
+        "/{transcript_id}/segments/{segment_id}",
+        response_model=SegmentResponse,
+    )
+    def get_segment(
+        transcript_id: UUID,
+        segment_id: UUID,
+        current_user: UserModel = Depends(get_current_user),
+    ) -> SegmentResponse:
+        with session_factory() as db:
+            transcript = get_transcript(db, transcript_id, current_user.institution_id)
+            segment = db.scalar(
+                select(TranscriptSegmentModel).where(
+                    TranscriptSegmentModel.id == str(segment_id),
+                    TranscriptSegmentModel.transcript_id == transcript.id,
+                    TranscriptSegmentModel.institution_id == current_user.institution_id,
+                )
+            )
+            if segment is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Trecho não encontrado nesta transcrição",
+                )
+            return segment_response(db, segment)
+
     @router.patch(
         "/{transcript_id}/segments/{segment_id}",
         response_model=SegmentResponse,
@@ -447,6 +502,89 @@ def create_transcripts_router(session_factory: sessionmaker[Session]) -> APIRout
             db.refresh(target)
             return SpeakerResponse(id=UUID(target.id), name=target.name)
 
+    @router.get("/{transcript_id}/export")
+    def export_transcript(
+        transcript_id: UUID,
+        current_user: UserModel = Depends(get_current_user),
+        format_: Literal["txt", "docx", "srt", "vtt"] = Query(alias="format"),
+    ) -> Response:
+        with session_factory() as db:
+            transcript = get_transcript(db, transcript_id, current_user.institution_id)
+            segments = list(
+                db.scalars(
+                    select(TranscriptSegmentModel)
+                    .where(
+                        TranscriptSegmentModel.transcript_id == transcript.id,
+                        TranscriptSegmentModel.institution_id == current_user.institution_id,
+                    )
+                    .order_by(
+                        TranscriptSegmentModel.start_ms,
+                        TranscriptSegmentModel.id,
+                    )
+                ).all()
+            )
+            speakers = db.scalars(
+                select(SpeakerModel).where(
+                    SpeakerModel.transcript_id == transcript.id,
+                    SpeakerModel.institution_id == current_user.institution_id,
+                    SpeakerModel.merged_into_id.is_(None),
+                )
+            ).all()
+            speaker_names = {speaker.id: speaker.name for speaker in speakers}
+
+            if format_ == "txt":
+                lines = [f"Transcrição ({transcript.language})", ""]
+                lines.extend(
+                    f"[{_format_timestamp(segment.start_ms)} - "
+                    f"{_format_timestamp(segment.end_ms)}] "
+                    f"{_speaker_label(segment, speaker_names)}{segment.text}"
+                    for segment in segments
+                )
+                content: bytes | str = "\n".join(lines)
+                media_type = "text/plain; charset=utf-8"
+            elif format_ in ("srt", "vtt"):
+                separator = "," if format_ == "srt" else "."
+                cues = [
+                    f"{index}\n"
+                    f"{_format_timestamp(segment.start_ms, separator)} --> "
+                    f"{_format_timestamp(segment.end_ms, separator)}\n"
+                    f"{_speaker_label(segment, speaker_names)}{segment.text}"
+                    for index, segment in enumerate(segments, start=1)
+                ]
+                content = (
+                    "\n\n".join(cues)
+                    if format_ == "srt"
+                    else "WEBVTT\n\n" + "\n\n".join(cues)
+                )
+                media_type = "application/x-subrip" if format_ == "srt" else "text/vtt"
+            else:
+                document = Document()
+                document.add_heading("Transcrição", level=1)
+                document.add_paragraph(f"Idioma: {transcript.language}")
+                for segment in segments:
+                    start = _format_timestamp(segment.start_ms)
+                    end = _format_timestamp(segment.end_ms)
+                    document.add_paragraph(
+                        f"[{start} - {end}] "
+                        f"{_speaker_label(segment, speaker_names)}{segment.text}"
+                    )
+                buffer = BytesIO()
+                document.save(buffer)
+                content = buffer.getvalue()
+                media_type = (
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                )
+
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="transcript-{transcript_id}.{format_}"'
+                )
+            },
+        )
+
     @router.get("/{transcript_id}/edits", response_model=TranscriptEditsResponse)
     def list_edits(
         transcript_id: UUID,
@@ -487,5 +625,159 @@ def create_transcripts_router(session_factory: sessionmaker[Session]) -> APIRout
                 ],
                 total=total,
             )
+
+    return router
+
+
+def create_transcription_requests_router(
+    session_factory: sessionmaker[Session],
+    celery_app: Celery,
+) -> APIRouter:
+    router = APIRouter(prefix="/media", tags=["transcripts"])
+
+    @router.post(
+        "/{media_id}/transcribe",
+        response_model=JobResponse,
+        status_code=status.HTTP_202_ACCEPTED,
+    )
+    def request_transcription(
+        media_id: UUID,
+        payload: TranscriptionRequest,
+        current_user: UserModel = Depends(get_current_user),
+        idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+    ) -> JobResponse:
+        institution_id = current_user.institution_id
+        job_payload: dict[str, object] = {
+            "language": payload.language,
+            "expected_speakers": payload.expected_speakers,
+        }
+        with session_factory() as db:
+            media = db.scalar(
+                select(MediaModel).where(
+                    MediaModel.id == str(media_id),
+                    MediaModel.institution_id == institution_id,
+                )
+            )
+            if media is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Mídia não encontrada",
+                )
+            if not can_access_media(
+                db,
+                media,
+                UUID(institution_id),
+                current_user.id,
+                current_user.role,
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Acesso à mídia negado",
+                )
+            if media.status != "READY":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Mídia indisponível para transcrição (status: {media.status})",
+                )
+            if media.has_audio is None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Os metadados de áudio da mídia ainda não foram validados",
+                )
+            if media.has_audio is False:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="A mídia não contém áudio para transcrição",
+                )
+
+            existing: JobModel | None = None
+            if idempotency_key:
+                existing = db.scalar(
+                    select(JobModel).where(
+                        JobModel.institution_id == institution_id,
+                        JobModel.idempotency_key == idempotency_key,
+                    )
+                )
+                if existing is not None and (
+                    existing.type != JobType.TRANSCRIPTION.value
+                    or existing.resource_type != "MEDIA"
+                    or existing.resource_id != str(media_id)
+                    or existing.payload != job_payload
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Chave de idempotência já utilizada para outra solicitação",
+                    )
+            if existing is None:
+                existing = db.scalar(
+                    select(JobModel)
+                    .where(
+                        JobModel.institution_id == institution_id,
+                        JobModel.type == JobType.TRANSCRIPTION.value,
+                        JobModel.resource_type == "MEDIA",
+                        JobModel.resource_id == str(media_id),
+                        JobModel.state.in_(
+                            (
+                                JobState.QUEUED.value,
+                                JobState.PROCESSING.value,
+                                JobState.COMPLETED.value,
+                            )
+                        ),
+                    )
+                    .order_by(JobModel.created_at.desc())
+                )
+                if existing is not None and existing.payload != job_payload:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Já existe uma solicitação de transcrição com outros parâmetros",
+                    )
+            if existing is not None:
+                return job_response(existing)
+
+            job = JobModel(
+                id=str(uuid4()),
+                institution_id=institution_id,
+                requested_by_id=current_user.id,
+                type=JobType.TRANSCRIPTION.value,
+                state=JobState.QUEUED.value,
+                progress=0,
+                error=None,
+                attempts=1,
+                resource_type="MEDIA",
+                resource_id=str(media_id),
+                payload=job_payload,
+                idempotency_key=idempotency_key,
+            )
+            db.add(job)
+            try:
+                db.commit()
+            except IntegrityError as conflict:
+                db.rollback()
+                if idempotency_key:
+                    existing = db.scalar(
+                        select(JobModel).where(
+                            JobModel.institution_id == institution_id,
+                            JobModel.idempotency_key == idempotency_key,
+                        )
+                    )
+                    if (
+                        existing is not None
+                        and existing.type == JobType.TRANSCRIPTION.value
+                        and existing.resource_type == "MEDIA"
+                        and existing.resource_id == str(media_id)
+                        and existing.payload == job_payload
+                    ):
+                        return job_response(existing)
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Não foi possível criar o job por conflito de idempotência",
+                ) from conflict
+            db.refresh(job)
+            task = celery_app.tasks["docflow.tasks.jobs.run"]
+            result = task.apply_async(args=[job.id, job.institution_id])
+            job.celery_task_id = result.id
+            db.commit()
+            db.refresh(job)
+            return job_response(job)
 
     return router

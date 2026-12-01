@@ -295,10 +295,10 @@ Cobre RF-09, RNF-04. Depende de WK-01.
 
 ### BE-11 · Transcrição: casos de uso e API `[M2][backend][feature][L]`
 Cobre RF-10, RF-13, RF-14. Depende de BE-10, WK-03.
-- [ ] Solicitar transcrição de uma mídia (idioma, nº esperado de falantes opcional)
-- [ ] Modelos `Transcript`, `Speaker`, `TranscriptSegment` (início, fim, texto, confiança)
-- [ ] Obter transcrição paginada/por trecho
-- [ ] Exportar TXT, DOCX, SRT/VTT
+- [x] Solicitar transcrição de uma mídia (idioma, nº esperado de falantes opcional)
+- [x] Modelos `Transcript`, `Speaker`, `TranscriptSegment` (início, fim, texto, confiança)
+- [x] Obter transcrição paginada/por trecho
+- [x] Exportar TXT, DOCX, SRT/VTT
 
 ### BE-12 · Transcrição: edição de texto e de falantes `[M2][backend][feature][M]`
 Cobre RF-11, RF-12, RN-17.

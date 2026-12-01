@@ -46,6 +46,24 @@ class JobListResponse(BaseModel):
     total: int
 
 
+def job_response(job: JobModel) -> JobResponse:
+    return JobResponse(
+        id=UUID(job.id),
+        institution_id=UUID(job.institution_id),
+        type=JobType(job.type),
+        state=JobState(job.state),
+        progress=job.progress,
+        progress_percent=job.progress,
+        error=job.error,
+        attempts=job.attempts,
+        resource_type=job.resource_type,
+        resource_id=UUID(job.resource_id),
+        celery_task_id=job.celery_task_id,
+        created_at=job.created_at,
+        updated_at=job.updated_at,
+    )
+
+
 def create_jobs_router(
     session_factory: sessionmaker[Session],
     celery_app: Celery,
@@ -62,23 +80,6 @@ def create_jobs_router(
         if job is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job não encontrado")
         return job
-
-    def to_response(job: JobModel) -> JobResponse:
-        return JobResponse(
-            id=UUID(job.id),
-            institution_id=UUID(job.institution_id),
-            type=JobType(job.type),
-            state=JobState(job.state),
-            progress=job.progress,
-            progress_percent=job.progress,
-            error=job.error,
-            attempts=job.attempts,
-            resource_type=job.resource_type,
-            resource_id=UUID(job.resource_id),
-            celery_task_id=job.celery_task_id,
-            created_at=job.created_at,
-            updated_at=job.updated_at,
-        )
 
     def publish(job: JobModel) -> str:
         task = celery_app.tasks["docflow.tasks.jobs.run"]
@@ -132,7 +133,7 @@ def create_jobs_router(
                     .order_by(JobModel.created_at.desc())
                 )
             if existing is not None:
-                return to_response(existing)
+                return job_response(existing)
 
             job = JobModel(
                 id=str(uuid4()),
@@ -160,7 +161,7 @@ def create_jobs_router(
                         )
                     )
                     if existing is not None:
-                        return to_response(existing)
+                        return job_response(existing)
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Não foi possível criar o job por conflito de idempotência",
@@ -169,7 +170,7 @@ def create_jobs_router(
             publish(job)
             db.commit()
             db.refresh(job)
-            return to_response(job)
+            return job_response(job)
 
     @router.get("", response_model=JobListResponse)
     async def list_jobs(
@@ -212,7 +213,7 @@ def create_jobs_router(
             )
             total = db.scalar(select(func.count()).select_from(count_stmt.subquery())) or 0
             return JobListResponse(
-                items=[to_response(job) for job in jobs],
+                items=[job_response(job) for job in jobs],
                 total=total,
             )
 
@@ -222,7 +223,7 @@ def create_jobs_router(
         current_user: UserModel = Depends(get_current_user),
     ) -> JobResponse:
         with session_factory() as db:
-            return to_response(get_tenant_job(db, job_id, current_user.institution_id))
+            return job_response(get_tenant_job(db, job_id, current_user.institution_id))
 
     @router.post("/{job_id}/cancel", response_model=JobResponse)
     async def cancel_job(
@@ -242,7 +243,7 @@ def create_jobs_router(
                 celery_app.control.revoke(job.celery_task_id, terminate=True)
             db.commit()
             db.refresh(job)
-            return to_response(job)
+            return job_response(job)
 
     @router.post("/{job_id}/reprocess", response_model=JobResponse)
     async def reprocess_job(
@@ -269,7 +270,7 @@ def create_jobs_router(
             publish(job)
             db.commit()
             db.refresh(job)
-            return to_response(job)
+            return job_response(job)
 
     @router.post("/{job_id}/retry", response_model=JobResponse)
     async def retry_job(

@@ -165,9 +165,10 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 ### 5.5. Transcrições e Diarização (`transcription`)
 | Método | Rota | Acesso | Descrição |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/media/{media_id}/transcribe` | Autenticado | Solicita transcrição em `pt-BR` com diarização (retorna `202 Accepted` com o `Job`, `RF-10`). |
+| `POST` | `/api/v1/media/{media_id}/transcribe` | Autenticado | Solicita transcrição com diarização; aceita `language` (padrão `pt-BR`) e `expected_speakers` opcional e retorna `202 Accepted` com o `Job` (`RF-10`). |
 | `GET` | `/api/v1/transcripts/{transcript_id}` | Autenticado | Retorna metadados da transcrição e lista de `Speaker`s identificados. |
 | `GET` | `/api/v1/transcripts/{transcript_id}/segments` | Autenticado | Lista trechos (`TranscriptSegment`) paginados com `start_ms`, `end_ms`, `speaker_id`, `content` e `confidence` (`RF-12`, `RF-14`). |
+| `GET` | `/api/v1/transcripts/{transcript_id}/segments/{segment_id}` | Autenticado | Retorna um trecho específico da transcrição (`RF-14`). |
 | `PATCH` | `/api/v1/transcripts/{transcript_id}/segments/{segment_id}` | Autenticado | Corrige o texto de um trecho e/ou altera seu `speaker_id`; edições exigem falante da mesma transcrição (`RF-12`). |
 | `PATCH` | `/api/v1/transcripts/{transcript_id}/speakers/{speaker_id}` | Autenticado | Renomeia um falante (ex.: `"Falante 1"` → `"Marina"`); os trechos refletem o nome pelo vínculo do falante (`RF-11`, `RN-17`). |
 | `POST` | `/api/v1/transcripts/{transcript_id}/speakers/{speaker_id}/merge` | Autenticado | Reatribui trechos do falante origem ao destino e marca a origem como mesclada. |
