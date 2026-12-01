@@ -115,4 +115,6 @@ Acesse em `http://localhost:8080`.
 ## Documentação e Contribuição
 
 - Consulte o [Backlog de Issues (`docs/backlog-issues.md`)](./docs/backlog-issues.md) para acompanhar o planejamento por milestones (`M0` a `M4`).
+- Explore o [Catálogo de Modelos de Documentos Reais Anonimizados (`docs/modelos-documentos/README.md`)](./docs/modelos-documentos/README.md) e o conjunto de avaliação da IA (*Golden Dataset* em `docs/modelos-documentos/evals/`).
+- Leia as diretrizes de [Governança de Dados e LGPD (`docs/lgpd-governanca-dados.md`)](./docs/lgpd-governanca-dados.md), o rascunho da [Política de Privacidade (`docs/politica-de-privacidade.md`)](./docs/politica-de-privacidade.md) e os [Termos de Uso (`docs/termos-de-uso.md`)](./docs/termos-de-uso.md).
 - Leia o nosso [Guia de Contribuição (`CONTRIBUTING.md`)](./CONTRIBUTING.md) para conhecer as convenções de branches, commits (Conventional Commits) e abertura de Pull Requests.

@@ -69,9 +69,9 @@ Depende de DOC-10.
 - [x] Esboço completo de endpoints por contexto (`/api/v1/...`), convenções de erro (RFC 9457), paginação e autenticação documentados em `contracts/docs/contrato-api.md`
 
 ### DOC-12 · Política de privacidade e LGPD do produto `[M4][docs][M]`
-- [ ] Mapeamento de dados pessoais tratados (vídeo, voz, nomes, transcrições)
-- [ ] Bases legais, papéis (controlador/operador), retenção, subprocessadores (provedores de IA)
-- [ ] Rascunho de Termos de Uso e Política de Privacidade
+- [x] Mapeamento de dados pessoais tratados (vídeo, voz, nomes, transcrições) em `docs/lgpd-governanca-dados.md`
+- [x] Bases legais, papéis (controlador/operador), retenção, subprocessadores (provedores de IA), transferência internacional e gestão de incidentes em `docs/lgpd-governanca-dados.md`
+- [x] Rascunho de Termos de Uso (`docs/termos-de-uso.md`) e Política de Privacidade (`docs/politica-de-privacidade.md`)
 
 ### DOC-13 · Validação de hipóteses com usuários `[M1][docs][spike][M]`
 - [ ] Roteiro de entrevista; ao menos 3 entrevistas (secretaria, escola, ONG)
@@ -79,6 +79,9 @@ Depende de DOC-10.
 
 ### DOC-14 · Coletar modelos de documento reais (ata, ofício, prestação de contas) `[M3][docs][S]`
 Anonimizados, para uso como modelos padrão e conjunto de avaliação da IA.
+- [x] Catálogo e protocolo de anonimização LGPD documentados em `docs/modelos-documentos/README.md`, alinhados aos modelos padrão de `BE-13` (`SYSTEM_DEFAULT_TEMPLATES`)
+- [x] Modelos reais anonimizados com anatomia, `fields_schema`, template HTML/Jinja2, exemplo completo e regras de extração para IA em `docs/modelos-documentos/ata-reuniao.md`, `oficio.md` e `prestacao-contas.md`
+- [x] Conjunto inicial de avaliação da IA (*Golden Dataset* anonimizado para `WK-08`) com transcrições simuladas, evidências, pendências (`RN-08`), ambiguidade (`RF-19`) e teste contra *prompt injection* em `docs/modelos-documentos/evals/`
 
 ### DOC-15 · Guia de desenvolvimento local e runbook de operação `[M4][docs][M]`
 - [ ] Setup local em um comando
