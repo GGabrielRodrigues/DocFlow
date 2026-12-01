@@ -25,6 +25,9 @@ module "apps_env" {
   llm_provider           = data.infisical_secrets.apps_secrets.secrets["llm_provider"].value
   gemini_api_key         = data.infisical_secrets.apps_secrets.secrets["gemini_api_key"].value
 
+  # Opcional no Infisical (/apps/web_base_url); sem ele, usa o domínio público do front.
+  web_base_url = try(data.infisical_secrets.apps_secrets.secrets["web_base_url"].value, "https://docflow.gabrieldevops.dev.br")
+
   # Conexões vindas de /databases
   database_url       = "postgresql+psycopg://${data.infisical_secrets.databases_secrets.secrets["postgres_user"].value}:${data.infisical_secrets.databases_secrets.secrets["postgres_password"].value}@postgres:5432/${data.infisical_secrets.databases_secrets.secrets["postgres_db"].value}"
   redis_url          = "redis://default:${data.infisical_secrets.databases_secrets.secrets["redis_password"].value}@redis:${data.infisical_secrets.databases_secrets.secrets["redis_port"].value}/0"

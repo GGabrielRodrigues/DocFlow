@@ -3,3 +3,11 @@ f5e3769fc476569a476976c5bc39df6ffeb27888:infra/observability/modules/env_base/ma
 f5e3769fc476569a476976c5bc39df6ffeb27888:infra/observability/modules/grafana_loki/main.tf:generic-api-key:42
 f5e3769fc476569a476976c5bc39df6ffeb27888:observability/modules/env_base/main.tf:generic-api-key:24
 f5e3769fc476569a476976c5bc39df6ffeb27888:observability/modules/grafana_loki/main.tf:generic-api-key:42
+# Falsos positivos: senhas/chaves fictícias de fixtures de teste do backend (BE-05, BE-06)
+f4d5fdb40718a24834bc4610d05098408e5d3c08:apps/server/tests/test_users_api.py:generic-api-key:327
+f4d5fdb40718a24834bc4610d05098408e5d3c08:apps/server/tests/test_users_api.py:generic-api-key:333
+f4d5fdb40718a24834bc4610d05098408e5d3c08:apps/server/tests/test_users_api.py:generic-api-key:337
+f4d5fdb40718a24834bc4610d05098408e5d3c08:apps/server/tests/test_users_api.py:generic-api-key:449
+8eb1ee298e3af19ea084add7f88b9506bd9b34a5:apps/server/tests/test_auth_api.py:generic-api-key:42
+8eb1ee298e3af19ea084add7f88b9506bd9b34a5:apps/server/tests/test_auth_api.py:generic-api-key:158
+8eb1ee298e3af19ea084add7f88b9506bd9b34a5:apps/server/tests/test_auth_service.py:generic-api-key:43

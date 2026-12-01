@@ -79,3 +79,8 @@ variable "gemini_api_key" {
   description = "Chave de API do Google Gemini"
   sensitive   = true
 }
+
+variable "web_base_url" {
+  type        = string
+  description = "Endereço público do front, usado nos links enviados por e-mail"
+}

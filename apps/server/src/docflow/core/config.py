@@ -39,6 +39,12 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("DOCFLOW_STORAGE_ENDPOINT", "S3_INTERNAL_URL"),
     )
+    # Endereço do Silo acessível pelo navegador, usado nas URLs assinadas (upload,
+    # pré-visualização e download). Sem ele, usa o storage_endpoint.
+    storage_public_endpoint: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("DOCFLOW_STORAGE_PUBLIC_ENDPOINT", "S3_PUBLIC_ENDPOINT"),
+    )
     storage_access_key: str | None = Field(
         default=None,
         validation_alias=AliasChoices("DOCFLOW_STORAGE_ACCESS_KEY", "S3_ACCESS_KEY"),

@@ -51,6 +51,11 @@ jobs:
           context: ./apps/web
           file: ./apps/web/Dockerfile
           push: true
+          # Variáveis públicas embutidas no bundle pelo Vite. Pode ser sobrescrita pela
+          # variável de repositório VITE_API_BASE_URL (Settings → Variables).
+          build-args: |
+            VITE_API_BASE_URL=${{ vars.VITE_API_BASE_URL || 'https://docflow-api.gabrieldevops.dev.br' }}
+            VITE_APP_ENV=production
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.vars.outputs.sha_short }}

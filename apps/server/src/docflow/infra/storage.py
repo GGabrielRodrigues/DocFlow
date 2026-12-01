@@ -64,8 +64,12 @@ class S3ObjectStorage(ObjectStorage):
         secret_key: str,
         region: str = "us-east-1",
         presign_expiry_seconds: int = 900,
+        public_endpoint: str | None = None,
     ) -> None:
         self.endpoint = endpoint.rstrip("/")
+        # URLs assinadas entregues ao navegador usam o endereço público (ex.: Cloudflare
+        # Tunnel); as chamadas da própria API continuam pela rede interna.
+        self.public_endpoint = (public_endpoint or endpoint).rstrip("/")
         self.access_key = access_key
         self.secret_key = secret_key
         self.region = region
@@ -171,7 +175,14 @@ class S3ObjectStorage(ObjectStorage):
         # SigV4 exige codificação RFC 3986 (espaço vira %20, não "+").
         canonical_query = urlencode(sorted(params.items()), quote_via=quote, safe="-_.~")
         canonical_request = "\n".join(
-            [method, path, canonical_query, f"host:{self._host()}\n", "host", "UNSIGNED-PAYLOAD"]
+            [
+                method,
+                path,
+                canonical_query,
+                f"host:{self._host(self.public_endpoint)}\n",
+                "host",
+                "UNSIGNED-PAYLOAD",
+            ]
         )
         string_to_sign = "\n".join(
             [
@@ -186,7 +197,7 @@ class S3ObjectStorage(ObjectStorage):
             string_to_sign.encode(),
             hashlib.sha256,
         ).hexdigest()
-        return f"{self.endpoint}{path}?{canonical_query}&X-Amz-Signature={signature}"
+        return f"{self.public_endpoint}{path}?{canonical_query}&X-Amz-Signature={signature}"
 
     def _request(
         self,
@@ -251,8 +262,8 @@ class S3ObjectStorage(ObjectStorage):
         except Exception as error:
             raise StorageError("Falha na operação S3") from error
 
-    def _host(self) -> str:
-        return self.endpoint.split("://", 1)[1]
+    def _host(self, endpoint: str | None = None) -> str:
+        return (endpoint or self.endpoint).split("://", 1)[1]
 
     def _signing_key(self, date: str) -> bytes:
         date_key = hmac.new(f"AWS4{self.secret_key}".encode(), date.encode(), hashlib.sha256).digest()
