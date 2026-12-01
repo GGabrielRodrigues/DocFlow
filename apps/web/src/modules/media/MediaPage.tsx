@@ -146,12 +146,6 @@ export function MediaPage({
 
   const [compressionModalOpen, setCompressionModalOpen] = useState(false)
 
-  const [compressionModalMediaId, setCompressionModalMediaId] = useState<
-    string | null
-  >(null)
-
-  const [compressionModalOpen, setCompressionModalOpen] = useState(false)
-
   const [previewMedia, setPreviewMedia] = useState<MediaItem | null>(null)
 
   const [deleteTarget, setDeleteTarget] = useState<MediaItem | null>(null)
