@@ -69,9 +69,9 @@ Depende de DOC-10.
 - [x] Esboço completo de endpoints por contexto (`/api/v1/...`), convenções de erro (RFC 9457), paginação e autenticação documentados em `contracts/docs/contrato-api.md`
 
 ### DOC-12 · Política de privacidade e LGPD do produto `[M4][docs][M]`
-- [ ] Mapeamento de dados pessoais tratados (vídeo, voz, nomes, transcrições)
-- [ ] Bases legais, papéis (controlador/operador), retenção, subprocessadores (provedores de IA)
-- [ ] Rascunho de Termos de Uso e Política de Privacidade
+- [x] Mapeamento de dados pessoais tratados (vídeo, voz, nomes, transcrições) em `docs/lgpd-governanca-dados.md`
+- [x] Bases legais, papéis (controlador/operador), retenção, subprocessadores (provedores de IA), transferência internacional e gestão de incidentes em `docs/lgpd-governanca-dados.md`
+- [x] Rascunho de Termos de Uso (`docs/termos-de-uso.md`) e Política de Privacidade (`docs/politica-de-privacidade.md`)
 
 ### DOC-13 · Validação de hipóteses com usuários `[M1][docs][spike][M]`
 - [ ] Roteiro de entrevista; ao menos 3 entrevistas (secretaria, escola, ONG)
