@@ -384,8 +384,8 @@ Cobre RF-30, RF-31, RN-14, RN-15, RNF-07.
 
 ### WK-02 · Extração de metadados e validação de mídia `[M1][workers][feature][M]`
 Cobre RF-06, RN-05.
-- [x] `ffprobe`: duração (validar limite máximo de 2h30), codecs, resolução, áudio presente
-- [x] Rejeitar arquivo corrompido, sem áudio ou acima de 2h30 com mensagem clara
+- [ ] `ffprobe`: duração (validar limite máximo de 2h30), codecs, resolução, áudio presente
+- [ ] Rejeitar arquivo corrompido, sem áudio ou acima de 2h30 com mensagem clara
 
 ### WK-03 · Interface `TranscriptionProvider` + primeiro adaptador `[M2][workers][feature][L]`
 Cobre RF-10, RF-11. Depende de DOC-06.
@@ -471,10 +471,10 @@ Cobre RF-03. Depende de BE-06.
 
 ### FE-06 · Upload de mídia (até 10 GB) `[M1][frontend][feature][L]`
 Cobre RF-05, RN-05. Depende de BE-08.
-- [ ] Upload multipart por partes, com paralelismo limitado, **retomada** após queda e botão de cancelar
-- [ ] Barra de progresso, velocidade e tempo restante
-- [ ] Validação do limite de 10 GB e dos formatos antes de enviar
-- [ ] Testar com arquivo grande e com perda de conexão
+- [x] Upload multipart por partes, com paralelismo limitado, **retomada** após queda e botão de cancelar
+- [x] Barra de progresso, velocidade e tempo restante
+- [x] Validação do limite de 10 GB e dos formatos antes de enviar
+- [x] Testar com arquivo grande e com perda de conexão
 
 ### FE-07 · Biblioteca de mídias `[M1][frontend][feature][M]`
 Cobre RF-07, RF-09. Lista, filtros, status do processamento em tempo real (SSE/polling), pré-visualização, download e exclusão.

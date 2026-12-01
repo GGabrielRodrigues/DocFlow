@@ -1,82 +1,126 @@
-import { FormEvent, useState } from "react"
+import { useState } from "react"
+
 import { Icon } from "@/components/Icon"
+
 import {
   Badge,
   Button,
   DataTable,
   EmptyState,
-  Field,
-  FileUpload,
   Modal,
   PageHeader,
 } from "@/components/ui"
+
 import { formatDate, formatDuration, formatFileSize } from "@/lib/formatters"
+
 import { docflowApi, inferMediaKind } from "@/lib/mock-api"
+
 import type { MediaItem, MediaKind, MediaStatus, Page, User } from "@/lib/types"
+
+import { MultipartUploadModal } from "./MultipartUploadModal"
+
 import { useMediaRealtime } from "./media-realtime"
+
+import type { MultipartUploadTransport } from "./multipart-upload"
 
 const STATUS_FILTERS: ("Todos" | MediaStatus)[] = [
   "Todos",
+
   "Na fila",
+
   "Em processamento",
+
   "Pronto",
+
   "Transcrito",
+
   "Falhou",
+
   "Cancelado",
 ]
 
 export interface MediaPageProps {
   media: MediaItem[]
+
   users: User[]
+
   currentUser: User
+
   pollIntervalMs?: number
+
+  uploadTransport?: MultipartUploadTransport
+
   onNavigate: (page: Page) => void
+
   onUpload?: (mediaItem: MediaItem) => void
+
   onDelete?: (mediaId: string) => void
+
   onCancelJob?: (mediaId: string) => void
+
   onRetryJob?: (mediaId: string) => void
+
   onDownload?: (mediaItem: MediaItem, signedUrl: string) => void
+
   onRefresh?: () => void
+
   onNotify?: (message: string) => void
 }
 
 export function MediaPage({
   media,
+
   users,
+
   currentUser,
+
   pollIntervalMs = 2500,
+
+  uploadTransport,
+
   onNavigate,
+
   onUpload,
+
   onDelete,
+
   onCancelJob,
+
   onRetryJob,
+
   onDownload,
+
   onRefresh,
+
   onNotify,
 }: MediaPageProps) {
   const [query, setQuery] = useState("")
+
   const [statusFilter, setStatusFilter] = useState<"Todos" | MediaStatus>(
     "Todos",
   )
+
   const [kindFilter, setKindFilter] = useState<"Todos os formatos" | MediaKind>(
     "Todos os formatos",
   )
 
   const [uploadModalOpen, setUploadModalOpen] = useState(false)
-  const [previewMedia, setPreviewMedia] = useState<MediaItem | null>(null)
-  const [deleteTarget, setDeleteTarget] = useState<MediaItem | null>(null)
 
-  const [title, setTitle] = useState("")
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [formError, setFormError] = useState("")
+  const [previewMedia, setPreviewMedia] = useState<MediaItem | null>(null)
+
+  const [deleteTarget, setDeleteTarget] = useState<MediaItem | null>(null)
 
   const isAdmin = currentUser.role === "Administrador da instituição"
 
   const { hasActiveJobs } = useMediaRealtime({
     media,
+
     institutionId: currentUser.institutionId,
+
     pollIntervalMs,
+
     onRefresh: () => onRefresh?.(),
+
     onCompleted: (completedTitles) => {
       if (completedTitles.length === 1) {
         onNotify?.(`Processamento concluído: "${completedTitles[0]}".`)
@@ -91,15 +135,20 @@ export function MediaPage({
   const visible = media.filter((item) => {
     const resolvedKind =
       item.kind || inferMediaKind(item.fileName, item.mimeType)
+
     const matchesStatus =
       statusFilter === "Todos" || item.status === statusFilter
+
     const matchesKind =
       kindFilter === "Todos os formatos" || resolvedKind === kindFilter
+
     const normalizedQuery = query.trim().toLowerCase()
+
     const matchesQuery =
       !normalizedQuery ||
       item.title.toLowerCase().includes(normalizedQuery) ||
       item.fileName.toLowerCase().includes(normalizedQuery)
+
     return matchesStatus && matchesKind && matchesQuery
   })
 
@@ -107,45 +156,17 @@ export function MediaPage({
     return isAdmin || item.uploadedBy === currentUser.id
   }
 
-  const handleUploadSubmit = (event: FormEvent) => {
-    event.preventDefault()
-    if (!selectedFile) {
-      setFormError("Selecione um arquivo de áudio ou vídeo.")
-      return
-    }
-    const resolvedTitle =
-      title.trim() || selectedFile.name.replace(/\.[^/.]+$/, "")
-    const kind = inferMediaKind(selectedFile.name, selectedFile.type)
-
-    onUpload?.({
-      id: crypto.randomUUID(),
-      institutionId: currentUser.institutionId,
-      title: resolvedTitle,
-      fileName: selectedFile.name,
-      kind,
-      mimeType:
-        selectedFile.type || (kind === "Áudio" ? "audio/mpeg" : "video/mp4"),
-      durationSeconds: 1800,
-      sizeBytes: selectedFile.size || 50 * 1024 * 1024,
-      status: "Na fila",
-      progressPercent: 15,
-      uploadedBy: currentUser.id,
-      createdAt: new Date().toISOString(),
-    })
-
-    setTitle("")
-    setSelectedFile(null)
-    setFormError("")
-    setUploadModalOpen(false)
-  }
-
   const handleDownload = (item: MediaItem) => {
     const signedUrl = docflowApi.getSignedMediaUrl(
       currentUser,
+
       item.id,
+
       "download",
     )
+
     onDownload?.(item, signedUrl)
+
     onNotify?.(`Download iniciado: "${item.fileName}".`)
   }
 
@@ -241,12 +262,19 @@ export function MediaPage({
           caption="Gravações de áudio e vídeo da instituição"
           headers={[
             "Gravação",
+
             "Formato",
+
             "Duração",
+
             "Tamanho",
+
             "Enviado por",
+
             "Data",
+
             "Status",
+
             "Ações",
           ]}
           hasRows={visible.length > 0}
@@ -266,10 +294,13 @@ export function MediaPage({
           {visible.map((item) => {
             const resolvedKind =
               item.kind || inferMediaKind(item.fileName, item.mimeType)
+
             const isProcessing =
               item.status === "Na fila" || item.status === "Em processamento"
+
             const isFailedOrCanceled =
               item.status === "Falhou" || item.status === "Cancelado"
+
             const progressValue =
               item.progressPercent ?? (isProcessing ? 25 : 100)
 
@@ -394,7 +425,9 @@ export function MediaPage({
                 aria-label={`Player de áudio de ${previewMedia.title}`}
                 src={docflowApi.getSignedMediaUrl(
                   currentUser,
+
                   previewMedia.id,
+
                   "preview",
                 )}
               >
@@ -407,7 +440,9 @@ export function MediaPage({
                 aria-label={`Player de vídeo de ${previewMedia.title}`}
                 src={docflowApi.getSignedMediaUrl(
                   currentUser,
+
                   previewMedia.id,
+
                   "preview",
                 )}
               >
@@ -422,6 +457,7 @@ export function MediaPage({
                   {previewMedia.kind ||
                     inferMediaKind(
                       previewMedia.fileName,
+
                       previewMedia.mimeType,
                     )}
                 </dd>
@@ -473,6 +509,7 @@ export function MediaPage({
               icon="trash"
               onClick={() => {
                 onDelete?.(deleteTarget.id)
+
                 setDeleteTarget(null)
               }}
             >
@@ -483,47 +520,13 @@ export function MediaPage({
       )}
 
       {uploadModalOpen && (
-        <Modal
-          eyebrow="UPLOAD DE MÍDIA"
-          title="Enviar gravação de reunião"
-          description="Envie vídeos ou áudios em português (pt-BR) com até 10 GB e duração máxima de 2h30."
-          onClose={() => {
-            setUploadModalOpen(false)
-            setFormError("")
-          }}
-        >
-          <form className="form-stack" onSubmit={handleUploadSubmit}>
-            {formError && (
-              <div className="form-alert" role="alert">
-                {formError}
-              </div>
-            )}
-            <Field
-              label="Título da reunião"
-              optional
-              placeholder="Ex.: Reunião do Conselho Escolar — Junho"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-            <FileUpload
-              onFileSelect={(file) => {
-                setSelectedFile(file)
-                setFormError("")
-              }}
-            />
-            <div className="form-actions">
-              <Button
-                variant="secondary"
-                onClick={() => setUploadModalOpen(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" icon="upload">
-                Confirmar envio
-              </Button>
-            </div>
-          </form>
-        </Modal>
+        <MultipartUploadModal
+          currentUser={currentUser}
+          transport={uploadTransport}
+          onCompleted={(mediaItem) => onUpload?.(mediaItem)}
+          onClose={() => setUploadModalOpen(false)}
+          onNotify={onNotify}
+        />
       )}
     </>
   )
