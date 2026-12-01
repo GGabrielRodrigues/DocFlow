@@ -37,7 +37,7 @@ class EmailRecipient:
         return self.email
 
     @classmethod
-    def from_value(cls, value: str | "EmailRecipient") -> "EmailRecipient":
+    def from_value(cls, value: str | EmailRecipient) -> EmailRecipient:
         """Converte string simples ou objeto EmailRecipient em EmailRecipient."""
         if isinstance(value, EmailRecipient):
             return value
