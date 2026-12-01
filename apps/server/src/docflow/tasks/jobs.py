@@ -50,7 +50,7 @@ def _advance_job(
     progress: int,
 ) -> JobModel | None:
     with session_factory() as db:
-        job = db.get(JobModel, job_id)
+        job: JobModel | None = db.get(JobModel, job_id)
         if job is None or job.institution_id != institution_id:
             return None
         if job.state == "CANCELED":

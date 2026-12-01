@@ -74,7 +74,7 @@ class PasswordHasher:
 
     def _verify_argon2(self, plain_password: str, hashed_password: str) -> bool:
         try:
-            import argon2  # type: ignore[import-not-found]
+            import argon2  # type: ignore[import-not-found,unused-ignore]
 
             ph = argon2.PasswordHasher()
             ph.verify(hashed_password, plain_password)
