@@ -212,7 +212,8 @@ export function MultipartUploadModal({
             <small>
               Será enviado em {estimatedParts}{" "}
               {estimatedParts === 1 ? "parte" : "partes"} de até{" "}
-              {formatFileSize(partSizeBytes)} (máx. {maxConcurrency} em paralelo)
+              {formatFileSize(partSizeBytes)} (máx. {maxConcurrency} em
+              paralelo)
             </small>
           </div>
         )}
@@ -312,4 +313,3 @@ export function MultipartUploadModal({
     </Modal>
   )
 }
-
