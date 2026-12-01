@@ -399,10 +399,10 @@ Cobre RF-10, RF-11. Depende de DOC-06.
 
 ### WK-04 · Pipeline de transcrição `[M2][workers][feature][L]`
 Cobre RF-09, RF-10, RNF-01. Depende de WK-02, WK-03.
-- [ ] Extrair/normalizar o áudio com FFmpeg (mono, 16 kHz) **sem baixar 10 GB para memória** (streaming/disco temporário com limpeza)
-- [ ] Enviar áudio (não o vídeo) ao provedor; acompanhar por webhook ou *polling*
-- [ ] Persistir resultado; atualizar progresso; limpar arquivos temporários
-- [ ] Cancelamento, retentativa e tratamento de arquivos longos (chunking se o provedor exigir)
+- [x] Extrair/normalizar o áudio com FFmpeg (mono, 16 kHz) **sem baixar 10 GB para memória** (streaming/disco temporário com limpeza)
+- [x] Enviar áudio (não o vídeo) ao provedor; acompanhar por webhook ou *polling*
+- [x] Persistir resultado; atualizar progresso; limpar arquivos temporários
+- [x] Cancelamento, retentativa e tratamento de arquivos longos (chunking se o provedor exigir)
 
 ### WK-05 · Interface `LLMProvider` + saída estruturada `[M3][workers][feature][L]`
 Cobre RNF-12. Depende de DOC-06.

@@ -37,7 +37,7 @@ CELERY_TASK_ROUTES: dict[str, dict[str, str]] = {
     "docflow.tasks.io.*": {"queue": "io"},
     "docflow.tasks.cpu.*": {"queue": "cpu"},
     "docflow.tasks.ai.*": {"queue": "ai"},
-    "docflow.tasks.jobs.*": {"queue": "cpu"},
+    "docflow.tasks.jobs.*": {"queue": "ai"},
 }
 
 
@@ -68,8 +68,16 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
         docflow_storage_access_key=cfg.storage_access_key,
         docflow_storage_secret_key=cfg.storage_secret_key,
         docflow_storage_region=cfg.storage_region,
+        docflow_storage_bucket_media_raw=cfg.storage_bucket_media_raw,
         docflow_ffprobe_binary=cfg.ffprobe_binary,
         docflow_ffprobe_timeout_seconds=cfg.ffprobe_timeout_seconds,
+        docflow_ffmpeg_binary=cfg.ffmpeg_binary,
+        docflow_ffmpeg_timeout_seconds=cfg.ffmpeg_timeout_seconds,
+        docflow_transcription_provider=cfg.transcription_provider,
+        docflow_deepgram_api_key=cfg.deepgram_api_key,
+        docflow_deepgram_api_url=cfg.deepgram_api_url,
+        docflow_deepgram_model=cfg.deepgram_model,
+        docflow_deepgram_timeout_seconds=cfg.deepgram_timeout_seconds,
         task_always_eager=cfg.celery_task_always_eager,
         task_eager_propagates=True,
         task_queues=CELERY_QUEUES,

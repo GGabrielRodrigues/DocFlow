@@ -1,3 +1,5 @@
+import asyncio
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -5,9 +7,71 @@ from docflow.api.routers.auth import get_current_user
 from docflow.core.celery import create_celery_app
 from docflow.core.config import Settings
 from docflow.domain.jobs import InvalidJobTransitionError, Job, JobState, JobType
-from docflow.infra.database.models import Base, JobModel, UserModel
+from docflow.infra.database.models import (
+    Base,
+    JobModel,
+    MediaModel,
+    SpeakerModel,
+    TranscriptModel,
+    TranscriptSegmentModel,
+    UserModel,
+)
 from docflow.infra.database.session import create_session_factory
+from docflow.infra.storage import InMemoryObjectStorage
+from docflow.infra.transcription import FakeTranscriptionProvider
 from docflow.main import create_app
+from docflow.tasks.jobs import _transcribe_with_cancellation
+
+
+def _pipeline_settings(database_url: str) -> Settings:
+    return Settings(
+        database_url=database_url,
+        celery_task_always_eager=True,
+        celery_broker_url="memory://",
+        celery_result_backend="cache+memory://",
+        storage_endpoint="https://storage.example.test",
+        storage_access_key="test-access-key",
+        storage_secret_key="test-secret-key",
+        transcription_provider="fake",
+    )
+
+
+def _patch_job_pipeline(monkeypatch, tmp_path: Path) -> list[FakeTranscriptionProvider]:
+    import docflow.tasks.jobs as jobs_task
+
+    providers: list[FakeTranscriptionProvider] = []
+
+    class FakeStorage:
+        def __init__(self, **kwargs) -> None:
+            pass
+
+        def presign_object(
+            self,
+            *,
+            bucket: str,
+            key: str,
+            expires_seconds: int = 900,
+        ) -> str:
+            return f"https://storage.example.test/{bucket}/{key}"
+
+    @contextmanager
+    def normalize(self, media_url: str, *, is_canceled):
+        audio_path = tmp_path / f"{uuid4()}.flac"
+        audio_path.write_bytes(b"normalized audio")
+        try:
+            yield audio_path
+        finally:
+            audio_path.unlink(missing_ok=True)
+
+    def create_provider(settings: Settings) -> FakeTranscriptionProvider:
+        provider = FakeTranscriptionProvider()
+        providers.append(provider)
+        return provider
+
+    monkeypatch.setattr(jobs_task, "S3ObjectStorage", FakeStorage)
+    monkeypatch.setattr(jobs_task.FFmpegAudioNormalizer, "normalize", normalize)
+    monkeypatch.setattr(jobs_task, "create_transcription_provider", create_provider)
+    return providers
 
 
 def test_job_state_machine_transitions() -> None:
@@ -41,9 +105,42 @@ def test_job_state_machine_transitions() -> None:
         raise AssertionError("Job concluído não pode voltar para processamento")
 
 
-def test_job_create_status_idempotency_and_sse(tmp_path) -> None:
+def test_transcription_provider_is_canceled_when_job_is_canceled() -> None:
+    class WaitingProvider:
+        canceled = False
+
+        async def transcribe(
+            self,
+            audio_path: str,
+            *,
+            language: str = "pt-BR",
+            expected_speakers: int | None = None,
+        ):
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                self.canceled = True
+                raise
+
+    provider = WaitingProvider()
+    result = asyncio.run(
+        _transcribe_with_cancellation(
+            provider,
+            "audio.flac",
+            language="pt-BR",
+            expected_speakers=None,
+            is_canceled=lambda: True,
+        )
+    )
+
+    assert result is None
+    assert provider.canceled
+
+
+def test_job_create_status_idempotency_and_sse(tmp_path, monkeypatch) -> None:
     from fastapi.testclient import TestClient
 
+    providers = _patch_job_pipeline(monkeypatch, tmp_path)
     institution_id = str(uuid4())
     author = UserModel(
         id=str(uuid4()),
@@ -55,21 +152,9 @@ def test_job_create_status_idempotency_and_sse(tmp_path) -> None:
         status="ACTIVE",
     )
     database_path = tmp_path / "jobs.db"
-    app = create_app(
-        Settings(
-            database_url=f"sqlite:///{database_path}",
-            celery_task_always_eager=True,
-        ),
-        storage=None,
-        celery_app=create_celery_app(
-            Settings(
-                database_url=f"sqlite:///{database_path}",
-                celery_task_always_eager=True,
-                celery_broker_url="memory://",
-                celery_result_backend="cache+memory://",
-            )
-        ),
-    )
+    settings = _pipeline_settings(f"sqlite:///{database_path}")
+    celery_app = create_celery_app(settings)
+    app = create_app(settings, storage=InMemoryObjectStorage(), celery_app=celery_app)
     app.dependency_overrides[get_current_user] = lambda: author
     client = TestClient(app)
 
@@ -84,6 +169,13 @@ def test_job_create_status_idempotency_and_sse(tmp_path) -> None:
     )
     assert init.status_code == 201
     media_id = init.json()["media_id"]
+    factory = create_session_factory(settings)
+    with factory() as db:
+        media = db.get(MediaModel, media_id)
+        assert media is not None
+        media.status = "READY"
+        media.has_audio = True
+        db.commit()
 
     created = client.post(
         "/api/v1/jobs",
@@ -95,6 +187,22 @@ def test_job_create_status_idempotency_and_sse(tmp_path) -> None:
     assert job["state"] == "COMPLETED"
     assert job["progress"] == 100
     assert job["attempts"] == 1
+    assert providers[0].calls[0][1:] == ("pt-BR", None)
+    assert not Path(providers[0].calls[0][0]).exists()
+    with factory() as db:
+        transcript = db.query(TranscriptModel).filter_by(media_id=media_id).one()
+        assert transcript.language == "pt-BR"
+        assert len(db.query(SpeakerModel).filter_by(transcript_id=transcript.id).all()) == 2
+        segments = (
+            db.query(TranscriptSegmentModel)
+            .filter_by(transcript_id=transcript.id)
+            .order_by(TranscriptSegmentModel.start_ms)
+            .all()
+        )
+        assert [segment.text for segment in segments] == [
+            "A reunião foi iniciada.",
+            "A pauta foi aprovada.",
+        ]
 
     repeated = client.post(
         "/api/v1/jobs",
@@ -113,9 +221,10 @@ def test_job_create_status_idempotency_and_sse(tmp_path) -> None:
     assert "COMPLETED" in events.text
 
 
-def test_job_cancel_list_and_reprocess(tmp_path: Path) -> None:
+def test_job_cancel_list_and_reprocess(tmp_path: Path, monkeypatch) -> None:
     from fastapi.testclient import TestClient
 
+    _patch_job_pipeline(monkeypatch, tmp_path)
     institution_id = str(uuid4())
     user = UserModel(
         id=str(uuid4()),
@@ -127,23 +236,30 @@ def test_job_cancel_list_and_reprocess(tmp_path: Path) -> None:
         status="ACTIVE",
     )
     job_id = str(uuid4())
-    settings = Settings(
-        database_url=f"sqlite:///{tmp_path / 'cancel.db'}",
-        celery_task_always_eager=True,
-    )
-    celery_app = create_celery_app(
-        Settings(
-            database_url=settings.database_url,
-            celery_task_always_eager=True,
-            celery_broker_url="memory://",
-            celery_result_backend="cache+memory://",
-        )
-    )
-    app = create_app(settings, storage=None, celery_app=celery_app)
+    settings = _pipeline_settings(f"sqlite:///{tmp_path / 'cancel.db'}")
+    celery_app = create_celery_app(settings)
+    app = create_app(settings, storage=InMemoryObjectStorage(), celery_app=celery_app)
     app.dependency_overrides[get_current_user] = lambda: user
     factory = create_session_factory(settings)
     Base.metadata.create_all(factory.kw["bind"])
+    media_id = str(uuid4())
     with factory() as db:
+        db.add(
+            MediaModel(
+                id=media_id,
+                institution_id=institution_id,
+                author_id=user.id,
+                original_filename="reuniao.mp4",
+                content_type="video/mp4",
+                size_bytes=100,
+                declared_duration_seconds=10,
+                storage_bucket="media-raw",
+                storage_key=f"{institution_id}/{media_id}/reuniao.mp4",
+                multipart_upload_id="upload-id",
+                status="READY",
+                has_audio=True,
+            )
+        )
         db.add(
             JobModel(
                 id=job_id,
@@ -155,7 +271,7 @@ def test_job_cancel_list_and_reprocess(tmp_path: Path) -> None:
                 error=None,
                 attempts=1,
                 resource_type="MEDIA",
-                resource_id=str(uuid4()),
+                resource_id=media_id,
             )
         )
         db.commit()
@@ -180,21 +296,29 @@ def test_job_worker_persists_failed_state_after_retries(
 ) -> None:
     institution_id = str(uuid4())
     job_id = str(uuid4())
-    settings = Settings(
-        database_url=f"sqlite:///{tmp_path / 'failure.db'}",
-        celery_task_always_eager=True,
-    )
-    celery_app = create_celery_app(
-        Settings(
-            database_url=settings.database_url,
-            celery_task_always_eager=True,
-            celery_broker_url="memory://",
-            celery_result_backend="cache+memory://",
-        )
-    )
+    _patch_job_pipeline(monkeypatch, tmp_path)
+    settings = _pipeline_settings(f"sqlite:///{tmp_path / 'failure.db'}")
+    celery_app = create_celery_app(settings)
     factory = create_session_factory(settings)
     Base.metadata.create_all(factory.kw["bind"])
+    media_id = str(uuid4())
     with factory() as db:
+        db.add(
+            MediaModel(
+                id=media_id,
+                institution_id=institution_id,
+                author_id=None,
+                original_filename="reuniao.mp4",
+                content_type="video/mp4",
+                size_bytes=100,
+                declared_duration_seconds=10,
+                storage_bucket="media-raw",
+                storage_key=f"{institution_id}/{media_id}/reuniao.mp4",
+                multipart_upload_id="upload-id",
+                status="READY",
+                has_audio=True,
+            )
+        )
         db.add(
             JobModel(
                 id=job_id,
@@ -206,17 +330,17 @@ def test_job_worker_persists_failed_state_after_retries(
                 error=None,
                 attempts=1,
                 resource_type="MEDIA",
-                resource_id=str(uuid4()),
+                resource_id=media_id,
             )
         )
         db.commit()
 
     import docflow.tasks.jobs as jobs_task
 
-    def fail_progress(*args, **kwargs):
+    def fail_provider(*args, **kwargs):
         raise RuntimeError("provedor indisponível")
 
-    monkeypatch.setattr(jobs_task, "_advance_job", fail_progress)
+    monkeypatch.setattr(jobs_task, "create_transcription_provider", fail_provider)
     monkeypatch.setattr(jobs_task, "_notify_job_result", lambda *args, **kwargs: None)
 
     task = celery_app.tasks["docflow.tasks.jobs.run"]

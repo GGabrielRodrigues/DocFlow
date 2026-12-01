@@ -241,7 +241,7 @@ def create_jobs_router(
             job.state = JobState.CANCELED.value
             job.error = None
             if job.celery_task_id:
-                celery_app.control.revoke(job.celery_task_id, terminate=True)
+                celery_app.control.revoke(job.celery_task_id)
             db.commit()
             db.refresh(job)
             return job_response(job)

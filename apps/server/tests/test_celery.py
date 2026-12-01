@@ -68,6 +68,7 @@ def test_celery_task_routes() -> None:
     assert CELERY_TASK_ROUTES["docflow.tasks.io.*"] == {"queue": "io"}
     assert CELERY_TASK_ROUTES["docflow.tasks.cpu.*"] == {"queue": "cpu"}
     assert CELERY_TASK_ROUTES["docflow.tasks.ai.*"] == {"queue": "ai"}
+    assert CELERY_TASK_ROUTES["docflow.tasks.jobs.*"] == {"queue": "ai"}
 
 
 def test_celery_config_loading_from_settings() -> None:
@@ -111,6 +112,22 @@ def test_celery_environment_variables(monkeypatch: pytest.MonkeyPatch) -> None:
     app = create_celery_app(settings)
     assert app.conf.broker_url == "redis://env-redis:6379/5"
     assert app.conf.result_backend == "redis://env-redis:6379/5"
+
+
+def test_settings_load_database_and_s3_environment_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://db.example.test/docflow")
+    monkeypatch.setenv("S3_INTERNAL_URL", "http://silo:9000")
+    monkeypatch.setenv("S3_ACCESS_KEY", "test-access-key")
+    monkeypatch.setenv("S3_SECRET_KEY", "test-secret-key")
+
+    settings = Settings()
+
+    assert settings.database_url == "postgresql://db.example.test/docflow"
+    assert settings.storage_endpoint == "http://silo:9000"
+    assert settings.storage_access_key == "test-access-key"
+    assert settings.storage_secret_key == "test-secret-key"
 
 
 def test_ping_worker_eager_execution() -> None:

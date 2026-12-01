@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -57,6 +58,15 @@ def _deepgram_response() -> dict[str, object]:
     }
 
 
+class _AsyncMockTransport(httpx.AsyncBaseTransport):
+    def __init__(self, handler: Callable[[httpx.Request], httpx.Response]) -> None:
+        self.handler = handler
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        await request.aread()
+        return self.handler(request)
+
+
 def test_fake_provider_is_deterministic_and_satisfies_protocol() -> None:
     provider = FakeTranscriptionProvider()
 
@@ -103,7 +113,7 @@ def test_deepgram_adapter_streams_audio_and_maps_diarized_utterances(
 
     provider = DeepgramTranscriptionProvider(
         "test-key",
-        transport=httpx.MockTransport(handle),
+        transport=_AsyncMockTransport(handle),
     )
     assert isinstance(provider, TranscriptionProvider)
     result = asyncio.run(
@@ -114,6 +124,7 @@ def test_deepgram_adapter_streams_audio_and_maps_diarized_utterances(
     query = parse_qs(urlparse(str(request.url)).query)
     assert request.headers["Authorization"] == "Token test-key"
     assert request.headers["Content-Type"] == "audio/wav"
+    assert request.headers["Content-Length"] == str(len(b"fake audio"))
     assert request.read() == b"fake audio"
     assert query == {
         "model": ["nova-3"],
@@ -144,7 +155,7 @@ def test_deepgram_adapter_maps_word_level_response_when_utterances_are_missing(
 
     provider = DeepgramTranscriptionProvider(
         "test-key",
-        transport=httpx.MockTransport(
+        transport=_AsyncMockTransport(
             lambda request: httpx.Response(
                 200,
                 json={
@@ -198,7 +209,7 @@ def test_deepgram_adapter_exposes_rate_limit_retry_after(tmp_path: Path) -> None
     audio_path.write_bytes(b"fake audio")
     provider = DeepgramTranscriptionProvider(
         "test-key",
-        transport=httpx.MockTransport(
+        transport=_AsyncMockTransport(
             lambda request: httpx.Response(429, headers={"Retry-After": "7"})
         ),
     )
@@ -226,7 +237,7 @@ def test_deepgram_adapter_maps_http_errors(
     audio_path.write_bytes(b"fake audio")
     provider = DeepgramTranscriptionProvider(
         "test-key",
-        transport=httpx.MockTransport(lambda request: httpx.Response(status_code)),
+        transport=_AsyncMockTransport(lambda request: httpx.Response(status_code)),
     )
 
     with pytest.raises(exception_type):
@@ -242,7 +253,7 @@ def test_deepgram_adapter_rejects_file_size_before_request(
     monkeypatch.setattr(DeepgramTranscriptionProvider, "MAX_AUDIO_BYTES", 4)
     provider = DeepgramTranscriptionProvider(
         "test-key",
-        transport=httpx.MockTransport(
+        transport=_AsyncMockTransport(
             lambda request: pytest.fail("A requisição não deveria ser enviada")
         ),
     )
@@ -258,7 +269,7 @@ def test_deepgram_adapter_rejects_malformed_provider_response(
     audio_path.write_bytes(b"fake audio")
     provider = DeepgramTranscriptionProvider(
         "test-key",
-        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={})),
+        transport=_AsyncMockTransport(lambda request: httpx.Response(200, json={})),
     )
 
     with pytest.raises(TranscriptionProviderResponseError):
@@ -270,7 +281,7 @@ def test_deepgram_adapter_maps_network_errors(tmp_path: Path) -> None:
     audio_path.write_bytes(b"fake audio")
     provider = DeepgramTranscriptionProvider(
         "test-key",
-        transport=httpx.MockTransport(
+        transport=_AsyncMockTransport(
             lambda request: (_ for _ in ()).throw(httpx.ConnectError("offline"))
         ),
     )

@@ -69,10 +69,17 @@ Com `DOCFLOW_DEBUG=true`, a documentação interativa fica disponível em
 
 - Workers Celery:
   - `celery -A docflow.worker worker -Q io`: inicia worker para a fila `io` (S3/upload, e-mails, I/O leves).
-  - `celery -A docflow.worker worker -Q cpu`: inicia worker para a fila `cpu` (FFmpeg e conversão de documentos).
-  - `celery -A docflow.worker worker -Q ai`: inicia worker para a fila `ai` (transcrição e LLM).
+  - `celery -A docflow.worker worker -Q cpu`: inicia worker para a fila `cpu` (processamento de CPU e conversão de documentos).
+  - `celery -A docflow.worker worker -Q ai`: inicia worker para a fila `ai` (normalização FFmpeg e transcrição).
   - `docflow-worker`: alias do entrypoint CLI configurado em `pyproject.toml`.
   - O worker da fila `io` requer o executável `ffprobe` disponível no `PATH` para validar mídias.
+  - O worker da fila `ai` requer o executável `ffmpeg` disponível no `PATH`. O pipeline lê a mídia da URL S3 assinada,
+    grava somente o áudio FLAC mono/16 kHz em disco temporário e o remove após a transcrição. O provedor recebe
+    esse arquivo em streaming; vídeos de até 10 GB não são carregados na memória do worker.
+  - `DOCFLOW_FFMPEG_BINARY` e `DOCFLOW_FFMPEG_TIMEOUT_SECONDS` configuram o executável e o limite de tempo
+    (padrão: 4 horas). `DOCFLOW_TRANSCRIPTION_PROVIDER` seleciona `deepgram` ou `fake`.
+  - Para Deepgram não é necessário dividir o áudio: o limite de mídia de 150 minutos produz no máximo
+    cerca de 288 MB em PCM mono/16 kHz, bem abaixo do limite de 2 GB do provedor; o FLAC normalmente é menor.
 
 - `src/docflow/main.py`: criação da aplicação e entrypoint do Uvicorn.
 - `src/docflow/api/router.py`: composição dos routers HTTP da aplicação.

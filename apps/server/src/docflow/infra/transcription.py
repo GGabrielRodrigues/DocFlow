@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import mimetypes
-import os
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -79,7 +79,7 @@ class DeepgramTranscriptionProvider:
         endpoint: str = "https://api.deepgram.com/v1/listen",
         model: str = "nova-3",
         timeout_seconds: float = 600,
-        transport: httpx.BaseTransport | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         if not api_key.strip():
             raise ValueError("A chave de API do Deepgram é obrigatória")
@@ -123,12 +123,20 @@ class DeepgramTranscriptionProvider:
             "utterances": "true",
         }
         try:
-            response = await asyncio.to_thread(
-                self._post_file,
-                path,
-                content_type,
-                params,
-            )
+            async with httpx.AsyncClient(
+                timeout=self.timeout_seconds,
+                transport=self.transport,
+            ) as client:
+                response = await client.post(
+                    self.endpoint,
+                    params=params,
+                    headers={
+                        "Authorization": f"Token {self.api_key}",
+                        "Content-Type": content_type,
+                        "Content-Length": str(file_size),
+                    },
+                    content=_stream_file(path),
+                )
         except httpx.TimeoutException as error:
             raise TranscriptionProviderUnavailableError(
                 "O Deepgram excedeu o tempo limite de transcrição"
@@ -163,40 +171,6 @@ class DeepgramTranscriptionProvider:
             ) from error
         return _map_deepgram_response(payload, language)
 
-    def _post_file(
-        self,
-        path: Path,
-        content_type: str,
-        params: dict[str, str],
-    ) -> httpx.Response:
-        try:
-            with path.open("rb") as audio_file:
-                file_size = os.fstat(audio_file.fileno()).st_size
-                if file_size <= 0:
-                    raise TranscriptionInputError("O arquivo de áudio está vazio")
-                if file_size > self.MAX_AUDIO_BYTES:
-                    raise TranscriptionInputError(
-                        "O arquivo de áudio excede o limite de 2 GB do Deepgram"
-                    )
-                with httpx.Client(
-                    timeout=self.timeout_seconds,
-                    transport=self.transport,
-                ) as client:
-                    return client.post(
-                        self.endpoint,
-                        params=params,
-                        headers={
-                            "Authorization": f"Token {self.api_key}",
-                            "Content-Type": content_type,
-                        },
-                        content=audio_file,
-                    )
-        except OSError as error:
-            raise TranscriptionInputError(
-                "Não foi possível ler o arquivo de áudio"
-            ) from error
-
-
 def create_transcription_provider(settings: Settings) -> TranscriptionProvider:
     provider = settings.transcription_provider.strip().lower()
     if provider == "fake":
@@ -211,6 +185,15 @@ def create_transcription_provider(settings: Settings) -> TranscriptionProvider:
             timeout_seconds=settings.deepgram_timeout_seconds,
         )
     raise ValueError(f"Provedor de transcrição não suportado: {provider}")
+
+
+async def _stream_file(path: Path) -> AsyncIterator[bytes]:
+    try:
+        with path.open("rb") as audio_file:
+            while chunk := await asyncio.to_thread(audio_file.read, 64 * 1024):
+                yield chunk
+    except OSError as error:
+        raise TranscriptionInputError("Não foi possível ler o arquivo de áudio") from error
 
 
 def _map_deepgram_response(payload: Any, language: str) -> TranscriptionResult:

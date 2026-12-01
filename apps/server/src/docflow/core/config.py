@@ -13,16 +13,27 @@ class Settings(BaseSettings):
     port: int = 8000
     database_url: str = Field(
         default="sqlite:///./docflow.db",
-        validation_alias=AliasChoices("DOCFLOW_DATABASE_URL"),
+        validation_alias=AliasChoices("DOCFLOW_DATABASE_URL", "DATABASE_URL"),
     )
 
-    storage_endpoint: str | None = None
-    storage_access_key: str | None = None
-    storage_secret_key: str | None = None
+    storage_endpoint: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("DOCFLOW_STORAGE_ENDPOINT", "S3_INTERNAL_URL"),
+    )
+    storage_access_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("DOCFLOW_STORAGE_ACCESS_KEY", "S3_ACCESS_KEY"),
+    )
+    storage_secret_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("DOCFLOW_STORAGE_SECRET_KEY", "S3_SECRET_KEY"),
+    )
     storage_region: str = "us-east-1"
     storage_bucket_media_raw: str = "media-raw"
     ffprobe_binary: str = "ffprobe"
     ffprobe_timeout_seconds: float = 120
+    ffmpeg_binary: str = "ffmpeg"
+    ffmpeg_timeout_seconds: float = Field(default=14_400, gt=0)
     transcription_provider: str = Field(
         default="deepgram",
         validation_alias=AliasChoices(
