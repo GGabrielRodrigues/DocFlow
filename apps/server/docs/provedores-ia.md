@@ -96,20 +96,12 @@ Requisitos do MVP: ler a transcrição completa de uma reunião de até **2h30**
 O domínio e os casos de uso do DocFlow conhecem **apenas os protocolos internos** (nunca importam SDKs da Deepgram, Google ou OpenAI diretamente):
 
 ```python
+from docflow.domain.ports.transcription import TranscriptionProvider
+from docflow.domain.transcription import TranscriptionResult
 from typing import Protocol, TypeVar
 from pydantic import BaseModel
 
 T = TypeVar("T", bound=BaseModel)
-
-
-class TranscriptionProvider(Protocol):
-    async def transcribe(
-        self,
-        audio_path: str,
-        *,
-        language: str = "pt-BR",
-        expected_speakers: int | None = None,
-    ) -> TranscriptionResult: ...
 
 
 class LLMProvider(Protocol):
@@ -123,11 +115,16 @@ class LLMProvider(Protocol):
     ) -> T: ...
 ```
 
-### Como funciona o Plano de Troca (em menos de 5 minutos)
-A seleção de qual adaptador concreto será injetado nos workers é controlada exclusivamente por **variáveis de ambiente no Infisical**, sem necessidade de alterar regras de negócio:
+`TranscriptionResult` contém texto e duração, uma lista de `TranscriptionSpeaker` com IDs internos e nomes neutros (`Falante 1`, `Falante 2`...) e segmentos com timestamps em milissegundos, `speaker_id` e confiança entre 0 e 1. O Deepgram identifica automaticamente a quantidade de falantes; `expected_speakers` é uma dica do contrato e não é suportada como parâmetro pela API do Deepgram.
 
-- `TRANSCRIPTION_PROVIDER=deepgram` *(valores suportados: `deepgram`, `assemblyai`, `google_stt`, `fake`)*
+### Como funciona o Plano de Troca
+A seleção disponível no código é controlada por variáveis de ambiente no Infisical, sem necessidade de alterar regras de negócio:
+
+- `TRANSCRIPTION_PROVIDER=deepgram` *(valores implementados: `deepgram`, `fake`; AssemblyAI e Google STT seguem como provedores planejados)*
 - `LLM_PROVIDER=gemini` *(valores suportados: `gemini`, `openai`, `fake`)*
+- `DEEPGRAM_API_KEY`: chave do adaptador Deepgram.
+
+O adaptador Deepgram usa o endpoint REST oficial com `nova-3`, `pt-BR`, diarização e utterances; envia o arquivo local em streaming e rejeita áudio acima de 2 GB. Rate limits são expostos como `TranscriptionRateLimitError` com o `Retry-After` quando fornecido, para que o worker aplique retentativas sem bloquear a chamada do provedor.
 
 Se um provedor sofrer instabilidade, aumentar preços ou deixar de atender requisitos contratuais de uma instituição:
 1. Altera-se a variável correspondente no **Infisical** (e a chave de API do novo provedor).

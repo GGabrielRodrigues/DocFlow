@@ -23,6 +23,20 @@ class Settings(BaseSettings):
     storage_bucket_media_raw: str = "media-raw"
     ffprobe_binary: str = "ffprobe"
     ffprobe_timeout_seconds: float = 120
+    transcription_provider: str = Field(
+        default="deepgram",
+        validation_alias=AliasChoices(
+            "DOCFLOW_TRANSCRIPTION_PROVIDER",
+            "TRANSCRIPTION_PROVIDER",
+        ),
+    )
+    deepgram_api_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("DOCFLOW_DEEPGRAM_API_KEY", "DEEPGRAM_API_KEY"),
+    )
+    deepgram_api_url: str = "https://api.deepgram.com/v1/listen"
+    deepgram_model: str = "nova-3"
+    deepgram_timeout_seconds: float = Field(default=600, gt=0)
 
     # SMTP / E-mail
     smtp_host: str = Field(

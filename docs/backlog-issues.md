@@ -389,10 +389,10 @@ Cobre RF-06, RN-05.
 
 ### WK-03 · Interface `TranscriptionProvider` + primeiro adaptador `[M2][workers][feature][L]`
 Cobre RF-10, RF-11. Depende de DOC-06.
-- [ ] Interface (Protocol) e **fake** determinístico para testes
-- [ ] Adaptador do provedor escolhido com diarização, tratamento de limites, erros e *rate limit*
-- [ ] Mapeamento para o modelo interno (segmentos, falantes, confiança)
-- [ ] Testes de contrato do adaptador
+- [x] Interface (Protocol) e **fake** determinístico para testes
+- [x] Adaptador do provedor escolhido com diarização, tratamento de limites, erros e *rate limit*
+- [x] Mapeamento para o modelo interno (segmentos, falantes, confiança)
+- [x] Testes de contrato do adaptador
 
 ### WK-04 · Pipeline de transcrição `[M2][workers][feature][L]`
 Cobre RF-09, RF-10, RNF-01. Depende de WK-02, WK-03.
