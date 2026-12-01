@@ -507,8 +507,8 @@ Cobre RF-08, RN-18. Seleção de perfil, progresso, comparativo antes/depois e d
 
 ### FE-11 · Biblioteca de modelos `[M3][frontend][feature][L]`
 Cobre RF-15, RF-16. Depende de BE-13.
-- [ ] Lista, criação/edição de modelos e campos, versões e ativação
-- [ ] Pré-visualização do modelo
+- [x] Lista, criação/edição de modelos e campos, versões e ativação
+- [x] Pré-visualização do modelo
 
 ### FE-12 · Assistente de geração de documento `[M3][frontend][feature][L]`
 Cobre RF-18, RF-19, RF-20. Depende de BE-14.

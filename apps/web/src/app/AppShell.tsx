@@ -16,6 +16,7 @@ import type {
   MediaItem,
   Page,
   Role,
+  SaveTemplateInput,
   Store,
   User,
 } from "@/lib/types"
@@ -502,6 +503,38 @@ export function AppShell() {
     },
   })
 
+  const saveTemplateMutation = useMutation({
+    mutationFn: (input: SaveTemplateInput) => {
+      if (!currentUser) throw new Error("Sessão inválida.")
+      return docflowApi.saveTemplate(currentUser, input)
+    },
+    onSuccess: ({ template, isNew }) => {
+      refreshStore()
+      notify(
+        isNew
+          ? `Modelo "${template.name}" criado (v1).`
+          : `Nova versão v${template.currentVersion} de "${template.name}" publicada.`,
+      )
+    },
+  })
+
+  const toggleTemplateStatusMutation = useMutation({
+    mutationFn: (templateId: string) => {
+      if (!currentUser) throw new Error("Sessão inválida.")
+      return docflowApi.toggleTemplateStatus(currentUser, templateId)
+    },
+    onSuccess: (updated) => {
+      refreshStore()
+      if (updated) {
+        notify(
+          updated.status === "Ativo"
+            ? `Modelo "${updated.name}" ativado.`
+            : `Modelo "${updated.name}" desativado.`,
+        )
+      }
+    },
+  })
+
   if (!currentUser || !institution) {
     return (
       <>
@@ -723,7 +756,9 @@ export function AppShell() {
               path="/documents/new"
               element={
                 <DocumentFormPage
-                  templates={scopedTemplates}
+                  templates={scopedTemplates.filter(
+                    (tpl) => (tpl.status ?? "Ativo") === "Ativo",
+                  )}
                   user={currentUser}
                   save={(doc) => createDocumentMutation.mutate(doc)}
                 />
@@ -734,7 +769,12 @@ export function AppShell() {
               element={
                 <TemplatesPage
                   templates={scopedTemplates}
+                  isAdmin={isAdmin}
                   onUse={() => navigateToPage("create")}
+                  onSaveTemplate={(input) => saveTemplateMutation.mutate(input)}
+                  onToggleStatus={(templateId) =>
+                    toggleTemplateStatusMutation.mutate(templateId)
+                  }
                 />
               }
             />

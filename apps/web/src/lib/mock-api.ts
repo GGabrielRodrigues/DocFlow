@@ -15,8 +15,10 @@ import type {
   Institution,
   MediaItem,
   MediaKind,
+  SaveTemplateInput,
   SessionTokens,
   Store,
+  Template,
   TranscriptItem,
   TranscriptionJob,
   User,
@@ -104,21 +106,140 @@ function createInitialStore(): Store {
         institutionId: DEMO_INSTITUTION,
         name: 'Ata de reunião',
         type: 'Ata',
-        description: 'Modelo para reuniões pedagógicas e administrativas.',
+        description: 'Modelo padrão para reuniões pedagógicas e administrativas.',
+        isSystemDefault: true,
+        status: 'Ativo',
+        currentVersion: 1,
+        updatedAt: '2025-05-01T10:00:00.000Z',
+        versions: [
+          {
+            versionNumber: 1,
+            createdAt: '2025-05-01T10:00:00.000Z',
+            changeNote: 'Versão inicial padrão do sistema',
+            fields: [
+              {
+                id: 'f-ata-1',
+                key: 'data_reuniao',
+                label: 'Data da reunião',
+                format: 'Data',
+                required: true,
+                hint: 'Informe a data em formato DD/MM/AAAA.',
+              },
+              {
+                id: 'f-ata-2',
+                key: 'participantes',
+                label: 'Participantes presentes',
+                format: 'Lista',
+                required: true,
+                hint: 'Nomes e cargos dos presentes.',
+              },
+              {
+                id: 'f-ata-3',
+                key: 'pauta',
+                label: 'Pauta discutida',
+                format: 'Texto',
+                required: true,
+              },
+              {
+                id: 'f-ata-4',
+                key: 'encaminhamentos',
+                label: 'Decisões e encaminhamentos',
+                format: 'Lista',
+                required: true,
+                hint: 'Inclua responsável e prazo para cada ação.',
+              },
+            ],
+          },
+        ],
       },
       {
         id: 'tpl-2',
         institutionId: DEMO_INSTITUTION,
         name: 'Ofício institucional',
         type: 'Ofício',
-        description: 'Comunicação oficial com órgãos e fornecedores.',
+        description: 'Modelo padrão para comunicação oficial com órgãos e fornecedores.',
+        isSystemDefault: true,
+        status: 'Ativo',
+        currentVersion: 1,
+        updatedAt: '2025-05-01T10:00:00.000Z',
+        versions: [
+          {
+            versionNumber: 1,
+            createdAt: '2025-05-01T10:00:00.000Z',
+            changeNote: 'Versão inicial padrão do sistema',
+            fields: [
+              {
+                id: 'f-ofi-1',
+                key: 'numero_oficio',
+                label: 'Número do ofício',
+                format: 'Texto',
+                required: true,
+              },
+              {
+                id: 'f-ofi-2',
+                key: 'destinatario',
+                label: 'Destinatário / Órgão',
+                format: 'Texto',
+                required: true,
+              },
+              {
+                id: 'f-ofi-3',
+                key: 'assunto',
+                label: 'Assunto',
+                format: 'Texto',
+                required: true,
+              },
+              {
+                id: 'f-ofi-4',
+                key: 'corpo',
+                label: 'Texto da solicitação',
+                format: 'Texto',
+                required: true,
+              },
+            ],
+          },
+        ],
       },
       {
         id: 'tpl-3',
         institutionId: DEMO_INSTITUTION,
         name: 'Prestação mensal',
         type: 'Prestação de contas',
-        description: 'Resumo financeiro com despesas e comprovantes.',
+        description: 'Modelo institucional com despesas, comprovantes e saldo mensal.',
+        isSystemDefault: false,
+        status: 'Ativo',
+        currentVersion: 1,
+        updatedAt: '2025-05-12T15:20:00.000Z',
+        versions: [
+          {
+            versionNumber: 1,
+            createdAt: '2025-05-12T15:20:00.000Z',
+            changeNote: 'Estrutura inicial da instituição',
+            fields: [
+              {
+                id: 'f-pc-1',
+                key: 'mes_referencia',
+                label: 'Mês de referência',
+                format: 'Texto',
+                required: true,
+              },
+              {
+                id: 'f-pc-2',
+                key: 'valor_total',
+                label: 'Valor total executado',
+                format: 'Moeda',
+                required: true,
+              },
+              {
+                id: 'f-pc-3',
+                key: 'observacoes',
+                label: 'Observações complementares',
+                format: 'Texto',
+                required: false,
+              },
+            ],
+          },
+        ],
       },
     ],
     audits: [
@@ -1196,6 +1317,108 @@ export const docflowApi = {
       ),
     }
     recordAudit(currentUser, 'Compressão reprocessada', target.sourceTitle)
+    return updated
+  },
+
+  saveTemplate(
+    currentUser: User,
+    input: SaveTemplateInput,
+  ): { template: Template; isNew: boolean } {
+    const now = new Date().toISOString()
+    const existing = input.id
+      ? memoryStore.templates.find((item) => item.id === input.id)
+      : undefined
+
+    if (existing) {
+      const previousVersions = existing.versions ?? []
+      const nextVersionNumber = (existing.currentVersion ?? previousVersions.length) + 1
+      const updated: Template = {
+        ...existing,
+        name: input.name.trim(),
+        type: input.type,
+        description: input.description.trim(),
+        currentVersion: nextVersionNumber,
+        updatedAt: now,
+        versions: [
+          ...previousVersions,
+          {
+            versionNumber: nextVersionNumber,
+            createdAt: now,
+            changeNote:
+              input.changeNote?.trim() ||
+              `Atualização de campos (v${nextVersionNumber})`,
+            fields: input.fields,
+          },
+        ],
+      }
+      memoryStore = {
+        ...memoryStore,
+        templates: memoryStore.templates.map((item) =>
+          item.id === existing.id ? updated : item,
+        ),
+      }
+      recordAudit(
+        currentUser,
+        'Nova versão de modelo publicada',
+        `${updated.name} (v${nextVersionNumber})`,
+      )
+      return { template: updated, isNew: false }
+    }
+
+    const created: Template = {
+      id: `tpl-${crypto.randomUUID().slice(0, 8)}`,
+      institutionId: currentUser.institutionId,
+      name: input.name.trim(),
+      type: input.type,
+      description: input.description.trim(),
+      isSystemDefault: false,
+      status: 'Ativo',
+      currentVersion: 1,
+      updatedAt: now,
+      versions: [
+        {
+          versionNumber: 1,
+          createdAt: now,
+          changeNote: input.changeNote?.trim() || 'Versão inicial publicada',
+          fields: input.fields,
+        },
+      ],
+    }
+
+    memoryStore = {
+      ...memoryStore,
+      templates: [created, ...memoryStore.templates],
+    }
+    recordAudit(currentUser, 'Modelo criado', `${created.name} (v1)`)
+    return { template: created, isNew: true }
+  },
+
+  toggleTemplateStatus(
+    currentUser: User,
+    templateId: string,
+  ): Template | null {
+    const target = memoryStore.templates.find((item) => item.id === templateId)
+    if (!target || target.isSystemDefault) return null
+
+    const nextStatus: 'Ativo' | 'Inativo' =
+      (target.status ?? 'Ativo') === 'Ativo' ? 'Inativo' : 'Ativo'
+    const updated: Template = {
+      ...target,
+      status: nextStatus,
+      updatedAt: new Date().toISOString(),
+    }
+
+    memoryStore = {
+      ...memoryStore,
+      templates: memoryStore.templates.map((item) =>
+        item.id === templateId ? updated : item,
+      ),
+    }
+    recordAudit(
+      currentUser,
+      nextStatus === 'Ativo' ? 'Modelo ativado' : 'Modelo desativado',
+      target.name,
+    )
     return updated
   },
 }
