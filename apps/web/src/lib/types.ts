@@ -77,12 +77,44 @@ export type DocumentItem = {
   updatedAt: string
 }
 
+export type TemplateFieldFormat = 'Texto' | 'Data' | 'Lista' | 'Número' | 'Moeda'
+
+export interface TemplateField {
+  id: string
+  key: string
+  label: string
+  format: TemplateFieldFormat
+  required: boolean
+  hint?: string
+}
+
+export interface TemplateVersion {
+  versionNumber: number
+  createdAt: string
+  changeNote: string
+  fields: TemplateField[]
+}
+
 export type Template = {
   id: string
   institutionId: string
   name: string
   type: DocumentItem['type']
   description: string
+  isSystemDefault?: boolean
+  status?: 'Ativo' | 'Inativo'
+  currentVersion?: number
+  versions?: TemplateVersion[]
+  updatedAt?: string
+}
+
+export interface SaveTemplateInput {
+  id?: string
+  name: string
+  type: DocumentItem['type']
+  description: string
+  fields: TemplateField[]
+  changeNote?: string
 }
 
 export type Audit = {
