@@ -89,6 +89,24 @@ interface UpdateValidationInput {
   status: DocumentStatus
 }
 
+interface RequestTranscriptionInput {
+  mediaId: string
+  provider?: string
+}
+
+interface UpdateSegmentInput {
+  transcriptId: string
+  segmentId: string
+  text: string
+  speaker: string
+}
+
+interface RenameSpeakerInput {
+  transcriptId: string
+  oldSpeaker: string
+  newSpeaker: string
+}
+
 const pageToPath: Record<Page, string> = {
   dashboard: "/",
   documents: "/documents",
@@ -366,6 +384,82 @@ export function AppShell() {
     },
   })
 
+  const requestTranscriptionMutation = useMutation({
+    mutationFn: ({ mediaId, provider }: RequestTranscriptionInput) => {
+      if (!currentUser) throw new Error("Sessão inválida.")
+      return docflowApi.requestTranscription(currentUser, mediaId, provider)
+    },
+    onSuccess: () => {
+      refreshStore()
+      notify("Transcrição solicitada e adicionada à fila (pt-BR).")
+      navigate("/transcripts")
+    },
+  })
+
+  const cancelTranscriptionJobMutation = useMutation({
+    mutationFn: (jobId: string) => {
+      if (!currentUser) throw new Error("Sessão inválida.")
+      return docflowApi.cancelTranscriptionJob(currentUser, jobId)
+    },
+    onSuccess: () => {
+      refreshStore()
+      notify("Transcrição cancelada.")
+    },
+  })
+
+  const retryTranscriptionJobMutation = useMutation({
+    mutationFn: (jobId: string) => {
+      if (!currentUser) throw new Error("Sessão inválida.")
+      return docflowApi.retryTranscriptionJob(currentUser, jobId)
+    },
+    onSuccess: () => {
+      refreshStore()
+      notify("Reprocessamento da transcrição iniciado.")
+    },
+  })
+
+  const updateTranscriptSegmentMutation = useMutation({
+    mutationFn: ({
+      transcriptId,
+      segmentId,
+      text,
+      speaker,
+    }: UpdateSegmentInput) => {
+      if (!currentUser) throw new Error("Sessão inválida.")
+      return docflowApi.updateTranscriptSegment(
+        currentUser,
+        transcriptId,
+        segmentId,
+        text,
+        speaker,
+      )
+    },
+    onSuccess: () => {
+      refreshStore()
+      notify("Trecho da transcrição atualizado.")
+    },
+  })
+
+  const renameTranscriptSpeakerMutation = useMutation({
+    mutationFn: ({
+      transcriptId,
+      oldSpeaker,
+      newSpeaker,
+    }: RenameSpeakerInput) => {
+      if (!currentUser) throw new Error("Sessão inválida.")
+      return docflowApi.renameTranscriptSpeaker(
+        currentUser,
+        transcriptId,
+        oldSpeaker,
+        newSpeaker,
+      )
+    },
+    onSuccess: () => {
+      refreshStore()
+      notify("Falante renomeado em todos os trechos da transcrição.")
+    },
+  })
+
   if (!currentUser || !institution) {
     return (
       <>
@@ -427,6 +521,9 @@ export function AppShell() {
     (item) => item.institutionId === institution.id,
   )
   const scopedTranscripts = store.transcripts.filter(
+    (item) => item.institutionId === institution.id,
+  )
+  const scopedTranscriptionJobs = store.transcriptionJobs.filter(
     (item) => item.institutionId === institution.id,
   )
   const isAdmin = currentUser.role === "Administrador da instituição"
@@ -627,6 +724,9 @@ export function AppShell() {
                   onRetryJob={(mediaId) =>
                     retryMediaJobMutation.mutate(mediaId)
                   }
+                  onRequestTranscription={(mediaId) =>
+                    requestTranscriptionMutation.mutate({ mediaId })
+                  }
                   onDownload={() => refreshStore()}
                   onRefresh={refreshStore}
                   onNotify={notify}
@@ -638,7 +738,46 @@ export function AppShell() {
               element={
                 <TranscriptsPage
                   transcripts={scopedTranscripts}
+                  jobs={scopedTranscriptionJobs}
+                  media={scopedMedia}
+                  users={store.users}
+                  currentUser={currentUser}
                   onNavigate={navigateToPage}
+                  onRequestTranscription={(mediaId, provider) =>
+                    requestTranscriptionMutation.mutate({ mediaId, provider })
+                  }
+                  onCancelTranscriptionJob={(jobId) =>
+                    cancelTranscriptionJobMutation.mutate(jobId)
+                  }
+                  onRetryTranscriptionJob={(jobId) =>
+                    retryTranscriptionJobMutation.mutate(jobId)
+                  }
+                  onUpdateSegment={(transcriptId, segmentId, text, speaker) =>
+                    updateTranscriptSegmentMutation.mutate({
+                      transcriptId,
+                      segmentId,
+                      text,
+                      speaker,
+                    })
+                  }
+                  onRenameSpeaker={(transcriptId, oldSpeaker, newSpeaker) =>
+                    renameTranscriptSpeakerMutation.mutate({
+                      transcriptId,
+                      oldSpeaker,
+                      newSpeaker,
+                    })
+                  }
+                  onExportTranscript={(transcriptId, format, fileName) => {
+                    docflowApi.recordTranscriptExport(
+                      currentUser,
+                      transcriptId,
+                      format,
+                    )
+                    refreshStore()
+                    notify(`Transcrição exportada: "${fileName}".`)
+                  }}
+                  onRefresh={refreshStore}
+                  onNotify={notify}
                 />
               }
             />

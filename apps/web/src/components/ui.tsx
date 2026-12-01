@@ -1,7 +1,12 @@
 import React, { ReactNode, useEffect, useId, useRef, useState } from "react"
 import { Icon, type IconName } from "./Icon"
 import { formatFileSize } from "@/lib/formatters"
-import type { DocumentStatus, MediaStatus, User } from "@/lib/types"
+import type {
+  DocumentStatus,
+  MediaStatus,
+  TranscriptionJobStatus,
+  User,
+} from "@/lib/types"
 
 export const MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024 * 1024 // 10 GB (RN-05)
 
@@ -209,7 +214,7 @@ export function TextArea({
 }
 
 export interface BadgeProps {
-  status: DocumentStatus | User["status"] | MediaStatus
+  status: DocumentStatus | User["status"] | MediaStatus | TranscriptionJobStatus
 }
 
 export function Badge({ status }: BadgeProps) {
@@ -218,6 +223,7 @@ export function Badge({ status }: BadgeProps) {
     .replace(/\s+/g, "-")
     .replace("ç", "c")
     .replace("ã", "a")
+    .replace("í", "i")
   return (
     <span className={`badge badge--${key}`}>
       <i aria-hidden="true" />

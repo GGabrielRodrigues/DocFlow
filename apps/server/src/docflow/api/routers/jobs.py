@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
 from datetime import datetime
 from uuid import UUID, uuid4
 
@@ -85,7 +86,7 @@ def create_jobs_router(
         task = celery_app.tasks["docflow.tasks.jobs.run"]
         result = task.apply_async(args=[job.id, job.institution_id])
         job.celery_task_id = result.id
-        return result.id
+        return str(result.id)
 
     @router.post("", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
     async def create_job(
@@ -284,7 +285,7 @@ def create_jobs_router(
         job_id: UUID,
         current_user: UserModel = Depends(get_current_user),
     ) -> StreamingResponse:
-        async def stream():
+        async def stream() -> AsyncIterator[str]:
             last_snapshot: tuple[str, int] | None = None
             for _ in range(300):
                 with session_factory() as db:
