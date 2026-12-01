@@ -90,3 +90,21 @@ comportamento implementado, evitando pastas vazias e camadas artificiais.
 
 Cada requisição HTTP também gera um log JSON com `request_id`, método, caminho,
 status e duração. O nível pode ser configurado com `DOCFLOW_LOG_LEVEL`.
+
+### CORS
+
+O front (`apps/web`) e a API rodam em origens diferentes — em desenvolvimento o Vite
+usa `http://localhost:8443` e a API `http://127.0.0.1:8000`; em produção cada um é
+publicado na sua porta. As origens autorizadas vêm de `DOCFLOW_CORS_ALLOWED_ORIGINS`,
+separadas por vírgula:
+
+```bash
+DOCFLOW_CORS_ALLOWED_ORIGINS="https://app.exemplo.org,http://localhost:8443"
+```
+
+- Padrão (sem a variável): `http://localhost:8443` e `http://127.0.0.1:8443`.
+- `*` é recusado: as origens devem ser listadas explicitamente.
+- Credenciais (cookies) não são aceitas; o front envia o token em `Authorization: Bearer`.
+- Os cabeçalhos `X-Request-ID`, `Retry-After` e `Content-Disposition` ficam legíveis no front.
+- Uploads e downloads por URL assinada vão direto ao Silo e dependem do CORS do bucket,
+  não desta configuração.

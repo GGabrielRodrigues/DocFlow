@@ -387,8 +387,8 @@ Cobre RF-30, RF-31, RN-14, RN-15, RNF-07.
 
 ### WK-02 · Extração de metadados e validação de mídia `[M1][workers][feature][M]`
 Cobre RF-06, RN-05.
-- [ ] `ffprobe`: duração (validar limite máximo de 2h30), codecs, resolução, áudio presente
-- [ ] Rejeitar arquivo corrompido, sem áudio ou acima de 2h30 com mensagem clara
+- [x] `ffprobe`: duração (validar limite máximo de 2h30), codecs, resolução, áudio presente
+- [x] Rejeitar arquivo corrompido, sem áudio ou acima de 2h30 com mensagem clara
 
 ### WK-03 · Interface `TranscriptionProvider` + primeiro adaptador `[M2][workers][feature][L]`
 Cobre RF-10, RF-11. Depende de DOC-06.
@@ -537,6 +537,21 @@ Cobre RF-30, RN-14, RN-15, RN-16. Retenção, provedores de IA habilitados, cons
 ### FE-17 · Testes end-to-end `[M4][frontend][test][M]`
 Playwright cobrindo o fluxo principal: cadastro → upload → transcrição → geração → validação → exportação (usando provedores fake).
 
+### FE-18 · Integração do front com a API real `[M1][frontend][feature][L]`
+Cobre RF-01, RF-02, RF-04, RNF-05. Depende de FE-03, BE-04, BE-05.
+As telas de FE-04, FE-06 e FE-07 foram entregues sobre `mock-api`; o cliente tipado (`api-client.ts`) só é usado no envio das partes do upload. Como toda rota além de cadastro/login exige `Authorization: Bearer`, a autenticação real é o pré-requisito para qualquer outra tela consumir a API. Issues de front abertas a partir daqui (ex.: FE-05, FE-08) devem nascer integradas.
+- [x] CORS na API com origens explícitas via `DOCFLOW_CORS_ALLOWED_ORIGINS` (padrão: Vite em `http://localhost:8443`), expondo `X-Request-ID` e `Retry-After`
+- [ ] Corrigir `VITE_API_BASE_URL` no `apps/web/.env.example`: deve ser só a origem (`http://localhost:8000`), pois os caminhos do contrato já incluem `/api/v1` (hoje as chamadas iriam para `/api/v1/api/v1/...`)
+- [ ] Deploy: definir `DOCFLOW_CORS_ALLOWED_ORIGINS` com a origem pública do web nos containers da API (`infra/apps`) e `VITE_API_BASE_URL` no build do web
+- [ ] CORS no bucket do Silo para `PUT`/`GET` por URL assinada a partir da origem do web, expondo `ETag` (necessário para completar o upload multipart)
+- [ ] Autenticação real: cadastro, login, refresh, logout, esqueci/redefinir senha via `api-client`; access token só em memória; renovação automática em `401` com uma única tentativa e redirecionamento ao login quando falhar
+- [ ] Definir onde guardar o refresh token entre recarregamentos (memória + `sessionStorage` ou cookie `httpOnly`, que exigiria CORS com credenciais) e registrar a decisão
+- [ ] Sessão e perfil a partir de `GET /api/v1/auth/me`; rotas protegidas usando o perfil devolvido pela API
+- [ ] Migrar mídia (FE-06/FE-07) para a API: upload multipart, listagem, detalhe, exclusão e acompanhamento de jobs (SSE)
+- [ ] Erros RFC 9457 exibidos ao usuário com `request_id` para suporte
+- [ ] `mock-api` restrito a testes e ao modo demonstração (flag `VITE_*`), nunca ativo no build de produção
+- [ ] Teste de fumaça contra a API local: cadastro → login → upload → listagem
+
 ---
 
 # Resumo
@@ -547,8 +562,8 @@ Playwright cobrindo o fluxo principal: cadastro → upload → transcrição →
 | Infraestrutura | 21 | HCP Terraform, Infisical e servidor em M0–M1 |
 | Backend | 24 | Auth e upload em M1, documentos em M3 |
 | Workers | 11 | Transcrição em M2, IA de documentos em M3 |
-| Frontend | 17 | Upload e auth em M1, editor em M2–M3 |
-| **Total** | **88** | |
+| Frontend | 18 | Upload e auth em M1, editor em M2–M3 |
+| **Total** | **89** | |
 
 ## Caminho crítico recomendado (primeiras duas semanas)
 1. **Todos:** DOC-01, DOC-06 (spike do provedor de IA — destrava workers), DOC-08, DOC-10.
