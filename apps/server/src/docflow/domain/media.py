@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import ceil
+from math import ceil, isfinite
 
 MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024 * 1024
 MAX_DURATION_SECONDS = 150 * 60
@@ -25,6 +25,25 @@ ALLOWED_CONTENT_TYPES = frozenset(
 
 class MediaValidationError(ValueError):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class MediaMetadata:
+    duration_seconds: float
+    has_audio: bool
+    audio_codec: str | None
+    video_codec: str | None
+    width: int | None
+    height: int | None
+
+
+def validate_media_metadata(metadata: MediaMetadata) -> None:
+    if not isfinite(metadata.duration_seconds) or metadata.duration_seconds <= 0:
+        raise MediaValidationError("O arquivo está corrompido ou não é uma mídia válida")
+    if metadata.duration_seconds > MAX_DURATION_SECONDS:
+        raise MediaValidationError("A duração real da mídia excede o limite de 2h30")
+    if not metadata.has_audio:
+        raise MediaValidationError("O arquivo não contém faixa de áudio")
 
 
 @dataclass(frozen=True, slots=True)

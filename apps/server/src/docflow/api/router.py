@@ -10,8 +10,8 @@ from docflow.api.routers.jobs import create_jobs_router
 from docflow.api.routers.media import create_media_router
 from docflow.api.routers.templates import create_templates_router
 from docflow.api.routers.transcripts import create_transcripts_router
-from docflow.application.media import MediaUploadService
-from docflow.infra.storage import ObjectStorage
+from docflow.application.media import CeleryMetadataValidationWorker, MediaUploadService
+from docflow.infra.storage import ObjectStorage, S3ObjectStorage
 
 
 def create_api_router(
@@ -23,10 +23,15 @@ def create_api_router(
     router = APIRouter()
     router.include_router(health_router)
     router.include_router(create_institutions_router(session_factory))
+    metadata_worker = None
+    if isinstance(storage, S3ObjectStorage) and celery_app is not None:
+        metadata_worker = CeleryMetadataValidationWorker(
+            celery_app.tasks["docflow.tasks.io.validate_media"]
+        )
     router.include_router(
         create_media_router(
             session_factory,
-            MediaUploadService(storage, media_bucket),
+            MediaUploadService(storage, media_bucket, metadata_worker),
         )
     )
     if celery_app is not None:

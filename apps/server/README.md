@@ -72,6 +72,7 @@ Com `DOCFLOW_DEBUG=true`, a documentação interativa fica disponível em
   - `celery -A docflow.worker worker -Q cpu`: inicia worker para a fila `cpu` (FFmpeg e conversão de documentos).
   - `celery -A docflow.worker worker -Q ai`: inicia worker para a fila `ai` (transcrição e LLM).
   - `docflow-worker`: alias do entrypoint CLI configurado em `pyproject.toml`.
+  - O worker da fila `io` requer o executável `ffprobe` disponível no `PATH` para validar mídias.
 
 - `src/docflow/main.py`: criação da aplicação e entrypoint do Uvicorn.
 - `src/docflow/api/router.py`: composição dos routers HTTP da aplicação.

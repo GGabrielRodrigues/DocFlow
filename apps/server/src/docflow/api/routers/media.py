@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.routers.auth import get_current_user
-from docflow.application.media import MediaUploadService
+from docflow.application.media import MediaUploadService, MetadataEnqueueError
 from docflow.domain.media import MediaValidationError, UploadRequest
 from docflow.infra.database.models import MediaModel, MediaShareModel, UserModel
 from docflow.infra.storage import StorageError
@@ -44,6 +44,7 @@ class CompleteUploadRequest(BaseModel):
 class UploadStatusResponse(BaseModel):
     media_id: UUID
     status: str
+    validation_error: str | None = None
 
 
 class MediaResponse(BaseModel):
@@ -56,12 +57,19 @@ class MediaResponse(BaseModel):
     content_type: str
     size_bytes: int
     declared_duration_seconds: int
+    duration_seconds: float | None = None
+    audio_codec: str | None = None
+    video_codec: str | None = None
+    width: int | None = None
+    height: int | None = None
+    has_audio: bool | None = None
+    validation_error: str | None = None
     status: str
 
 
 class MediaDetailResponse(MediaResponse):
-    preview_url: str
-    download_url: str
+    preview_url: str | None
+    download_url: str | None
     expires_in: int
 
 
@@ -190,6 +198,19 @@ def create_media_router(
             if media is not None:
                 media.status = completed.status
                 db.commit()
+        try:
+            upload_service.enqueue_validation(media_id)
+        except MetadataEnqueueError as error:
+            with session_factory() as db:
+                media = db.get(MediaModel, str(media_id))
+                if media is not None:
+                    media.status = "FAILED"
+                    media.validation_error = str(error)
+                    db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(error),
+            ) from error
         return UploadStatusResponse(media_id=media_id, status=completed.status)
 
     @router.get("", response_model=MediaListResponse)
@@ -286,22 +307,25 @@ def create_media_router(
             if not can_access(db, media, institution_id, current_user.id, current_user.role):
                 raise forbidden()
             expires_in = 900
-            try:
-                preview_url = upload_service.storage.presign_object(
-                    bucket=media.storage_bucket,
-                    key=media.storage_key,
-                    expires_seconds=expires_in,
-                )
-                download_url = upload_service.storage.presign_object(
-                    bucket=media.storage_bucket,
-                    key=media.storage_key,
-                    expires_seconds=expires_in,
-                )
-            except (StorageError, NotImplementedError) as error:
-                raise HTTPException(
-                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                    detail="Storage temporariamente indisponível",
-                ) from error
+            preview_url = None
+            download_url = None
+            if media.status != "FAILED":
+                try:
+                    preview_url = upload_service.storage.presign_object(
+                        bucket=media.storage_bucket,
+                        key=media.storage_key,
+                        expires_seconds=expires_in,
+                    )
+                    download_url = upload_service.storage.presign_object(
+                        bucket=media.storage_bucket,
+                        key=media.storage_key,
+                        expires_seconds=expires_in,
+                    )
+                except (StorageError, NotImplementedError) as error:
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail="Storage temporariamente indisponível",
+                    ) from error
             return MediaDetailResponse(
                 id=UUID(media.id),
                 institution_id=UUID(media.institution_id),
@@ -310,6 +334,13 @@ def create_media_router(
                 content_type=media.content_type,
                 size_bytes=media.size_bytes,
                 declared_duration_seconds=media.declared_duration_seconds,
+                duration_seconds=media.duration_seconds,
+                audio_codec=media.audio_codec,
+                video_codec=media.video_codec,
+                width=media.width,
+                height=media.height,
+                has_audio=media.has_audio,
+                validation_error=media.validation_error,
                 status=media.status,
                 preview_url=preview_url,
                 download_url=download_url,

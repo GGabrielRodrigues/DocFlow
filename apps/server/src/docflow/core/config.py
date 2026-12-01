@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     storage_secret_key: str | None = None
     storage_region: str = "us-east-1"
     storage_bucket_media_raw: str = "media-raw"
+    ffprobe_binary: str = "ffprobe"
+    ffprobe_timeout_seconds: float = 120
 
     # SMTP / E-mail
     smtp_host: str = Field(

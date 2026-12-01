@@ -4,12 +4,29 @@ from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID, uuid4
 
+from celery import Task
+
 from docflow.domain.media import UploadRequest
 from docflow.infra.storage import InMemoryObjectStorage, ObjectStorage
 
 
 class MetadataValidationWorker(Protocol):
     def enqueue(self, media_id: UUID) -> None: ...
+
+
+class MetadataEnqueueError(RuntimeError):
+    pass
+
+
+@dataclass(slots=True)
+class CeleryMetadataValidationWorker:
+    task: Task
+
+    def enqueue(self, media_id: UUID) -> None:
+        try:
+            self.task.apply_async(args=[str(media_id)], queue="io")
+        except Exception as error:
+            raise MetadataEnqueueError("Não foi possível iniciar a validação da mídia") from error
 
 
 @dataclass(slots=True)
@@ -85,8 +102,10 @@ class MediaUploadService:
             "PROCESSING",
         )
         self.sessions[media_id] = completed
-        self.metadata_worker.enqueue(media_id)
         return completed
+
+    def enqueue_validation(self, media_id: UUID) -> None:
+        self.metadata_worker.enqueue(media_id)
 
     def abort(self, media_id: UUID) -> None:
         session = self._get(media_id)

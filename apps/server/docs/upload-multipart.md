@@ -62,8 +62,9 @@ sequenceDiagram
   Silo-->>API: Objeto final montado em media-raw/<institution_id>/<media_id>/...
   API->>Worker: Enfileira job de validação/metadados (ffprobe)
   API-->>Web: 200 OK (Media status: PROCESSING)
-  Worker->>Silo: Lê cabeçalho/stream com ffprobe (confirma duração ≤ 2h30 e faixa de áudio)
-  Worker->>API: Atualiza Media (status: READY) ou rejeita se corrompido/acima de 2h30
+  Worker->>Silo: ffprobe lê a URL pré-assinada do objeto sem carregar o arquivo na memória
+  Worker->>API: Persiste duração, codecs, resolução e presença de áudio
+  Worker->>API: Media fica READY ou FAILED com motivo claro; arquivo rejeitado é removido
 ```
 
 ---
@@ -75,7 +76,7 @@ sequenceDiagram
    - O **Frontend (`apps/web`)** inspeciona `file.size` (`≤ 10 GB`), extensão/MIME type e carrega os metadados locais do arquivo em um elemento de mídia temporário (`URL.createObjectURL(file)`) para ler a duração (`≤ 2h30`). Se violar, bloqueia imediatamente na tela com mensagem clara (`RN-05`).
    - A **API (`apps/server`)** revalida `size_bytes ≤ 10 GiB`, `duration_seconds ≤ 9000` e tipo permitido antes de chamar o Silo.
 2. **Após concluir (`complete`):**
-   - Como dados vindos do cliente nunca são 100% confiáveis, o worker (`WK-02`) executa o `ffprobe` sobre o arquivo no Silo para confirmar integridade, presença de faixa de áudio e duração real `≤ 2h30`. Caso o arquivo real exceda 2h30 ou esteja corrompido, o objeto é removido do Silo e a mídia recebe status de erro com justificativa clara.
+   - Como dados vindos do cliente nunca são 100% confiáveis, o worker (`WK-02`) executa o `ffprobe` pela URL pré-assinada do arquivo no Silo para confirmar integridade, presença de faixa de áudio e duração real `≤ 2h30`, persistindo também codecs e resolução. Arquivos corrompidos, sem áudio ou acima do limite recebem status `FAILED`, motivo consultável no detalhe da mídia e remoção do objeto.
 
 ### 4.2. Configuração Obrigatória de CORS no Silo (`INF-06`)
 Para que o navegador consiga enviar as partes de 50 MB diretamente para `https://s3.<dominio>` e ler o cabeçalho `ETag` devolvido pelo Silo em cada parte (necessário para o `CompleteMultipartUpload`), o bucket `media-raw` deve ter a seguinte política de CORS:

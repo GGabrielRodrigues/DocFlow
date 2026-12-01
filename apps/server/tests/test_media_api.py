@@ -4,7 +4,8 @@ from fastapi.testclient import TestClient
 
 from docflow.api.routers.auth import get_current_user
 from docflow.core.config import Settings
-from docflow.infra.database.models import UserModel
+from docflow.infra.database.models import MediaModel, UserModel
+from docflow.infra.database.session import create_session_factory
 from docflow.main import create_app
 
 
@@ -98,7 +99,7 @@ def test_media_endpoints_require_authentication() -> None:
     assert response.status_code == 401
 
 
-def test_media_detail_delete_and_author_access() -> None:
+def test_media_detail_delete_and_author_access(tmp_path) -> None:
     from docflow.infra.storage import InMemoryObjectStorage
 
     storage = InMemoryObjectStorage()
@@ -114,7 +115,7 @@ def test_media_detail_delete_and_author_access() -> None:
         status="ACTIVE",
     )
     app = create_app(
-        Settings(database_url="sqlite:///:memory:", jwt_secret_key="test-secret"),
+        Settings(database_url=f"sqlite:///{tmp_path / 'media.db'}", jwt_secret_key="test-secret"),
         storage=storage,
     )
     app.dependency_overrides[get_current_user] = lambda: author
@@ -159,6 +160,26 @@ def test_media_detail_delete_and_author_access() -> None:
     assert detail.json()["preview_url"].startswith("memory://")
     assert detail.json()["download_url"].startswith("memory://")
     assert detail.json()["expires_in"] == 900
+
+    session_factory = create_session_factory(
+        Settings(database_url=f"sqlite:///{tmp_path / 'media.db'}")
+    )
+    with session_factory() as db:
+        media = db.get(MediaModel, media_id)
+        assert media is not None
+        media.status = "FAILED"
+        media.validation_error = "O arquivo não contém faixa de áudio"
+        db.commit()
+    storage.delete_object(
+        bucket="media-raw",
+        key=f"{institution_id}/{media_id}/reuniao.mp4",
+    )
+    failed_detail = client.get(f"/api/v1/media/{media_id}", headers=headers)
+    assert failed_detail.status_code == 200
+    assert failed_detail.json()["status"] == "FAILED"
+    assert failed_detail.json()["validation_error"] == "O arquivo não contém faixa de áudio"
+    assert failed_detail.json()["preview_url"] is None
+    assert failed_detail.json()["download_url"] is None
 
     listing = client.get("/api/v1/media", headers=headers)
     assert listing.status_code == 200

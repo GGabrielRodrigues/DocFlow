@@ -64,6 +64,12 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
         broker_url=broker,
         result_backend=backend,
         docflow_database_url=cfg.database_url,
+        docflow_storage_endpoint=cfg.storage_endpoint,
+        docflow_storage_access_key=cfg.storage_access_key,
+        docflow_storage_secret_key=cfg.storage_secret_key,
+        docflow_storage_region=cfg.storage_region,
+        docflow_ffprobe_binary=cfg.ffprobe_binary,
+        docflow_ffprobe_timeout_seconds=cfg.ffprobe_timeout_seconds,
         task_always_eager=cfg.celery_task_always_eager,
         task_eager_propagates=True,
         task_queues=CELERY_QUEUES,
@@ -102,6 +108,7 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
 def register_tasks(app: Celery) -> None:
     """Registra as tarefas padrão do sistema no Celery App."""
     from docflow.tasks.jobs import run_job_impl
+    from docflow.tasks.media import validate_media_impl
 
     app.task(
         _ping_worker_impl,
@@ -112,6 +119,12 @@ def register_tasks(app: Celery) -> None:
     app.task(
         run_job_impl,
         name="docflow.tasks.jobs.run",
+        base=DocFlowTask,
+        bind=True,
+    )
+    app.task(
+        validate_media_impl,
+        name="docflow.tasks.io.validate_media",
         base=DocFlowTask,
         bind=True,
     )

@@ -34,6 +34,15 @@ export interface components {
       type: components["schemas"]["JobType"]
       media_id: string
     }
+    CreateTemplateRequest: {
+      fields_schema: components["schemas"]["TemplateFieldDefinition"][]
+      body_format: components["schemas"]["TemplateBodyFormat"]
+      body_content?: string | null
+      docx_base64?: string | null
+      name: string
+      category: string
+      description?: string | null
+    }
     ForgotPasswordRequest: {
       email: string
     }
@@ -111,9 +120,16 @@ export interface components {
       content_type: string
       size_bytes: number
       declared_duration_seconds: number
+      duration_seconds?: number | null
+      audio_codec?: string | null
+      video_codec?: string | null
+      width?: number | null
+      height?: number | null
+      has_audio?: boolean | null
+      validation_error?: string | null
       status: string
-      preview_url: string
-      download_url: string
+      preview_url: string | null
+      download_url: string | null
       expires_in: number
     }
     MediaListResponse: {
@@ -128,6 +144,13 @@ export interface components {
       content_type: string
       size_bytes: number
       declared_duration_seconds: number
+      duration_seconds?: number | null
+      audio_codec?: string | null
+      video_codec?: string | null
+      width?: number | null
+      height?: number | null
+      has_audio?: boolean | null
+      validation_error?: string | null
       status: string
     }
     MediaShareRequest: {
@@ -205,6 +228,89 @@ export interface components {
       id: string
       name: string
     }
+    TemplateBodyFormat: "HTML" | "DOCX"
+    TemplateDetail: {
+      id: string
+      institution_id: string | null
+      name: string
+      category: string
+      description: string | null
+      is_system_default: boolean
+      is_active: boolean
+      current_version_number: number
+      created_at: string
+      updated_at: string
+      system_key: string | null
+      current_version: components["schemas"]["TemplateVersionResponse"]
+    }
+    TemplateFieldDefinition: {
+      key: string
+      label: string
+      type: "text" | "date" | "list"
+      required: boolean
+      description?: string | null
+      validation?: Record<string, unknown>
+    }
+    TemplateListItem: {
+      id: string
+      institution_id: string | null
+      name: string
+      category: string
+      description: string | null
+      is_system_default: boolean
+      is_active: boolean
+      current_version_number: number
+      created_at: string
+      updated_at: string
+    }
+    TemplateListResponse: {
+      items: components["schemas"]["TemplateListItem"][]
+      total: number
+      page: number
+      page_size: number
+      total_pages: number
+    }
+    TemplateMetadataPatch: {
+      name?: string | null
+      category?: string | null
+      description?: string | null
+      is_active?: boolean | null
+    }
+    TemplateVersionInput: {
+      fields_schema: components["schemas"]["TemplateFieldDefinition"][]
+      body_format: components["schemas"]["TemplateBodyFormat"]
+      body_content?: string | null
+      docx_base64?: string | null
+    }
+    TemplateVersionListResponse: {
+      template_id: string
+      current_version_number: number
+      items: components["schemas"]["TemplateVersionSummary"][]
+      total: number
+      page: number
+      page_size: number
+      total_pages: number
+    }
+    TemplateVersionResponse: {
+      id: string
+      template_id: string
+      version_number: number
+      fields_schema: components["schemas"]["TemplateFieldDefinition"][]
+      body_format: components["schemas"]["TemplateBodyFormat"]
+      body_content: string | null
+      docx_base64: string | null
+      published_by_id: string | null
+      created_at: string
+    }
+    TemplateVersionSummary: {
+      id: string
+      template_id: string
+      version_number: number
+      fields_schema: components["schemas"]["TemplateFieldDefinition"][]
+      body_format: components["schemas"]["TemplateBodyFormat"]
+      published_by_id: string | null
+      created_at: string
+    }
     TokenResponse: {
       access_token: string
       refresh_token: string
@@ -257,6 +363,7 @@ export interface components {
     UploadStatusResponse: {
       media_id: string
       status: string
+      validation_error?: string | null
     }
     UserMeResponse: {
       id: string
@@ -1069,6 +1176,205 @@ export interface operations {
       }
     }
   }
+  list_templates_api_v1_templates_get: {
+    parameters: {
+      query?: {
+        category?: string | null
+        include_inactive?: boolean
+        page?: number
+        page_size?: number
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["TemplateListResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  create_template_api_v1_templates_post: {
+    parameters: {
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateTemplateRequest"]
+      }
+    }
+    responses: {
+      "201": {
+        content: {
+          "application/json": components["schemas"]["TemplateDetail"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  get_template_endpoint_api_v1_templates__template_id__get: {
+    parameters: {
+      path: {
+        template_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["TemplateDetail"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  update_template_api_v1_templates__template_id__patch: {
+    parameters: {
+      path: {
+        template_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TemplateMetadataPatch"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["TemplateDetail"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  deactivate_template_api_v1_templates__template_id__delete: {
+    parameters: {
+      path: {
+        template_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "204": {
+        content?: never
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  list_versions_api_v1_templates__template_id__versions_get: {
+    parameters: {
+      path: {
+        template_id: string
+      }
+      query?: {
+        page?: number
+        page_size?: number
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["TemplateVersionListResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  publish_version_api_v1_templates__template_id__versions_post: {
+    parameters: {
+      path: {
+        template_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TemplateVersionInput"]
+      }
+    }
+    responses: {
+      "201": {
+        content: {
+          "application/json": components["schemas"]["TemplateVersionResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  get_version_endpoint_api_v1_templates__template_id__versions__version_number__get: {
+    parameters: {
+      path: {
+        template_id: string
+        version_number: number
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["TemplateVersionResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
 }
 
 export interface paths {
@@ -1168,6 +1474,22 @@ export interface paths {
   "/api/v1/transcripts/{transcript_id}/edits": {
     get: operations["list_edits_api_v1_transcripts__transcript_id__edits_get"]
   }
+  "/api/v1/templates": {
+    get: operations["list_templates_api_v1_templates_get"]
+    post: operations["create_template_api_v1_templates_post"]
+  }
+  "/api/v1/templates/{template_id}": {
+    get: operations["get_template_endpoint_api_v1_templates__template_id__get"]
+    patch: operations["update_template_api_v1_templates__template_id__patch"]
+    delete: operations["deactivate_template_api_v1_templates__template_id__delete"]
+  }
+  "/api/v1/templates/{template_id}/versions": {
+    get: operations["list_versions_api_v1_templates__template_id__versions_get"]
+    post: operations["publish_version_api_v1_templates__template_id__versions_post"]
+  }
+  "/api/v1/templates/{template_id}/versions/{version_number}": {
+    get: operations["get_version_endpoint_api_v1_templates__template_id__versions__version_number__get"]
+  }
 }
 
 export type AdministratorRegistrationData = components["schemas"]["AdministratorRegistrationData"]
@@ -1175,6 +1497,7 @@ export type AdministratorResponse = components["schemas"]["AdministratorResponse
 export type AuditLogItemResponse = components["schemas"]["AuditLogItemResponse"]
 export type CompleteUploadRequest = components["schemas"]["CompleteUploadRequest"]
 export type CreateJobRequest = components["schemas"]["CreateJobRequest"]
+export type CreateTemplateRequest = components["schemas"]["CreateTemplateRequest"]
 export type ForgotPasswordRequest = components["schemas"]["ForgotPasswordRequest"]
 export type HTTPValidationError = components["schemas"]["HTTPValidationError"]
 export type InstitutionMeResponse = components["schemas"]["InstitutionMeResponse"]
@@ -1208,6 +1531,16 @@ export type ResetPasswordRequest = components["schemas"]["ResetPasswordRequest"]
 export type SegmentEditRequest = components["schemas"]["SegmentEditRequest"]
 export type SegmentResponse = components["schemas"]["SegmentResponse"]
 export type SpeakerResponse = components["schemas"]["SpeakerResponse"]
+export type TemplateBodyFormat = components["schemas"]["TemplateBodyFormat"]
+export type TemplateDetail = components["schemas"]["TemplateDetail"]
+export type TemplateFieldDefinition = components["schemas"]["TemplateFieldDefinition"]
+export type TemplateListItem = components["schemas"]["TemplateListItem"]
+export type TemplateListResponse = components["schemas"]["TemplateListResponse"]
+export type TemplateMetadataPatch = components["schemas"]["TemplateMetadataPatch"]
+export type TemplateVersionInput = components["schemas"]["TemplateVersionInput"]
+export type TemplateVersionListResponse = components["schemas"]["TemplateVersionListResponse"]
+export type TemplateVersionResponse = components["schemas"]["TemplateVersionResponse"]
+export type TemplateVersionSummary = components["schemas"]["TemplateVersionSummary"]
 export type TokenResponse = components["schemas"]["TokenResponse"]
 export type TranscriptEditResponse = components["schemas"]["TranscriptEditResponse"]
 export type TranscriptEditsResponse = components["schemas"]["TranscriptEditsResponse"]

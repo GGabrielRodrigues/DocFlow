@@ -4,6 +4,7 @@ from uuid import uuid4
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     CheckConstraint,
     DateTime,
     Float,
@@ -94,6 +95,13 @@ class MediaModel(TenantScopedMixin, Base):
     content_type: Mapped[str] = mapped_column(String(100), nullable=False)
     size_bytes: Mapped[int] = mapped_column(nullable=False)
     declared_duration_seconds: Mapped[int] = mapped_column(nullable=False)
+    duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    audio_codec: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    video_codec: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    has_audio: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    validation_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
     storage_bucket: Mapped[str] = mapped_column(String(63), nullable=False)
     storage_key: Mapped[str] = mapped_column(String(1024), nullable=False)
     multipart_upload_id: Mapped[str] = mapped_column(String(255), nullable=False)
