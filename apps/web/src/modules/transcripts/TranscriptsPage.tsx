@@ -17,6 +17,8 @@ import type {
   User,
 } from "@/lib/types"
 import { RequestTranscriptionModal } from "./RequestTranscriptionModal"
+import { TranscriptEditorPanel } from "./TranscriptEditorPanel"
+import type { TranscriptExportFormat } from "./transcript-utils"
 import { useTranscriptionRealtime } from "./transcription-realtime"
 
 const JOB_STATUS_FILTERS: ("Todos" | TranscriptionJobStatus)[] = [
@@ -39,6 +41,22 @@ export interface TranscriptsPageProps {
   onRequestTranscription?: (mediaId: string, provider: string) => void
   onCancelTranscriptionJob?: (jobId: string) => void
   onRetryTranscriptionJob?: (jobId: string) => void
+  onUpdateSegment?: (
+    transcriptId: string,
+    segmentId: string,
+    text: string,
+    speaker: string,
+  ) => void
+  onRenameSpeaker?: (
+    transcriptId: string,
+    oldSpeaker: string,
+    newSpeaker: string,
+  ) => void
+  onExportTranscript?: (
+    transcriptId: string,
+    format: TranscriptExportFormat,
+    fileName: string,
+  ) => void
   onRefresh?: () => void
   onNotify?: (message: string) => void
 }
@@ -54,6 +72,9 @@ export function TranscriptsPage({
   onRequestTranscription,
   onCancelTranscriptionJob,
   onRetryTranscriptionJob,
+  onUpdateSegment,
+  onRenameSpeaker,
+  onExportTranscript,
   onRefresh,
   onNotify,
 }: TranscriptsPageProps) {
@@ -61,6 +82,12 @@ export function TranscriptsPage({
   const [jobStatusFilter, setJobStatusFilter] =
     useState<"Todos" | TranscriptionJobStatus>("Todos")
   const [requestModalOpen, setRequestModalOpen] = useState(false)
+  const [activeEditorTranscriptId, setActiveEditorTranscriptId] =
+    useState<string | null>(null)
+
+  const activeEditorTranscript = activeEditorTranscriptId
+    ? transcripts.find((tr) => tr.id === activeEditorTranscriptId)
+    : undefined
 
   const { hasActiveJobs } = useTranscriptionRealtime({
     jobs,
@@ -281,6 +308,28 @@ export function TranscriptsPage({
         </DataTable>
       </section>
 
+      {activeEditorTranscript && (
+        <div style={{ marginBottom: "18px" }}>
+          <TranscriptEditorPanel
+            transcript={activeEditorTranscript}
+            mediaItem={media.find(
+              (m) => m.id === activeEditorTranscript.mediaId,
+            )}
+            currentUser={currentUser}
+            onClose={() => setActiveEditorTranscriptId(null)}
+            onUpdateSegment={(transcriptId, segmentId, text, speaker) =>
+              onUpdateSegment?.(transcriptId, segmentId, text, speaker)
+            }
+            onRenameSpeaker={(transcriptId, oldSpeaker, newSpeaker) =>
+              onRenameSpeaker?.(transcriptId, oldSpeaker, newSpeaker)
+            }
+            onExport={(transcriptId, format, fileName) =>
+              onExportTranscript?.(transcriptId, format, fileName)
+            }
+          />
+        </div>
+      )}
+
       {visibleTranscripts.map((transcript) => (
         <section
           className="panel"
@@ -295,6 +344,13 @@ export function TranscriptsPage({
                 falantes · Atualizado em {formatDate(transcript.updatedAt)}
               </p>
             </div>
+            <Button
+              variant="secondary"
+              icon="play"
+              onClick={() => setActiveEditorTranscriptId(transcript.id)}
+            >
+              Abrir editor sincronizado
+            </Button>
           </div>
           <div className="timeline">
             {transcript.segments.map((segment) => (

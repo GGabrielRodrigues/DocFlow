@@ -208,6 +208,14 @@ function createInitialStore(): Store {
             text: 'Os materiais didáticos do segundo semestre já foram levantados junto aos professores.',
             confidence: 0.95,
           },
+          {
+            id: 'seg-3',
+            speaker: 'Marina Carvalho',
+            startTime: '00:00:47',
+            endTime: '00:01:05',
+            text: 'Precisamos confirmar o orçamento da feira de ciências até sexta-feira com a secretaria.',
+            confidence: 0.72,
+          },
         ],
       },
     ],
@@ -885,5 +893,96 @@ export const docflowApi = {
     }
     recordAudit(currentUser, 'Transcrição reprocessada', target.mediaTitle)
     return updated
+  },
+
+  updateTranscriptSegment(
+    currentUser: User,
+    transcriptId: string,
+    segmentId: string,
+    text: string,
+    speaker: string,
+  ): TranscriptItem | null {
+    const target = memoryStore.transcripts.find((tr) => tr.id === transcriptId)
+    if (!target) return null
+
+    const nextSegments = target.segments.map((seg) =>
+      seg.id === segmentId
+        ? {
+            ...seg,
+            text: text.trim() || seg.text,
+            speaker: speaker.trim() || seg.speaker,
+          }
+        : seg,
+    )
+    const uniqueSpeakers = new Set(nextSegments.map((s) => s.speaker))
+    const updated: TranscriptItem = {
+      ...target,
+      speakersCount: uniqueSpeakers.size,
+      updatedAt: new Date().toISOString(),
+      segments: nextSegments,
+    }
+
+    memoryStore = {
+      ...memoryStore,
+      transcripts: memoryStore.transcripts.map((tr) =>
+        tr.id === transcriptId ? updated : tr,
+      ),
+    }
+    recordAudit(
+      currentUser,
+      'Trecho de transcrição editado',
+      `${target.title} (${segmentId})`,
+    )
+    return updated
+  },
+
+  renameTranscriptSpeaker(
+    currentUser: User,
+    transcriptId: string,
+    oldSpeaker: string,
+    newSpeaker: string,
+  ): TranscriptItem | null {
+    const trimmedNew = newSpeaker.trim()
+    if (!trimmedNew) return null
+    const target = memoryStore.transcripts.find((tr) => tr.id === transcriptId)
+    if (!target) return null
+
+    const nextSegments = target.segments.map((seg) =>
+      seg.speaker === oldSpeaker ? { ...seg, speaker: trimmedNew } : seg,
+    )
+    const uniqueSpeakers = new Set(nextSegments.map((s) => s.speaker))
+    const updated: TranscriptItem = {
+      ...target,
+      speakersCount: uniqueSpeakers.size,
+      updatedAt: new Date().toISOString(),
+      segments: nextSegments,
+    }
+
+    memoryStore = {
+      ...memoryStore,
+      transcripts: memoryStore.transcripts.map((tr) =>
+        tr.id === transcriptId ? updated : tr,
+      ),
+    }
+    recordAudit(
+      currentUser,
+      'Falante renomeado',
+      `${oldSpeaker} → ${trimmedNew} (${target.title})`,
+    )
+    return updated
+  },
+
+  recordTranscriptExport(
+    currentUser: User,
+    transcriptId: string,
+    format: 'txt' | 'docx' | 'srt',
+  ): void {
+    const target = memoryStore.transcripts.find((tr) => tr.id === transcriptId)
+    if (!target) return
+    recordAudit(
+      currentUser,
+      'Transcrição exportada',
+      `${target.title} (${format.toUpperCase()})`,
+    )
   },
 }

@@ -94,6 +94,19 @@ interface RequestTranscriptionInput {
   provider?: string
 }
 
+interface UpdateSegmentInput {
+  transcriptId: string
+  segmentId: string
+  text: string
+  speaker: string
+}
+
+interface RenameSpeakerInput {
+  transcriptId: string
+  oldSpeaker: string
+  newSpeaker: string
+}
+
 const pageToPath: Record<Page, string> = {
   dashboard: "/",
   documents: "/documents",
@@ -405,6 +418,48 @@ export function AppShell() {
     },
   })
 
+  const updateTranscriptSegmentMutation = useMutation({
+    mutationFn: ({
+      transcriptId,
+      segmentId,
+      text,
+      speaker,
+    }: UpdateSegmentInput) => {
+      if (!currentUser) throw new Error("Sessão inválida.")
+      return docflowApi.updateTranscriptSegment(
+        currentUser,
+        transcriptId,
+        segmentId,
+        text,
+        speaker,
+      )
+    },
+    onSuccess: () => {
+      refreshStore()
+      notify("Trecho da transcrição atualizado.")
+    },
+  })
+
+  const renameTranscriptSpeakerMutation = useMutation({
+    mutationFn: ({
+      transcriptId,
+      oldSpeaker,
+      newSpeaker,
+    }: RenameSpeakerInput) => {
+      if (!currentUser) throw new Error("Sessão inválida.")
+      return docflowApi.renameTranscriptSpeaker(
+        currentUser,
+        transcriptId,
+        oldSpeaker,
+        newSpeaker,
+      )
+    },
+    onSuccess: () => {
+      refreshStore()
+      notify("Falante renomeado em todos os trechos da transcrição.")
+    },
+  })
+
   if (!currentUser || !institution) {
     return (
       <>
@@ -697,6 +752,30 @@ export function AppShell() {
                   onRetryTranscriptionJob={(jobId) =>
                     retryTranscriptionJobMutation.mutate(jobId)
                   }
+                  onUpdateSegment={(transcriptId, segmentId, text, speaker) =>
+                    updateTranscriptSegmentMutation.mutate({
+                      transcriptId,
+                      segmentId,
+                      text,
+                      speaker,
+                    })
+                  }
+                  onRenameSpeaker={(transcriptId, oldSpeaker, newSpeaker) =>
+                    renameTranscriptSpeakerMutation.mutate({
+                      transcriptId,
+                      oldSpeaker,
+                      newSpeaker,
+                    })
+                  }
+                  onExportTranscript={(transcriptId, format, fileName) => {
+                    docflowApi.recordTranscriptExport(
+                      currentUser,
+                      transcriptId,
+                      format,
+                    )
+                    refreshStore()
+                    notify(`Transcrição exportada: "${fileName}".`)
+                  }}
                   onRefresh={refreshStore}
                   onNotify={notify}
                 />

@@ -489,11 +489,11 @@ Cobre RF-09, RF-10. Depende de BE-11.
 
 ### FE-09 · Editor de transcrição com player sincronizado `[M2][frontend][feature][L]`
 Cobre RF-11, RF-12, RF-14. Depende de BE-12.
-- [ ] Clique no trecho leva ao instante no vídeo; destaque do trecho atual
-- [ ] Edição de texto e troca de falante; renomear falantes com propagação
-- [ ] Marcar trechos de baixa confiança
-- [ ] Virtualização da lista para transcrições longas
-- [ ] Exportação (TXT/DOCX/SRT)
+- [x] Clique no trecho leva ao instante no vídeo; destaque do trecho atual
+- [x] Edição de texto e troca de falante; renomear falantes com propagação
+- [x] Marcar trechos de baixa confiança
+- [x] Virtualização da lista para transcrições longas
+- [x] Exportação (TXT/DOCX/SRT)
 
 ### FE-10 · Compressão de vídeo `[M4][frontend][feature][M]`
 Cobre RF-08, RN-18. Seleção de perfil, progresso, comparativo antes/depois e download.
