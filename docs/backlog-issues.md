@@ -228,29 +228,29 @@ Depende de INF-05.
 
 ### BE-01 · Scaffold do backend `[M0][backend][chore][M]`
 - [ ] `apps/server` com `uv`, Python 3.12+, FastAPI, estrutura modular (`identity`, `media`, `transcription`, `templates`, `documents`, `audit`, `shared`)
-- [ ] Camadas por módulo: `domain`, `application`, `infrastructure`, `api`
-- [ ] Configuração via `pydantic-settings` (variáveis vindas do ambiente/Infisical)
-- [ ] `/health` e `/ready`
-- [ ] Logging estruturado com `request_id`
+- [x] Camadas por módulo: `domain`, `application`, `infrastructure`, `api`
+- [x] Configuração via `pydantic-settings` (variáveis vindas do ambiente/Infisical)
+- [x] `/health` e `/ready`
+- [x] Logging estruturado com `request_id`
 
 ### BE-02 · Qualidade e testes (TDD) `[M0][backend][test][M]`
-- [ ] `pytest`, `pytest-asyncio`, `hypothesis`, cobertura mínima (ex.: 80% no domínio)
-- [ ] `ruff` + `mypy --strict` (ou `pyright`)
-- [ ] `import-linter` para impedir que `domain` dependa de `infrastructure`
-- [ ] Pre-commit e CI executando tudo (ver INF-13/CI)
-- [ ] Guia de TDD no `CONTRIBUTING.md`
+- [x] `pytest`, `pytest-asyncio`, `hypothesis`, cobertura mínima (ex.: 80% no domínio)
+- [x] `ruff` + `mypy --strict` (ou `pyright`)
+- [x] `import-linter` para impedir que `domain` dependa de `infrastructure`
+- [x] Pre-commit e CI executando tudo (ver INF-13/CI)
+- [x] Guia de TDD no `CONTRIBUTING.md`
 
 ### BE-03 · Banco de dados, migrações e multi-tenancy `[M0][backend][feature][M]`
 Depende de DOC-08, DOC-10.
 - [x] SQLAlchemy 2 + Alembic; migração inicial
 - [x] Todo registro de negócio com `institution_id`
 - [ ] Repositório base que **sempre** filtra por tenant; RLS do Postgres como segunda barreira
-- [ ] Testes provando que o tenant A não lê dados do tenant B (RN-01)
+- [x] Testes provando que o tenant A não lê dados do tenant B (RN-01)
 
 ### BE-04 · Identidade: cadastro de instituição e primeiro administrador `[M1][backend][feature][M]`
 Cobre RF-01, RN-02.
-- [ ] Endpoint de cadastro (instituição + administrador) com validação de CNPJ
-- [ ] Testes de domínio primeiro (TDD)
+- [x] Endpoint de cadastro (instituição + administrador) com validação de CNPJ
+- [x] Testes de domínio primeiro (TDD)
 
 ### BE-05 · Autenticação e sessão `[M1][backend][security][L]`
 Cobre RF-02, RNF-05, RN-04.
@@ -262,9 +262,9 @@ Cobre RF-02, RNF-05, RN-04.
 
 ### BE-06 · Gestão de usuários e autorização (RBAC) `[M1][backend][feature][M]`
 Cobre RF-03, RF-04, RN-02, RN-03, RN-04.
-- [ ] CRUD de usuários pelo administrador; perfis (`Administrador`, `Funcionário`)
-- [ ] Impedir inativar/remover o último administrador
-- [ ] Dependência de autorização reutilizável (`require_role`, `require_permission`)
+- [x] CRUD de usuários pelo administrador; perfis (`Administrador`, `Funcionário`)
+- [x] Impedir inativar/remover o último administrador
+- [x] Dependência de autorização reutilizável (`require_role`, `require_permission`)
 
 ### BE-07 · Trilha de auditoria `[M1][backend][feature][M]`
 Cobre RF-27, RN-11, RNF-09.
@@ -274,11 +274,11 @@ Cobre RF-27, RN-11, RNF-09.
 
 ### BE-08 · Mídia: upload multipart de até 10 GB `[M1][backend][feature][L]`
 Cobre RF-05, RF-06, RN-05, RNF-03. Depende de INF-06, DOC-09.
-- [ ] Endpoints: iniciar upload, assinar partes (presigned), completar, abortar
-- [ ] Validação de tamanho (≤ 10 GB) e tipo **antes** de iniciar
+- [x] Endpoints: iniciar upload, assinar partes (presigned), completar, abortar
+- [x] Validação de tamanho (≤ 10 GB) e tipo **antes** de iniciar
 - [ ] Limpeza de uploads abandonados
-- [ ] Após completar: verificar objeto, extrair metadados (duração, codec) via worker e criar `Media`
-- [ ] Testes com Silo/S3 (Testcontainers)
+- [x] Após completar: verificar objeto, extrair metadados (duração, codec) via worker e criar `Media`
+- [x] Testes com Silo/S3 (Testcontainers)
 
 ### BE-09 · Mídia: listagem, detalhe, download e exclusão `[M1][backend][feature][M]`
 Cobre RF-07, RN-13, RN-14.

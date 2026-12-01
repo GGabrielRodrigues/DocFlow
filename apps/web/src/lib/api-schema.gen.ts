@@ -43,6 +43,11 @@ export interface components {
       category: string
       description?: string | null
     }
+    CreateUserRequest: {
+      name: string
+      email: string
+      role: string
+    }
     ForgotPasswordRequest: {
       email: string
     }
@@ -173,6 +178,13 @@ export interface components {
       page_size: number
       total_pages: number
     }
+    PaginatedUsersResponse: {
+      items: components["schemas"]["UserResponse"][]
+      total: number
+      page: number
+      page_size: number
+      total_pages: number
+    }
     PresignPartsRequest: {
       part_numbers: number[]
     }
@@ -210,6 +222,7 @@ export interface components {
       token: string
       new_password: string
     }
+    Role: "ADMIN" | "EMPLOYEE"
     SegmentEditRequest: {
       text?: string | null
       speaker_id?: string | null
@@ -347,6 +360,11 @@ export interface components {
       page_size: number
       total_pages: number
     }
+    UpdateUserRequest: {
+      name?: string | null
+      role?: string | null
+      status?: string | null
+    }
     UploadInitRequest: {
       filename: string
       content_type: string
@@ -374,6 +392,16 @@ export interface components {
       institution_id: string
       created_at: string
     }
+    UserResponse: {
+      id: string
+      institution_id: string
+      name: string
+      email: string
+      role: components["schemas"]["Role"]
+      status: components["schemas"]["UserStatus"]
+      created_at: string
+    }
+    UserStatus: "ACTIVE" | "INACTIVE"
     ValidationError: {
       loc: (string | number)[]
       msg: string
@@ -1375,6 +1403,86 @@ export interface operations {
       }
     }
   }
+  list_users_api_v1_users_get: {
+    parameters: {
+      query?: {
+        page?: number
+        page_size?: number
+        search?: string | null
+        sort_by?: "created_at" | "name" | "email" | "role" | "status"
+        sort_order?: "asc" | "desc"
+        role?: string | null
+        status?: string | null
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["PaginatedUsersResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  create_user_api_v1_users_post: {
+    parameters: {
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateUserRequest"]
+      }
+    }
+    responses: {
+      "201": {
+        content: {
+          "application/json": components["schemas"]["UserResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  update_user_api_v1_users__user_id__patch: {
+    parameters: {
+      path: {
+        user_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateUserRequest"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["UserResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
 }
 
 export interface paths {
@@ -1490,6 +1598,13 @@ export interface paths {
   "/api/v1/templates/{template_id}/versions/{version_number}": {
     get: operations["get_version_endpoint_api_v1_templates__template_id__versions__version_number__get"]
   }
+  "/api/v1/users": {
+    get: operations["list_users_api_v1_users_get"]
+    post: operations["create_user_api_v1_users_post"]
+  }
+  "/api/v1/users/{user_id}": {
+    patch: operations["update_user_api_v1_users__user_id__patch"]
+  }
 }
 
 export type AdministratorRegistrationData = components["schemas"]["AdministratorRegistrationData"]
@@ -1498,6 +1613,7 @@ export type AuditLogItemResponse = components["schemas"]["AuditLogItemResponse"]
 export type CompleteUploadRequest = components["schemas"]["CompleteUploadRequest"]
 export type CreateJobRequest = components["schemas"]["CreateJobRequest"]
 export type CreateTemplateRequest = components["schemas"]["CreateTemplateRequest"]
+export type CreateUserRequest = components["schemas"]["CreateUserRequest"]
 export type ForgotPasswordRequest = components["schemas"]["ForgotPasswordRequest"]
 export type HTTPValidationError = components["schemas"]["HTTPValidationError"]
 export type InstitutionMeResponse = components["schemas"]["InstitutionMeResponse"]
@@ -1519,6 +1635,7 @@ export type MediaShareResponse = components["schemas"]["MediaShareResponse"]
 export type MergeSpeakersRequest = components["schemas"]["MergeSpeakersRequest"]
 export type MessageResponse = components["schemas"]["MessageResponse"]
 export type PaginatedAuditLogsResponse = components["schemas"]["PaginatedAuditLogsResponse"]
+export type PaginatedUsersResponse = components["schemas"]["PaginatedUsersResponse"]
 export type PresignPartsRequest = components["schemas"]["PresignPartsRequest"]
 export type PresignPartsResponse = components["schemas"]["PresignPartsResponse"]
 export type ReadinessResponse = components["schemas"]["ReadinessResponse"]
@@ -1528,6 +1645,7 @@ export type RegistrationRequest = components["schemas"]["RegistrationRequest"]
 export type RegistrationResponse = components["schemas"]["RegistrationResponse"]
 export type RenameSpeakerRequest = components["schemas"]["RenameSpeakerRequest"]
 export type ResetPasswordRequest = components["schemas"]["ResetPasswordRequest"]
+export type Role = components["schemas"]["Role"]
 export type SegmentEditRequest = components["schemas"]["SegmentEditRequest"]
 export type SegmentResponse = components["schemas"]["SegmentResponse"]
 export type SpeakerResponse = components["schemas"]["SpeakerResponse"]
@@ -1546,8 +1664,11 @@ export type TranscriptEditResponse = components["schemas"]["TranscriptEditRespon
 export type TranscriptEditsResponse = components["schemas"]["TranscriptEditsResponse"]
 export type TranscriptResponse = components["schemas"]["TranscriptResponse"]
 export type TranscriptSegmentsResponse = components["schemas"]["TranscriptSegmentsResponse"]
+export type UpdateUserRequest = components["schemas"]["UpdateUserRequest"]
 export type UploadInitRequest = components["schemas"]["UploadInitRequest"]
 export type UploadInitResponse = components["schemas"]["UploadInitResponse"]
 export type UploadStatusResponse = components["schemas"]["UploadStatusResponse"]
 export type UserMeResponse = components["schemas"]["UserMeResponse"]
+export type UserResponse = components["schemas"]["UserResponse"]
+export type UserStatus = components["schemas"]["UserStatus"]
 export type ValidationError = components["schemas"]["ValidationError"]
