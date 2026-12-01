@@ -387,8 +387,8 @@ Cobre RF-30, RF-31, RN-14, RN-15, RNF-07.
 
 ### WK-02 · Extração de metadados e validação de mídia `[M1][workers][feature][M]`
 Cobre RF-06, RN-05.
-- [ ] `ffprobe`: duração (validar limite máximo de 2h30), codecs, resolução, áudio presente
-- [ ] Rejeitar arquivo corrompido, sem áudio ou acima de 2h30 com mensagem clara
+- [x] `ffprobe`: duração (validar limite máximo de 2h30), codecs, resolução, áudio presente
+- [x] Rejeitar arquivo corrompido, sem áudio ou acima de 2h30 com mensagem clara
 
 ### WK-03 · Interface `TranscriptionProvider` + primeiro adaptador `[M2][workers][feature][L]`
 Cobre RF-10, RF-11. Depende de DOC-06.
