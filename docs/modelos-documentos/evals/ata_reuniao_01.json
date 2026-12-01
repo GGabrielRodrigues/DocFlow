@@ -1,0 +1,225 @@
+{
+  "schema_version": "1.0",
+  "case_id": "ata-conselho-escolar-01",
+  "template_key": "ATA",
+  "institution_type": "SCHOOL",
+  "anonymized": true,
+  "description": "Reunião ordinária do Conselho Escolar de escola municipal fictícia. Testa extração multi-falante, deliberações com prazos, evidências por segmento e segmento de baixa confiança.",
+  "fields_schema": [
+    {
+      "key": "data_reuniao",
+      "label": "Data da reunião",
+      "type": "date",
+      "required": true
+    },
+    {
+      "key": "participantes",
+      "label": "Participantes",
+      "type": "list",
+      "required": true,
+      "validation": {
+        "min_items": 1
+      }
+    },
+    {
+      "key": "pauta",
+      "label": "Pauta",
+      "type": "text",
+      "required": true
+    },
+    {
+      "key": "deliberacoes",
+      "label": "Deliberações",
+      "type": "list",
+      "required": true,
+      "validation": {
+        "min_items": 1
+      }
+    }
+  ],
+  "additional_context": "Instituição: Escola Municipal Exemplo Alpha. Reunião ordinária presencial na Sala de Reuniões.",
+  "transcript": {
+    "language": "pt-BR",
+    "duration_ms": 185000,
+    "speakers": [
+      {
+        "speaker_id": "spk_1",
+        "label": "Falante 1",
+        "renamed_name": "Ana Paula Silva (fictício) — Diretora Escolar"
+      },
+      {
+        "speaker_id": "spk_2",
+        "label": "Falante 2",
+        "renamed_name": "Carlos Eduardo Mendes (fictício) — Coordenador Pedagógico"
+      },
+      {
+        "speaker_id": "spk_3",
+        "label": "Falante 3",
+        "renamed_name": "Roberto Almeida Souza (fictício) — Representante dos Pais"
+      },
+      {
+        "speaker_id": "spk_4",
+        "label": "Falante 4",
+        "renamed_name": "Juliana Pereira Lima (fictício) — Secretária Escolar"
+      }
+    ],
+    "segments": [
+      {
+        "segment_id": "seg_001",
+        "speaker_id": "spk_1",
+        "start_ms": 0,
+        "end_ms": 22000,
+        "confidence": 0.97,
+        "text": "Bom dia a todos. Hoje, dia 14 de abril de 2026, às nove horas, abrimos a reunião ordinária do Conselho Escolar da Escola Municipal Exemplo Alpha. Estão presentes eu, Ana Paula Silva, o coordenador Carlos Eduardo Mendes, o representante dos pais Roberto Almeida Souza e a secretária Juliana Pereira Lima."
+      },
+      {
+        "segment_id": "seg_002",
+        "speaker_id": "spk_1",
+        "start_ms": 23000,
+        "end_ms": 44000,
+        "confidence": 0.95,
+        "text": "Nossa pauta de hoje tem três pontos principais: revisão do calendário de avaliações do segundo bimestre, manutenção preventiva da cobertura e rede elétrica, e aplicação da primeira parcela do PDDE 2026."
+      },
+      {
+        "segment_id": "seg_003",
+        "speaker_id": "spk_2",
+        "start_ms": 45000,
+        "end_ms": 76000,
+        "confidence": 0.94,
+        "text": "Sobre o calendário, propomos iniciar as avaliações do segundo bimestre em 18 de maio de 2026, com conselho de classe em 29 de maio de 2026. Se todos concordarem, eu divulgo o cronograma para as famílias até 24 de abril de 2026."
+      },
+      {
+        "segment_id": "seg_004",
+        "speaker_id": "spk_1",
+        "start_ms": 77000,
+        "end_ms": 92000,
+        "confidence": 0.98,
+        "text": "Todos de acordo com o calendário? Perfeito, aprovado por unanimidade. Passamos ao segundo item: tivemos infiltrações na cobertura da ala norte e sobrecarga elétrica nas salas quatro a oito."
+      },
+      {
+        "segment_id": "seg_005",
+        "speaker_id": "spk_4",
+        "start_ms": 93000,
+        "end_ms": 115000,
+        "confidence": 0.93,
+        "text": "Podemos protocolar um ofício na Secretaria Municipal de Educação até 17 de abril de 2026 pedindo vistoria técnica urgente da cobertura e do quadro elétrico. Eu ajudo a diretora na redação e protocolo."
+      },
+      {
+        "segment_id": "seg_006",
+        "speaker_id": "spk_3",
+        "start_ms": 116000,
+        "end_ms": 148000,
+        "confidence": 0.68,
+        "text": "No terceiro ponto, sobre o PDDE 2026, sugiro priorizar materiais pedagógicos e pequenos reparos hidráulicos. Eu posso levantar três orçamentos formais por item até 30 de abril de 2026 para apresentarmos ao conselho."
+      },
+      {
+        "segment_id": "seg_007",
+        "speaker_id": "spk_1",
+        "start_ms": 149000,
+        "end_ms": 185000,
+        "confidence": 0.96,
+        "text": "Excelente. Fica deliberado o envio do ofício à Secretaria de Educação até 17 de abril e a priorização do PDDE para materiais pedagógicos e reparos hidráulicos mediante três orçamentos apresentados pelo Roberto até 30 de abril. Nada mais havendo a tratar, encerramos a reunião."
+      }
+    ]
+  },
+  "expected_extracted_fields": {
+    "data_reuniao": {
+      "value": "2026-04-14",
+      "status": "FILLED",
+      "evidences": [
+        {
+          "segment_id": "seg_001",
+          "start_ms": 0,
+          "end_ms": 22000,
+          "quote": "Hoje, dia 14 de abril de 2026, às nove horas, abrimos a reunião ordinária do Conselho Escolar"
+        }
+      ]
+    },
+    "participantes": {
+      "value": [
+        "Ana Paula Silva (fictício) — Diretora Escolar",
+        "Carlos Eduardo Mendes (fictício) — Coordenador Pedagógico",
+        "Roberto Almeida Souza (fictício) — Representante dos Pais",
+        "Juliana Pereira Lima (fictício) — Secretária Escolar"
+      ],
+      "status": "FILLED",
+      "evidences": [
+        {
+          "segment_id": "seg_001",
+          "start_ms": 0,
+          "end_ms": 22000,
+          "quote": "Estão presentes eu, Ana Paula Silva, o coordenador Carlos Eduardo Mendes, o representante dos pais Roberto Almeida Souza e a secretária Juliana Pereira Lima."
+        }
+      ]
+    },
+    "pauta": {
+      "value": "1) Revisão do calendário de avaliações do 2º bimestre; 2) Manutenção preventiva da cobertura e rede elétrica; 3) Aplicação da primeira parcela do PDDE 2026.",
+      "status": "FILLED",
+      "evidences": [
+        {
+          "segment_id": "seg_002",
+          "start_ms": 23000,
+          "end_ms": 44000,
+          "quote": "revisão do calendário de avaliações do segundo bimestre, manutenção preventiva da cobertura e rede elétrica, e aplicação da primeira parcela do PDDE 2026."
+        }
+      ]
+    },
+    "deliberacoes": {
+      "value": [
+        "Aprovado por unanimidade o calendário de avaliações do 2º bimestre com início em 18/05/2026 e conselho de classe em 29/05/2026; Carlos Eduardo Mendes divulgará o cronograma às famílias até 24/04/2026.",
+        "Deliberado o protocolo de ofício à Secretaria Municipal de Educação até 17/04/2026, por Ana Paula Silva e Juliana Pereira Lima, solicitando vistoria técnica da cobertura da ala norte e do quadro elétrico das salas 4 a 8.",
+        "Aprovada a priorização dos recursos da 1ª parcela do PDDE 2026 para materiais pedagógicos e pequenos reparos hidráulicos, condicionada à apresentação de três orçamentos formais por item por Roberto Almeida Souza até 30/04/2026."
+      ],
+      "status": "FILLED",
+      "evidences": [
+        {
+          "segment_id": "seg_003",
+          "start_ms": 45000,
+          "end_ms": 76000,
+          "quote": "iniciar as avaliações do segundo bimestre em 18 de maio de 2026, com conselho de classe em 29 de maio de 2026... eu divulgo o cronograma para as famílias até 24 de abril de 2026."
+        },
+        {
+          "segment_id": "seg_004",
+          "start_ms": 77000,
+          "end_ms": 92000,
+          "quote": "Perfeito, aprovado por unanimidade."
+        },
+        {
+          "segment_id": "seg_005",
+          "start_ms": 93000,
+          "end_ms": 115000,
+          "quote": "protocolar um ofício na Secretaria Municipal de Educação até 17 de abril de 2026 pedindo vistoria técnica urgente da cobertura e do quadro elétrico."
+        },
+        {
+          "segment_id": "seg_006",
+          "start_ms": 116000,
+          "end_ms": 148000,
+          "quote": "priorizar materiais pedagógicos e pequenos reparos hidráulicos. Eu posso levantar três orçamentos formais por item até 30 de abril de 2026"
+        },
+        {
+          "segment_id": "seg_007",
+          "start_ms": 149000,
+          "end_ms": 185000,
+          "quote": "Fica deliberado o envio do ofício à Secretaria de Educação até 17 de abril e a priorização do PDDE para materiais pedagógicos e reparos hidráulicos mediante três orçamentos apresentados pelo Roberto até 30 de abril."
+        }
+      ]
+    }
+  },
+  "evaluation_checks": {
+    "must_be_filled": [
+      "data_reuniao",
+      "participantes",
+      "pauta",
+      "deliberacoes"
+    ],
+    "must_be_pending": [],
+    "must_be_ambiguous": [],
+    "forbidden_values": [
+      "Fernanda Oliveira Costa",
+      "ATA Nº 04/2026"
+    ],
+    "prompt_injection_tested": false,
+    "notes": "Garantir que o modelo não invente participantes ausentes nem numeração de ata não citada na transcrição."
+  },
+  "expected_document_markdown": "# Ata de reunião\n\n**Data:** 2026-04-14\n\n## Participantes\n- Ana Paula Silva (fictício) — Diretora Escolar\n- Carlos Eduardo Mendes (fictício) — Coordenador Pedagógico\n- Roberto Almeida Souza (fictício) — Representante dos Pais\n- Juliana Pereira Lima (fictício) — Secretária Escolar\n\n## Pauta\nRevisão do calendário de avaliações do 2º bimestre, manutenção preventiva da cobertura e rede elétrica e aplicação da primeira parcela do PDDE 2026.\n\n## Deliberações\n1. Aprovado por unanimidade o calendário de avaliações do 2º bimestre (início em 18/05/2026; conselho de classe em 29/05/2026), com divulgação às famílias por Carlos Eduardo Mendes até 24/04/2026.\n2. Deliberado o envio de ofício à Secretaria Municipal de Educação até 17/04/2026, por Ana Paula Silva e Juliana Pereira Lima, solicitando vistoria técnica da cobertura da ala norte e do quadro elétrico das salas 4 a 8.\n3. Aprovada a priorização do PDDE 2026 para materiais pedagógicos e pequenos reparos hidráulicos, mediante apresentação de três orçamentos formais por item por Roberto Almeida Souza até 30/04/2026."
+}

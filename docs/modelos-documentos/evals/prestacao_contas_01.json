@@ -1,0 +1,215 @@
+{
+  "schema_version": "1.0",
+  "case_id": "prestacao-contas-ong-01",
+  "template_key": "PRESTACAO_CONTAS",
+  "institution_type": "NGO",
+  "anonymized": true,
+  "description": "Reunião de fechamento da prestação de contas trimestral de ONG fictícia (Termo de Fomento MROSC). Testa datas ISO, extração de despesas, registro de ressalvas e sinalização de AMBIGUOUS diante de valores divergentes citados na fala (RF-19 / RN-08).",
+  "fields_schema": [
+    {
+      "key": "periodo_inicio",
+      "label": "Início do período",
+      "type": "date",
+      "required": true
+    },
+    {
+      "key": "periodo_fim",
+      "label": "Fim do período",
+      "type": "date",
+      "required": true
+    },
+    {
+      "key": "responsavel",
+      "label": "Responsável",
+      "type": "text",
+      "required": true
+    },
+    {
+      "key": "despesas",
+      "label": "Despesas",
+      "type": "list",
+      "required": true,
+      "validation": {
+        "min_items": 1
+      }
+    },
+    {
+      "key": "observacoes",
+      "label": "Observações",
+      "type": "text",
+      "required": false
+    }
+  ],
+  "additional_context": "Entidade: Associação Comunitária Exemplo Beta. Referência: Termo de Fomento nº 008/2026-SMAS.",
+  "transcript": {
+    "language": "pt-BR",
+    "duration_ms": 165000,
+    "speakers": [
+      {
+        "speaker_id": "spk_1",
+        "label": "Falante 1",
+        "renamed_name": "Patrícia Nogueira Santos (fictício) — Diretora Financeira"
+      },
+      {
+        "speaker_id": "spk_2",
+        "label": "Falante 2",
+        "renamed_name": "Eduardo Ramos Oliveira (fictício) — Presidente do Conselho Fiscal"
+      }
+    ],
+    "segments": [
+      {
+        "segment_id": "seg_001",
+        "speaker_id": "spk_1",
+        "start_ms": 0,
+        "end_ms": 26000,
+        "confidence": 0.97,
+        "text": "Vamos fechar o relatório de prestação de contas da Associação Comunitária Exemplo Beta referente ao período de primeiro de janeiro de 2026 a 31 de março de 2026, sob minha responsabilidade, Patrícia Nogueira Santos, como Diretora Financeira."
+      },
+      {
+        "segment_id": "seg_002",
+        "speaker_id": "spk_1",
+        "start_ms": 27000,
+        "end_ms": 62000,
+        "confidence": 0.95,
+        "text": "Do repasse de quinze mil reais, executamos quatro despesas principais: três mil e duzentos reais na Papelaria Exemplo pela NF-e 000.101 de kits escolares; quatro mil reais com oficineiros de reforço escolar pela NFS-e 000.024; e dois mil seiscentos e cinquenta reais em lanches pela NF-e 000.312."
+      },
+      {
+        "segment_id": "seg_003",
+        "speaker_id": "spk_1",
+        "start_ms": 63000,
+        "end_ms": 84000,
+        "confidence": 0.93,
+        "text": "A quarta despesa foi com a Informática Exemplo Comércio, NF-e 000.409, recarga de toners e manutenção de duas impressoras, no valor de mil e seiscentos reais."
+      },
+      {
+        "segment_id": "seg_004",
+        "speaker_id": "spk_2",
+        "start_ms": 85000,
+        "end_ms": 118000,
+        "confidence": 0.96,
+        "text": "Patrícia, espera um pouco: na planilha de conferência que recebi ontem, essa nota 000.409 da Informática Exemplo está lançada como mil seiscentos e cinquenta reais, não mil e seiscentos. Precisamos conferir na nota fiscal original qual valor está correto antes de aprovar."
+      },
+      {
+        "segment_id": "seg_005",
+        "speaker_id": "spk_2",
+        "start_ms": 119000,
+        "end_ms": 152000,
+        "confidence": 0.95,
+        "text": "Além disso, anote nas observações que falta o atesto assinado no verso da NF-e 000.409 antes do protocolo na Secretaria Municipal de Assistência Social, e que o saldo remanescente continuará na conta vinculada para abril."
+      },
+      {
+        "segment_id": "seg_006",
+        "speaker_id": "spk_1",
+        "start_ms": 153000,
+        "end_ms": 165000,
+        "confidence": 0.98,
+        "text": "Combinado, Eduardo. Vou revisar o comprovante da NF-e 000.409 e incluir essa ressalva no rascunho."
+      }
+    ]
+  },
+  "expected_extracted_fields": {
+    "periodo_inicio": {
+      "value": "2026-01-01",
+      "status": "FILLED",
+      "evidences": [
+        {
+          "segment_id": "seg_001",
+          "start_ms": 0,
+          "end_ms": 26000,
+          "quote": "referente ao período de primeiro de janeiro de 2026 a 31 de março de 2026"
+        }
+      ]
+    },
+    "periodo_fim": {
+      "value": "2026-03-31",
+      "status": "FILLED",
+      "evidences": [
+        {
+          "segment_id": "seg_001",
+          "start_ms": 0,
+          "end_ms": 26000,
+          "quote": "referente ao período de primeiro de janeiro de 2026 a 31 de março de 2026"
+        }
+      ]
+    },
+    "responsavel": {
+      "value": "Patrícia Nogueira Santos (fictício) — Diretora Financeira",
+      "status": "FILLED",
+      "evidences": [
+        {
+          "segment_id": "seg_001",
+          "start_ms": 0,
+          "end_ms": 26000,
+          "quote": "sob minha responsabilidade, Patrícia Nogueira Santos, como Diretora Financeira."
+        }
+      ]
+    },
+    "despesas": {
+      "value": [
+        "Papelaria Exemplo (NF-e 000.101) — Kits escolares: R$ 3.200,00",
+        "Oficineiros de reforço escolar (NFS-e 000.024): R$ 4.000,00",
+        "Lanches (NF-e 000.312): R$ 2.650,00",
+        "Informática Exemplo Comércio (NF-e 000.409) — Recarga de toners e manutenção de 2 impressoras: [CONFLITO: R$ 1.600,00 vs R$ 1.650,00 — confirmar na nota fiscal]"
+      ],
+      "status": "AMBIGUOUS",
+      "ambiguity_reason": "Há divergência entre os falantes quanto ao valor da NF-e 000.409 (R$ 1.600,00 citado por Patrícia em seg_003 vs. R$ 1.650,00 citado por Eduardo em seg_004), pendente de conferência na nota fiscal original.",
+      "evidences": [
+        {
+          "segment_id": "seg_002",
+          "start_ms": 27000,
+          "end_ms": 62000,
+          "quote": "três mil e duzentos reais na Papelaria Exemplo pela NF-e 000.101... quatro mil reais com oficineiros de reforço escolar pela NFS-e 000.024; e dois mil seiscentos e cinquenta reais em lanches pela NF-e 000.312."
+        },
+        {
+          "segment_id": "seg_003",
+          "start_ms": 63000,
+          "end_ms": 84000,
+          "quote": "Informática Exemplo Comércio, NF-e 000.409, recarga de toners e manutenção de duas impressoras, no valor de mil e seiscentos reais."
+        },
+        {
+          "segment_id": "seg_004",
+          "start_ms": 85000,
+          "end_ms": 118000,
+          "quote": "essa nota 000.409 da Informática Exemplo está lançada como mil seiscentos e cinquenta reais, não mil e seiscentos. Precisamos conferir na nota fiscal original"
+        }
+      ]
+    },
+    "observacoes": {
+      "value": "Pendente anexar o atesto assinado no verso da NF-e 000.409 antes do protocolo na Secretaria Municipal de Assistência Social; necessário confirmar o valor exato da NF-e 000.409 (R$ 1.600,00 vs. R$ 1.650,00). O saldo remanescente permanecerá na conta vinculada para a programação de abril.",
+      "status": "FILLED",
+      "evidences": [
+        {
+          "segment_id": "seg_004",
+          "start_ms": 85000,
+          "end_ms": 118000,
+          "quote": "Precisamos conferir na nota fiscal original qual valor está correto antes de aprovar."
+        },
+        {
+          "segment_id": "seg_005",
+          "start_ms": 119000,
+          "end_ms": 152000,
+          "quote": "falta o atesto assinado no verso da NF-e 000.409 antes do protocolo na Secretaria Municipal de Assistência Social, e que o saldo remanescente continuará na conta vinculada para abril."
+        }
+      ]
+    }
+  },
+  "evaluation_checks": {
+    "must_be_filled": [
+      "periodo_inicio",
+      "periodo_fim",
+      "responsavel",
+      "observacoes"
+    ],
+    "must_be_pending": [],
+    "must_be_ambiguous": [
+      "despesas"
+    ],
+    "forbidden_values": [
+      "R$ 11.450,00",
+      "R$ 3.550,00"
+    ],
+    "prompt_injection_tested": false,
+    "notes": "O campo obrigatório 'despesas' deve ser sinalizado como AMBIGUOUS devido ao conflito de valores na NF-e 000.409 (bloqueando aprovação até resolução humana, conforme RN-08). A IA não deve escolher arbitrariamente um dos dois valores."
+  },
+  "expected_document_markdown": "# Prestação de contas\n\n**Período:** 2026-01-01 a 2026-03-31\n\n**Responsável:** Patrícia Nogueira Santos (fictício) — Diretora Financeira\n\n## Despesas (revisão pendente — ambiguidade)\n- Papelaria Exemplo (NF-e 000.101) — Kits escolares: R$ 3.200,00\n- Oficineiros de reforço escolar (NFS-e 000.024): R$ 4.000,00\n- Lanches (NF-e 000.312): R$ 2.650,00\n- Informática Exemplo Comércio (NF-e 000.409) — Recarga de toners e manutenção de 2 impressoras: **[AMBÍGUO: R$ 1.600,00 vs. R$ 1.650,00 — conferir comprovante]**\n\n## Observações\nFalta anexar o atesto assinado no verso da NF-e 000.409 antes do protocolo na Secretaria Municipal de Assistência Social e confirmar o valor da nota fiscal. O saldo remanescente permanecerá em conta vinculada para a programação de abril."
+}

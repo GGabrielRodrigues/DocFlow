@@ -79,6 +79,9 @@ Depende de DOC-10.
 
 ### DOC-14 · Coletar modelos de documento reais (ata, ofício, prestação de contas) `[M3][docs][S]`
 Anonimizados, para uso como modelos padrão e conjunto de avaliação da IA.
+- [x] Catálogo e protocolo de anonimização LGPD documentados em `docs/modelos-documentos/README.md`, alinhados aos modelos padrão de `BE-13` (`SYSTEM_DEFAULT_TEMPLATES`)
+- [x] Modelos reais anonimizados com anatomia, `fields_schema`, template HTML/Jinja2, exemplo completo e regras de extração para IA em `docs/modelos-documentos/ata-reuniao.md`, `oficio.md` e `prestacao-contas.md`
+- [x] Conjunto inicial de avaliação da IA (*Golden Dataset* anonimizado para `WK-08`) com transcrições simuladas, evidências, pendências (`RN-08`), ambiguidade (`RF-19`) e teste contra *prompt injection* em `docs/modelos-documentos/evals/`
 
 ### DOC-15 · Guia de desenvolvimento local e runbook de operação `[M4][docs][M]`
 - [ ] Setup local em um comando
