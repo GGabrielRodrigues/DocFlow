@@ -1,7 +1,10 @@
 from functools import lru_cache
+from typing import Annotated
 
-from pydantic import AliasChoices, Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AliasChoices, Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+DEFAULT_CORS_ORIGINS = ["http://localhost:8443", "http://127.0.0.1:8443"]
 
 
 class Settings(BaseSettings):
@@ -14,6 +17,13 @@ class Settings(BaseSettings):
     database_url: str = Field(
         default="sqlite:///./docflow.db",
         validation_alias=AliasChoices("DOCFLOW_DATABASE_URL", "DATABASE_URL"),
+    )
+
+    # Origens do front autorizadas a chamar a API pelo navegador. Em produção o web e a API
+    # são publicados em portas/domínios distintos. Variável: DOCFLOW_CORS_ALLOWED_ORIGINS,
+    # separada por vírgulas (ex.: "https://app.exemplo.org,https://admin.exemplo.org").
+    cors_allowed_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: list(DEFAULT_CORS_ORIGINS)
     )
 
     storage_endpoint: str | None = Field(
@@ -137,6 +147,17 @@ class Settings(BaseSettings):
             "PASSWORD_RESET_TOKEN_EXPIRE_MINUTES",
         ),
     )
+
+    @field_validator("cors_allowed_origins", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value: object) -> object:
+        items = value.split(",") if isinstance(value, str) else value
+        if not isinstance(items, list | tuple):
+            return items
+        origins = [str(item).strip().rstrip("/") for item in items if str(item).strip()]
+        if "*" in origins:
+            raise ValueError("CORS com '*' não é permitido; liste as origens explicitamente")
+        return origins
 
     model_config = SettingsConfigDict(
         env_prefix="DOCFLOW_",

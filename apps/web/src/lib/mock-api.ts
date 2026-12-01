@@ -7,6 +7,8 @@ import {
 } from "./http-client"
 import type {
   AuthAttemptResult,
+  CompressionJob,
+  CompressionProfile,
   CreateUserWithPasswordInput,
   DocumentItem,
   DocumentStatus,
@@ -236,6 +238,7 @@ function createInitialStore(): Store {
         transcriptId: 'tr-1',
       },
     ],
+    compressionJobs: [],
   }
 }
 
@@ -567,7 +570,30 @@ export const docflowApi = {
     input: CreateUserWithPasswordInput,
   ): { user: User; existed: boolean } {
     const userId = input.id || crypto.randomUUID()
-    const exists = memoryStore.users.some((item) => item.id === userId)
+    const existingUser = memoryStore.users.find((item) => item.id === userId)
+    const exists = Boolean(existingUser)
+
+    // RN-02: impede inativar ou rebaixar o último Administrador ativo da instituição
+    if (
+      existingUser &&
+      existingUser.role === 'Administrador da instituição' &&
+      existingUser.status === 'Ativo' &&
+      (input.role !== 'Administrador da instituição' || input.status !== 'Ativo')
+    ) {
+      const otherActiveAdmins = memoryStore.users.filter(
+        (item) =>
+          item.institutionId === existingUser.institutionId &&
+          item.id !== existingUser.id &&
+          item.role === 'Administrador da instituição' &&
+          item.status === 'Ativo',
+      )
+      if (otherActiveAdmins.length === 0) {
+        throw new Error(
+          'A instituição deve manter ao menos um Administrador ativo.',
+        )
+      }
+    }
+
     const user: User = {
       id: userId,
       institutionId: input.institutionId,
@@ -984,5 +1010,192 @@ export const docflowApi = {
       'Transcrição exportada',
       `${target.title} (${format.toUpperCase()})`,
     )
+  },
+
+  requestVideoCompression(
+    currentUser: User,
+    mediaId: string,
+    profile: CompressionProfile,
+  ): CompressionJob | null {
+    const mediaItem = memoryStore.media.find(
+      (item) =>
+        item.id === mediaId && item.institutionId === currentUser.institutionId,
+    )
+    if (!mediaItem) return null
+
+    const profileLabelMap: Record<CompressionProfile, string> = {
+      LIGHT: 'Reunião – leve',
+      HIGH_QUALITY: 'Alta qualidade',
+      AUDIO_ONLY: 'Somente áudio',
+    }
+
+    const now = new Date().toISOString()
+    const job: CompressionJob = {
+      id: `cjob-${crypto.randomUUID().slice(0, 8)}`,
+      institutionId: currentUser.institutionId,
+      sourceMediaId: mediaItem.id,
+      sourceTitle: mediaItem.title,
+      sourceFileName: mediaItem.fileName,
+      profile,
+      profileLabel: profileLabelMap[profile],
+      originalSizeBytes: mediaItem.sizeBytes,
+      status: 'Na fila',
+      progressPercent: 15,
+      requestedBy: currentUser.id,
+      createdAt: now,
+      updatedAt: now,
+    }
+
+    memoryStore = {
+      ...memoryStore,
+      compressionJobs: [job, ...memoryStore.compressionJobs],
+    }
+    recordAudit(
+      currentUser,
+      'Compressão solicitada',
+      `${mediaItem.title} (${profileLabelMap[profile]})`,
+    )
+    return job
+  },
+
+  advanceCompressionJobs(institutionId?: string): string[] {
+    const completedTitles: string[] = []
+    const createdMediaItems: MediaItem[] = []
+    let changed = false
+    const now = new Date().toISOString()
+
+    const ratioByProfile: Record<CompressionProfile, number> = {
+      LIGHT: 0.32,
+      HIGH_QUALITY: 0.62,
+      AUDIO_ONLY: 0.12,
+    }
+
+    const suffixByProfile: Record<CompressionProfile, string> = {
+      LIGHT: 'leve',
+      HIGH_QUALITY: 'alta-qualidade',
+      AUDIO_ONLY: 'somente-audio',
+    }
+
+    const updatedJobs = memoryStore.compressionJobs.map((job) => {
+      if (institutionId && job.institutionId !== institutionId) {
+        return job
+      }
+      if (job.status === 'Na fila') {
+        changed = true
+        return {
+          ...job,
+          status: 'Em processamento' as const,
+          progressPercent: Math.max(40, job.progressPercent + 30),
+          updatedAt: now,
+        }
+      }
+      if (job.status === 'Em processamento') {
+        changed = true
+        const nextProgress = job.progressPercent + 35
+        if (nextProgress >= 100) {
+          const sourceMedia = memoryStore.media.find(
+            (m) => m.id === job.sourceMediaId,
+          )
+          const ratio = ratioByProfile[job.profile]
+          const compressedSizeBytes = Math.max(
+            1024 * 1024,
+            Math.round(job.originalSizeBytes * ratio),
+          )
+          const baseName = job.sourceFileName.replace(/\.[^/.]+$/, '')
+          const outputExt = job.profile === 'AUDIO_ONLY' ? 'm4a' : 'mp4'
+          const outputFileName = `${baseName}-${suffixByProfile[job.profile]}.${outputExt}`
+          const outputMediaId = `media-comp-${crypto.randomUUID().slice(0, 8)}`
+          const outputTitle = `${job.sourceTitle} (${job.profileLabel})`
+
+          createdMediaItems.push({
+            id: outputMediaId,
+            institutionId: job.institutionId,
+            title: outputTitle,
+            fileName: outputFileName,
+            kind: job.profile === 'AUDIO_ONLY' ? 'Áudio' : 'Vídeo',
+            mimeType: job.profile === 'AUDIO_ONLY' ? 'audio/mp4' : 'video/mp4',
+            durationSeconds: sourceMedia?.durationSeconds ?? 1800,
+            sizeBytes: compressedSizeBytes,
+            status: 'Pronto',
+            progressPercent: 100,
+            uploadedBy: job.requestedBy,
+            createdAt: now,
+          })
+
+          completedTitles.push(outputTitle)
+          return {
+            ...job,
+            status: 'Concluído' as const,
+            progressPercent: 100,
+            compressedSizeBytes,
+            outputMediaId,
+            outputFileName,
+            updatedAt: now,
+          }
+        }
+        return {
+          ...job,
+          progressPercent: nextProgress,
+          updatedAt: now,
+        }
+      }
+      return job
+    })
+
+    if (changed) {
+      memoryStore = {
+        ...memoryStore,
+        compressionJobs: updatedJobs,
+        media: [...createdMediaItems, ...memoryStore.media],
+      }
+    }
+
+    return completedTitles
+  },
+
+  cancelCompressionJob(
+    currentUser: User,
+    jobId: string,
+  ): CompressionJob | null {
+    const target = memoryStore.compressionJobs.find((item) => item.id === jobId)
+    if (!target) return null
+
+    const updated: CompressionJob = {
+      ...target,
+      status: 'Cancelado',
+      updatedAt: new Date().toISOString(),
+    }
+    memoryStore = {
+      ...memoryStore,
+      compressionJobs: memoryStore.compressionJobs.map((item) =>
+        item.id === jobId ? updated : item,
+      ),
+    }
+    recordAudit(currentUser, 'Compressão cancelada', target.sourceTitle)
+    return updated
+  },
+
+  retryCompressionJob(
+    currentUser: User,
+    jobId: string,
+  ): CompressionJob | null {
+    const target = memoryStore.compressionJobs.find((item) => item.id === jobId)
+    if (!target) return null
+
+    const updated: CompressionJob = {
+      ...target,
+      status: 'Na fila',
+      progressPercent: 15,
+      errorMessage: undefined,
+      updatedAt: new Date().toISOString(),
+    }
+    memoryStore = {
+      ...memoryStore,
+      compressionJobs: memoryStore.compressionJobs.map((item) =>
+        item.id === jobId ? updated : item,
+      ),
+    }
+    recordAudit(currentUser, 'Compressão reprocessada', target.sourceTitle)
+    return updated
   },
 }

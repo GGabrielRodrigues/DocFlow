@@ -2,6 +2,7 @@ import type {
   AuditLogItemResponse,
   CompleteUploadRequest,
   CreateJobRequest,
+  CreateUserRequest,
   ForgotPasswordRequest,
   JobListResponse,
   JobResponse,
@@ -15,6 +16,7 @@ import type {
   MediaShareResponse,
   MessageResponse,
   PaginatedAuditLogsResponse,
+  PaginatedUsersResponse,
   PresignPartsRequest,
   PresignPartsResponse,
   ReadinessResponse,
@@ -24,9 +26,11 @@ import type {
   RegistrationResponse,
   ResetPasswordRequest,
   TokenResponse,
+  UpdateUserRequest,
   UploadInitRequest,
   UploadInitResponse,
   UploadStatusResponse,
+  UserResponse,
   operations,
   paths,
 } from "./api-schema.gen"
@@ -152,6 +156,10 @@ export type JobListQuery = NonNullable<
   operations["list_jobs_api_v1_jobs_get"]["parameters"]["query"]
 >
 
+export type UserListQuery = NonNullable<
+  operations["list_users_api_v1_users_get"]["parameters"]["query"]
+>
+
 /**
  * Cliente de API de alto nível tipado a partir do esquema OpenAPI (`contracts/openapi.json`).
  */
@@ -270,6 +278,20 @@ export const docflowTypedApi = {
     getAuditLog: (logId: string): Promise<AuditLogItemResponse> =>
       openapiRequest("/api/v1/audit/{log_id}", "get", {
         pathParams: { log_id: logId },
+      }),
+  },
+  users: {
+    listUsers: (query?: UserListQuery): Promise<PaginatedUsersResponse> =>
+      openapiRequest("/api/v1/users", "get", { query }),
+    createUser: (body: CreateUserRequest): Promise<UserResponse> =>
+      openapiRequest("/api/v1/users", "post", { body }),
+    updateUser: (
+      userId: string,
+      body: UpdateUserRequest,
+    ): Promise<UserResponse> =>
+      openapiRequest("/api/v1/users/{user_id}", "patch", {
+        pathParams: { user_id: userId },
+        body,
       }),
   },
 }

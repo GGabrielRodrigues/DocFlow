@@ -507,7 +507,7 @@ export interface FileUploadProps {
 
 export function FileUpload({
   label = "Selecionar ou arrastar arquivo de mídia",
-  description = "Formatos aceitos: MP4, MKV, MOV, WEBM, MP3, WAV ou M4A · Limite máximo: 10 GB / 2h30 (RN-05)",
+  description = "Formatos aceitos: MP4, MKV, MOV, WEBM, MP3, WAV ou M4A · Limite máximo: 10 GB / 2h30",
   accept = ".mp4,.mkv,.mov,.webm,.mp3,.wav,.m4a,video/*,audio/*",
   maxSizeBytes = MAX_UPLOAD_SIZE_BYTES,
   progress = null,
@@ -525,7 +525,7 @@ export function FileUpload({
     if (!file) return
     if (file.size > maxSizeBytes) {
       setError(
-        `O arquivo "${file.name}" (${formatFileSize(file.size)}) excede o limite máximo de ${formatFileSize(maxSizeBytes)} (RN-05).`,
+        `O arquivo "${file.name}" (${formatFileSize(file.size)}) excede o limite máximo de ${formatFileSize(maxSizeBytes)}.`,
       )
       setSelectedFile(null)
       return

@@ -160,7 +160,7 @@ export function validateMediaFile(
   if (file.size > MAX_MEDIA_SIZE_BYTES) {
     return {
       valid: false,
-      error: `O arquivo "${file.name}" (${formatFileSize(file.size)}) excede o limite máximo de 10 GB (RN-05).`,
+      error: `O arquivo "${file.name}" (${formatFileSize(file.size)}) excede o limite máximo de 10 GB.`,
     }
   }
 
@@ -174,7 +174,7 @@ export function validateMediaFile(
   if (!hasAllowedExtension && !hasAllowedMime) {
     return {
       valid: false,
-      error: `Formato não suportado para "${file.name}". Use vídeo (MP4, MKV, MOV, WEBM) ou áudio (MP3, WAV, M4A, FLAC, OGG) (RF-06).`,
+      error: `Formato não suportado para "${file.name}". Use vídeo (MP4, MKV, MOV, WEBM) ou áudio (MP3, WAV, M4A, FLAC, OGG).`,
     }
   }
 
@@ -186,7 +186,7 @@ export function validateMediaFile(
     return {
       valid: false,
       error:
-        "A duração da gravação excede o limite máximo de 2h30 (150 minutos) permitido no MVP (RN-05).",
+        "A duração da gravação excede o limite máximo de 2h30 (150 minutos) permitido.",
     }
   }
 

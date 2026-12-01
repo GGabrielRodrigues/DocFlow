@@ -15,9 +15,24 @@ import { formatDate, formatDuration, formatFileSize } from "@/lib/formatters"
 
 import { docflowApi, inferMediaKind } from "@/lib/mock-api"
 
-import type { MediaItem, MediaKind, MediaStatus, Page, User } from "@/lib/types"
+import type {
+  CompressionJob,
+  CompressionProfile,
+  MediaItem,
+  MediaKind,
+  MediaStatus,
+  Page,
+  User,
+} from "@/lib/types"
+
+import { CompressionModal } from "./CompressionModal"
 
 import { MultipartUploadModal } from "./MultipartUploadModal"
+
+import {
+  calculateCompressionSavings,
+  useCompressionRealtime,
+} from "./compression-realtime"
 
 import { useMediaRealtime } from "./media-realtime"
 
@@ -42,6 +57,8 @@ const STATUS_FILTERS: ("Todos" | MediaStatus)[] = [
 export interface MediaPageProps {
   media: MediaItem[]
 
+  compressionJobs?: CompressionJob[]
+
   users: User[]
 
   currentUser: User
@@ -62,6 +79,12 @@ export interface MediaPageProps {
 
   onRequestTranscription?: (mediaId: string) => void
 
+  onRequestCompression?: (mediaId: string, profile: CompressionProfile) => void
+
+  onCancelCompressionJob?: (jobId: string) => void
+
+  onRetryCompressionJob?: (jobId: string) => void
+
   onDownload?: (mediaItem: MediaItem, signedUrl: string) => void
 
   onRefresh?: () => void
@@ -71,6 +94,8 @@ export interface MediaPageProps {
 
 export function MediaPage({
   media,
+
+  compressionJobs = [],
 
   users,
 
@@ -92,6 +117,12 @@ export function MediaPage({
 
   onRequestTranscription,
 
+  onRequestCompression,
+
+  onCancelCompressionJob,
+
+  onRetryCompressionJob,
+
   onDownload,
 
   onRefresh,
@@ -109,6 +140,11 @@ export function MediaPage({
   )
 
   const [uploadModalOpen, setUploadModalOpen] = useState(false)
+
+  const [compressionModalMediaId, setCompressionModalMediaId] =
+    useState<string | null>(null)
+
+  const [compressionModalOpen, setCompressionModalOpen] = useState(false)
 
   const [previewMedia, setPreviewMedia] = useState<MediaItem | null>(null)
 
@@ -131,6 +167,24 @@ export function MediaPage({
       } else if (completedTitles.length > 1) {
         onNotify?.(
           `${completedTitles.length} gravações concluíram o processamento.`,
+        )
+      }
+    },
+  })
+
+  useCompressionRealtime({
+    jobs: compressionJobs,
+    institutionId: currentUser.institutionId,
+    pollIntervalMs,
+    onRefresh: () => onRefresh?.(),
+    onCompleted: (completedTitles) => {
+      if (completedTitles.length === 1) {
+        onNotify?.(
+          `Compressão concluída: "${completedTitles[0]}" salva como novo arquivo.`,
+        )
+      } else if (completedTitles.length > 1) {
+        onNotify?.(
+          `${completedTitles.length} compressões concluídas e salvas como novos arquivos.`,
         )
       }
     },
@@ -182,6 +236,16 @@ export function MediaPage({
         description="Gerencie vídeos e áudios de reuniões, acompanhe o processamento em tempo real e pré-visualize gravações."
         action={
           <div className="form-actions">
+            <Button
+              variant="secondary"
+              icon="layers"
+              onClick={() => {
+                setCompressionModalMediaId(null)
+                setCompressionModalOpen(true)
+              }}
+            >
+              Comprimir vídeo
+            </Button>
             <Button
               variant="secondary"
               icon="mic"
@@ -382,6 +446,23 @@ export function MediaPage({
                         <Icon name="mic" size={16} />
                       </button>
                     )}
+                    {resolvedKind === "Vídeo" &&
+                      (item.status === "Pronto" ||
+                        item.status === "Transcrito") &&
+                      onRequestCompression && (
+                        <button
+                          type="button"
+                          className="icon-button"
+                          onClick={() => {
+                            setCompressionModalMediaId(item.id)
+                            setCompressionModalOpen(true)
+                          }}
+                          aria-label={`Comprimir vídeo ${item.title}`}
+                          title="Comprimir vídeo"
+                        >
+                          <Icon name="layers" size={16} />
+                        </button>
+                      )}
                     {isProcessing && canManageMedia(item) && (
                       <button
                         type="button"
@@ -422,6 +503,150 @@ export function MediaPage({
           })}
         </DataTable>
       </section>
+
+      {compressionJobs.length > 0 && (
+        <section className="panel" style={{ marginTop: "18px" }}>
+          <div className="panel__header">
+            <div>
+              <h2>Compressões de vídeo</h2>
+              <p>
+                Compressão ilimitada com comparativo antes/depois e preservação
+                do arquivo original.
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              icon="layers"
+              onClick={() => {
+                setCompressionModalMediaId(null)
+                setCompressionModalOpen(true)
+              }}
+            >
+              Nova compressão
+            </Button>
+          </div>
+          <DataTable
+            caption="Jobs de compressão de vídeo da instituição"
+            headers={[
+              "Vídeo original",
+              "Perfil",
+              "Comparativo antes / depois",
+              "Status",
+              "Ações",
+            ]}
+            hasRows={compressionJobs.length > 0}
+          >
+            {compressionJobs.map((job) => {
+              const isJobActive =
+                job.status === "Na fila" || job.status === "Em processamento"
+              const isJobRetryable =
+                job.status === "Falhou" || job.status === "Cancelado"
+              const savings =
+                typeof job.compressedSizeBytes === "number"
+                  ? calculateCompressionSavings(
+                      job.originalSizeBytes,
+                      job.compressedSizeBytes,
+                    )
+                  : null
+              const outputMedia = job.outputMediaId
+                ? media.find((m) => m.id === job.outputMediaId)
+                : undefined
+
+              return (
+                <tr key={job.id}>
+                  <td>
+                    <strong>{job.sourceTitle}</strong>
+                    <br />
+                    <small className="muted">
+                      {job.outputFileName || job.sourceFileName}
+                    </small>
+                  </td>
+                  <td>{job.profileLabel}</td>
+                  <td>
+                    {typeof job.compressedSizeBytes === "number" && savings ? (
+                      <div>
+                        <strong>
+                          {formatFileSize(job.originalSizeBytes)} →{" "}
+                          {formatFileSize(job.compressedSizeBytes)}
+                        </strong>
+                        <br />
+                        <small className="muted">
+                          -{savings.reductionPercent}% · economia de{" "}
+                          {formatFileSize(savings.savedBytes)}
+                        </small>
+                      </div>
+                    ) : (
+                      <small className="muted">
+                        Original: {formatFileSize(job.originalSizeBytes)}
+                      </small>
+                    )}
+                  </td>
+                  <td>
+                    <div className="media-status-cell">
+                      <Badge status={job.status} />
+                      {isJobActive && (
+                        <>
+                          <div
+                            className="upload-progress"
+                            role="progressbar"
+                            aria-label={`Progresso da compressão de ${job.sourceTitle}`}
+                            aria-valuenow={job.progressPercent}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                          >
+                            <div
+                              className="upload-progress__bar"
+                              style={{ width: `${job.progressPercent}%` }}
+                            />
+                          </div>
+                          <small>{job.progressPercent}% concluído</small>
+                        </>
+                      )}
+                    </div>
+                  </td>
+                  <td>
+                    <div className="media-actions">
+                      {job.status === "Concluído" && outputMedia && (
+                        <button
+                          type="button"
+                          className="icon-button"
+                          onClick={() => handleDownload(outputMedia)}
+                          aria-label={`Baixar versão comprimida de ${job.sourceTitle}`}
+                          title="Baixar arquivo comprimido"
+                        >
+                          <Icon name="download" size={16} />
+                        </button>
+                      )}
+                      {isJobActive && (
+                        <button
+                          type="button"
+                          className="icon-button"
+                          onClick={() => onCancelCompressionJob?.(job.id)}
+                          aria-label={`Cancelar compressão de ${job.sourceTitle}`}
+                          title="Cancelar compressão"
+                        >
+                          <Icon name="close" size={16} />
+                        </button>
+                      )}
+                      {isJobRetryable && (
+                        <button
+                          type="button"
+                          className="icon-button"
+                          onClick={() => onRetryCompressionJob?.(job.id)}
+                          aria-label={`Reprocessar compressão de ${job.sourceTitle}`}
+                          title="Reprocessar compressão"
+                        >
+                          <Icon name="refresh" size={16} />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              )
+            })}
+          </DataTable>
+        </section>
+      )}
 
       {previewMedia && (
         <Modal
@@ -512,7 +737,7 @@ export function MediaPage({
         <Modal
           eyebrow="CONFIRMAR EXCLUSÃO"
           title={`Excluir "${deleteTarget.title}"?`}
-          description="Esta ação removerá permanentemente o arquivo original do armazenamento S3 (Silo) e as transcrições derivadas. Documentos já aprovados permanecem preservados (RN-14)."
+          description="Esta ação removerá permanentemente o arquivo original do armazenamento e as transcrições derivadas. Documentos já aprovados permanecem preservados."
           onClose={() => setDeleteTarget(null)}
         >
           <div className="form-actions">
@@ -541,6 +766,20 @@ export function MediaPage({
           onCompleted={(mediaItem) => onUpload?.(mediaItem)}
           onClose={() => setUploadModalOpen(false)}
           onNotify={onNotify}
+        />
+      )}
+
+      {compressionModalOpen && (
+        <CompressionModal
+          media={media}
+          initialMediaId={compressionModalMediaId ?? undefined}
+          onSubmit={(mediaId, profile) =>
+            onRequestCompression?.(mediaId, profile)
+          }
+          onClose={() => {
+            setCompressionModalOpen(false)
+            setCompressionModalMediaId(null)
+          }}
         />
       )}
     </>

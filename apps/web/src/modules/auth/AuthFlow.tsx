@@ -203,7 +203,7 @@ function Login({ setView, login, demoLogin }: LoginProps) {
     const result = login(email, password)
     if (result === "inactive_user") {
       setError(
-        "Sua conta está inativa. Contate o administrador da instituição (RN-04).",
+        "Sua conta está inativa. Contate o administrador da instituição.",
       )
       return
     }
@@ -324,7 +324,7 @@ function ForgotPassword({
       >
         ← Voltar para o login
       </button>
-      <span className="eyebrow">RECUPERAÇÃO DE ACESSO (RF-02)</span>
+      <span className="eyebrow">RECUPERAÇÃO DE ACESSO</span>
       <h2>Esqueceu sua senha?</h2>
       <p className="muted">
         Informe seu e-mail institucional para receber um código de uso único de
@@ -439,7 +439,7 @@ function ResetPassword({
       >
         ← Voltar
       </button>
-      <span className="eyebrow">REDEFINIR SENHA (RF-02)</span>
+      <span className="eyebrow">REDEFINIR SENHA</span>
       <h2>Crie uma nova senha</h2>
       <p className="muted">
         Utilize o código de uso único recebido por e-mail para definir sua nova

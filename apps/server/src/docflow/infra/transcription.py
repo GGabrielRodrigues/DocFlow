@@ -29,6 +29,24 @@ from docflow.domain.transcription import (
 
 MAX_DEEPGRAM_AUDIO_BYTES = 2 * 1024 * 1024 * 1024
 
+# Mapeamento fixo: mimetypes depende do /etc/mime.types do SO (ex.: Linux devolve
+# "audio/x-wav" e Windows "audio/wav"), o que tornava a requisição não determinística.
+AUDIO_CONTENT_TYPES = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".flac": "audio/flac",
+    ".webm": "audio/webm",
+}
+
+
+def _audio_content_type(path: Path) -> str:
+    known = AUDIO_CONTENT_TYPES.get(path.suffix.lower())
+    return known or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+
 _FAKE_SPEAKER_1 = UUID("00000000-0000-4000-8000-000000000001")
 _FAKE_SPEAKER_2 = UUID("00000000-0000-4000-8000-000000000002")
 _FAKE_RESULT = TranscriptionResult(
@@ -113,7 +131,7 @@ class DeepgramTranscriptionProvider:
         except OSError as error:
             raise TranscriptionInputError("Não foi possível ler o arquivo de áudio") from error
 
-        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        content_type = _audio_content_type(path)
         params = {
             "model": self.model,
             "language": language,

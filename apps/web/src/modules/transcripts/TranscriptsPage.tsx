@@ -170,8 +170,8 @@ export function TranscriptsPage({
           <div>
             <h2>Fila e acompanhamento de transcrições</h2>
             <p>
-              Jobs assíncronos de transcrição em pt-BR com diarização (RF-09,
-              RF-10).
+              Acompanhamento de transcrições em português (pt-BR) com
+              diarização.
             </p>
           </div>
         </div>

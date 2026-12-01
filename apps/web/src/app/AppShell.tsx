@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@/lib/query"
 import { Navigate, Route, Routes, useLocation, useNavigate } from "@/lib/router"
 import type {
   AuthView,
+  CompressionProfile,
   CreateUserWithPasswordInput,
   DocumentItem,
   DocumentStatus,
@@ -105,6 +106,11 @@ interface RenameSpeakerInput {
   transcriptId: string
   oldSpeaker: string
   newSpeaker: string
+}
+
+interface RequestCompressionInput {
+  mediaId: string
+  profile: CompressionProfile
 }
 
 const pageToPath: Record<Page, string> = {
@@ -249,6 +255,7 @@ export function AppShell() {
   )
 
   const navigateToPage = (targetPage: Page) => {
+    refreshStore()
     navigate(pageToPath[targetPage])
     setSidebarOpen(false)
   }
@@ -460,6 +467,41 @@ export function AppShell() {
     },
   })
 
+  const requestCompressionMutation = useMutation({
+    mutationFn: ({ mediaId, profile }: RequestCompressionInput) => {
+      if (!currentUser) throw new Error("Sessão inválida.")
+      return docflowApi.requestVideoCompression(currentUser, mediaId, profile)
+    },
+    onSuccess: () => {
+      refreshStore()
+      notify(
+        "Compressão adicionada à fila. O arquivo original será preservado.",
+      )
+    },
+  })
+
+  const cancelCompressionJobMutation = useMutation({
+    mutationFn: (jobId: string) => {
+      if (!currentUser) throw new Error("Sessão inválida.")
+      return docflowApi.cancelCompressionJob(currentUser, jobId)
+    },
+    onSuccess: () => {
+      refreshStore()
+      notify("Compressão cancelada.")
+    },
+  })
+
+  const retryCompressionJobMutation = useMutation({
+    mutationFn: (jobId: string) => {
+      if (!currentUser) throw new Error("Sessão inválida.")
+      return docflowApi.retryCompressionJob(currentUser, jobId)
+    },
+    onSuccess: () => {
+      refreshStore()
+      notify("Reprocessamento da compressão iniciado.")
+    },
+  })
+
   if (!currentUser || !institution) {
     return (
       <>
@@ -524,6 +566,9 @@ export function AppShell() {
     (item) => item.institutionId === institution.id,
   )
   const scopedTranscriptionJobs = store.transcriptionJobs.filter(
+    (item) => item.institutionId === institution.id,
+  )
+  const scopedCompressionJobs = store.compressionJobs.filter(
     (item) => item.institutionId === institution.id,
   )
   const isAdmin = currentUser.role === "Administrador da instituição"
@@ -711,6 +756,7 @@ export function AppShell() {
               element={
                 <MediaPage
                   media={scopedMedia}
+                  compressionJobs={scopedCompressionJobs}
                   users={store.users}
                   currentUser={currentUser}
                   onNavigate={navigateToPage}
@@ -726,6 +772,15 @@ export function AppShell() {
                   }
                   onRequestTranscription={(mediaId) =>
                     requestTranscriptionMutation.mutate({ mediaId })
+                  }
+                  onRequestCompression={(mediaId, profile) =>
+                    requestCompressionMutation.mutate({ mediaId, profile })
+                  }
+                  onCancelCompressionJob={(jobId) =>
+                    cancelCompressionJobMutation.mutate(jobId)
+                  }
+                  onRetryCompressionJob={(jobId) =>
+                    retryCompressionJobMutation.mutate(jobId)
                   }
                   onDownload={() => refreshStore()}
                   onRefresh={refreshStore}
