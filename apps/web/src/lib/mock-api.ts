@@ -570,7 +570,30 @@ export const docflowApi = {
     input: CreateUserWithPasswordInput,
   ): { user: User; existed: boolean } {
     const userId = input.id || crypto.randomUUID()
-    const exists = memoryStore.users.some((item) => item.id === userId)
+    const existingUser = memoryStore.users.find((item) => item.id === userId)
+    const exists = Boolean(existingUser)
+
+    // RN-02: impede inativar ou rebaixar o último Administrador ativo da instituição
+    if (
+      existingUser &&
+      existingUser.role === 'Administrador da instituição' &&
+      existingUser.status === 'Ativo' &&
+      (input.role !== 'Administrador da instituição' || input.status !== 'Ativo')
+    ) {
+      const otherActiveAdmins = memoryStore.users.filter(
+        (item) =>
+          item.institutionId === existingUser.institutionId &&
+          item.id !== existingUser.id &&
+          item.role === 'Administrador da instituição' &&
+          item.status === 'Ativo',
+      )
+      if (otherActiveAdmins.length === 0) {
+        throw new Error(
+          'A instituição deve manter ao menos um Administrador ativo (RN-02).',
+        )
+      }
+    }
+
     const user: User = {
       id: userId,
       institutionId: input.institutionId,

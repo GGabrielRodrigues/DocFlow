@@ -471,6 +471,8 @@ Cobre RF-01, RF-02. Depende de BE-04, BE-05.
 
 ### FE-05 · Gestão de usuários (administrador) `[M1][frontend][feature][M]`
 Cobre RF-03. Depende de BE-06.
+- [x] Listagem da equipe com indicadores, busca por nome/e-mail e filtros por perfil e status (`BE-06`)
+- [x] Criação, edição de perfil/dados e ativação/inativação com proteção do último Administrador ativo (`RN-02`) e preservação de autoria (`RN-04`)
 
 ### FE-06 · Upload de mídia (até 10 GB) `[M1][frontend][feature][L]`
 Cobre RF-05, RN-05. Depende de BE-08.
