@@ -11,6 +11,12 @@ from uuid import uuid4
 from xml.etree import ElementTree
 
 
+def attachment_disposition(filename: str) -> str:
+    """Content-Disposition de download (RFC 6266), com fallback ASCII e nome UTF-8."""
+    ascii_name = filename.encode("ascii", "replace").decode().replace('"', "").replace("?", "_")
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename, safe='')}"
+
+
 class StorageError(RuntimeError):
     pass
 
@@ -31,7 +37,15 @@ class ObjectStorage:
     def head_object(self, *, bucket: str, key: str) -> dict[str, object]:
         raise NotImplementedError
 
-    def presign_object(self, *, bucket: str, key: str, expires_seconds: int = 900) -> str:
+    def presign_object(
+        self,
+        *,
+        bucket: str,
+        key: str,
+        expires_seconds: int = 900,
+        download_filename: str | None = None,
+    ) -> str:
+        """URL assinada de leitura. Com `download_filename`, o storage responde como anexo."""
         raise NotImplementedError
 
     def delete_object(self, *, bucket: str, key: str) -> None:
@@ -102,11 +116,23 @@ class S3ObjectStorage(ObjectStorage):
         headers = cast(dict[str, str], self._request("HEAD", bucket, key, return_headers=True))
         return {"content_length": int(headers.get("Content-Length", "0"))}
 
-    def presign_object(self, *, bucket: str, key: str, expires_seconds: int = 900) -> str:
+    def presign_object(
+        self,
+        *,
+        bucket: str,
+        key: str,
+        expires_seconds: int = 900,
+        download_filename: str | None = None,
+    ) -> str:
+        query: dict[str, str] = {}
+        if download_filename:
+            # Link de outra origem ignora o atributo `download` do navegador; o próprio S3
+            # precisa devolver o arquivo como anexo.
+            query["response-content-disposition"] = attachment_disposition(download_filename)
         previous_expiry = self.presign_expiry_seconds
         self.presign_expiry_seconds = expires_seconds
         try:
-            return self._presigned_url("GET", bucket, key, {})
+            return self._presigned_url("GET", bucket, key, query)
         finally:
             self.presign_expiry_seconds = previous_expiry
 
@@ -142,7 +168,8 @@ class S3ObjectStorage(ObjectStorage):
             "X-Amz-Expires": str(self.presign_expiry_seconds),
             "X-Amz-SignedHeaders": "host",
         }
-        canonical_query = urlencode(sorted(params.items()))
+        # SigV4 exige codificação RFC 3986 (espaço vira %20, não "+").
+        canonical_query = urlencode(sorted(params.items()), quote_via=quote, safe="-_.~")
         canonical_request = "\n".join(
             [method, path, canonical_query, f"host:{self._host()}\n", "host", "UNSIGNED-PAYLOAD"]
         )
@@ -283,7 +310,14 @@ class InMemoryObjectStorage(ObjectStorage):
         except KeyError as error:
             raise StorageError("Objeto não encontrado") from error
 
-    def presign_object(self, *, bucket: str, key: str, expires_seconds: int = 900) -> str:
+    def presign_object(
+        self,
+        *,
+        bucket: str,
+        key: str,
+        expires_seconds: int = 900,
+        download_filename: str | None = None,
+    ) -> str:
         if (bucket, key) not in self.objects:
             raise StorageError("Objeto não encontrado")
         expires_at = datetime.now(UTC) + timedelta(seconds=expires_seconds)

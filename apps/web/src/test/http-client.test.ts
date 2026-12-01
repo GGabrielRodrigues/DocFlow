@@ -14,19 +14,36 @@ describe("env & httpClient (FE-01)", () => {
     vi.restoreAllMocks()
   })
 
-  it("normaliza VITE_API_BASE_URL removendo barra final e aplica fallback padrão", () => {
+  it("normaliza VITE_API_BASE_URL para a origem da API (sem /api/v1) e aplica fallback", () => {
     const customEnv = createPublicEnv({
-      VITE_API_BASE_URL: "https://docflow-api.gabrieldevops.dev.br/api/v1/",
+      VITE_API_BASE_URL: "https://docflow-api.gabrieldevops.dev.br/",
       VITE_APP_ENV: "production",
     })
     expect(customEnv.apiBaseUrl).toBe(
-      "https://docflow-api.gabrieldevops.dev.br/api/v1",
+      "https://docflow-api.gabrieldevops.dev.br",
     )
     expect(customEnv.appEnv).toBe("production")
 
+    // Valor antigo com o prefixo do contrato: não pode gerar /api/v1/api/v1/...
+    const legacyEnv = createPublicEnv({
+      VITE_API_BASE_URL: "http://localhost:8000/api/v1/",
+    })
+    expect(legacyEnv.apiBaseUrl).toBe("http://localhost:8000")
+
     const fallbackEnv = createPublicEnv({})
-    expect(fallbackEnv.apiBaseUrl).toBe("http://localhost:8000/api/v1")
+    expect(fallbackEnv.apiBaseUrl).toBe("http://localhost:8000")
     expect(fallbackEnv.appEnv).toBe("development")
+  })
+
+  it("usa a API real por padrão e só permite o mock fora do build de produção", () => {
+    expect(createPublicEnv({}).dataSource).toBe("api")
+    expect(createPublicEnv({ MODE: "test" }).dataSource).toBe("mock")
+    expect(createPublicEnv({ VITE_DATA_SOURCE: "mock" }).dataSource).toBe(
+      "mock",
+    )
+    expect(
+      createPublicEnv({ VITE_DATA_SOURCE: "mock", PROD: true }).dataSource,
+    ).toBe("api")
   })
 
   it("envia X-Request-ID e Authorization Bearer token em memória nas requisições", async () => {

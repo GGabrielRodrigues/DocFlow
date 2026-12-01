@@ -1,3 +1,4 @@
+import json
 import logging
 from time import perf_counter
 from uuid import uuid4
@@ -25,10 +26,12 @@ class RequestIdMiddleware:
         token = request_id_context.set(request_id)
         started_at = perf_counter()
         status_code = 500
+        response_started = False
 
         async def send_with_request_id(message: Message) -> None:
-            nonlocal status_code
+            nonlocal status_code, response_started
             if message["type"] == "http.response.start":
+                response_started = True
                 status_code = message["status"]
                 response_headers = [
                     (name, value)
@@ -41,6 +44,18 @@ class RequestIdMiddleware:
 
         try:
             await self.app(scope, receive, send_with_request_id)
+        except Exception:
+            # Responde aqui (dentro do CORS) em vez de deixar a exceção chegar ao
+            # ServerErrorMiddleware do Starlette, que fica fora do CORS: assim o navegador
+            # consegue ler o 500 e o request_id para suporte.
+            logger.exception(
+                "Unhandled error while processing request",
+                extra={"event": "http_unhandled_error", "request_id": request_id},
+            )
+            if response_started:
+                raise
+            status_code = 500
+            await self._send_internal_error(send_with_request_id, request_id)
         finally:
             logger.info(
                 "HTTP request completed",
@@ -54,6 +69,29 @@ class RequestIdMiddleware:
                 },
             )
             request_id_context.reset(token)
+
+    @staticmethod
+    async def _send_internal_error(send: Send, request_id: str) -> None:
+        body = json.dumps(
+            {
+                "type": "https://api.docflow.com.br/errors/internal-error",
+                "title": "Erro interno do servidor",
+                "status": 500,
+                "detail": "Ocorreu um erro inesperado. Informe o request_id ao suporte.",
+                "request_id": request_id,
+            }
+        ).encode()
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 500,
+                "headers": [
+                    (b"content-type", b"application/problem+json"),
+                    (b"content-length", str(len(body)).encode()),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
 
     @staticmethod
     def _request_id(value: bytes | None) -> str:

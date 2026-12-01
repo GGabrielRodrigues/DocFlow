@@ -244,6 +244,41 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
+/**
+ * Lê a duração real do arquivo no navegador (metadados do `<video>`), para declarar no
+ * início do upload. Retorna `null` quando o navegador não consegue ler o formato; o
+ * worker valida a duração definitiva com ffprobe de qualquer forma.
+ */
+export function readMediaDurationSeconds(
+  file: File,
+  timeoutMs = 10_000,
+): Promise<number | null> {
+  if (typeof URL.createObjectURL !== "function") return Promise.resolve(null)
+  return new Promise((resolve) => {
+    const element = document.createElement("video")
+    const objectUrl = URL.createObjectURL(file)
+    let settled = false
+    const finish = (value: number | null) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      element.removeAttribute("src")
+      URL.revokeObjectURL(objectUrl)
+      resolve(value)
+    }
+    const timer = window.setTimeout(() => finish(null), timeoutMs)
+    element.preload = "metadata"
+    element.onloadedmetadata = () =>
+      finish(
+        Number.isFinite(element.duration) && element.duration > 0
+          ? Math.ceil(element.duration)
+          : null,
+      )
+    element.onerror = () => finish(null)
+    element.src = objectUrl
+  })
+}
+
 export function createApiMultipartTransport(): MultipartUploadTransport {
   return {
     async initUpload(
@@ -287,9 +322,15 @@ export function createApiMultipartTransport(): MultipartUploadTransport {
           `Falha ao enviar parte ${input.partNumber} (HTTP ${response.status}).`,
         )
       }
+      const rawEtag = response.headers.get("ETag")
+      if (!rawEtag) {
+        // Sem ETag não há como completar o multipart. Normalmente indica CORS do bucket
+        // sem `ExposeHeaders: ETag` para a origem do front.
+        throw new Error(
+          "O armazenamento não retornou o identificador da parte (ETag). Verifique o CORS do bucket.",
+        )
+      }
       input.onProgress(input.byteLength)
-      const rawEtag =
-        response.headers.get("ETag") || `"part-${input.partNumber}"`
       return { etag: rawEtag.replace(/^"|"$/g, "") }
     },
 

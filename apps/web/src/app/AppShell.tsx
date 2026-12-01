@@ -1,8 +1,20 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react"
 import { Icon, type IconName } from "@/components/Icon"
 import { Brand, SkipLink, Toast } from "@/components/ui"
+import { docflowTypedApi } from "@/lib/api-client"
+import {
+  type ApiSession,
+  loginWithPassword,
+  logoutSession,
+  restoreSession,
+} from "@/lib/api-session"
+import { isMockDataSource } from "@/lib/env"
 import { firstName, initials, shortRole } from "@/lib/formatters"
-import { onGlobalApiError, onSessionExpired } from "@/lib/http-client"
+import {
+  ApiProblemError,
+  onGlobalApiError,
+  onSessionExpired,
+} from "@/lib/http-client"
 import { docflowApi } from "@/lib/mock-api"
 import { useMutation, useQuery, useQueryClient } from "@/lib/query"
 import { Navigate, Route, Routes, useLocation, useNavigate } from "@/lib/router"
@@ -30,6 +42,15 @@ import { DocumentFormPage } from "@/modules/documents/DocumentFormPage"
 import { DocumentsPage } from "@/modules/documents/DocumentsPage"
 import { ValidationsPage } from "@/modules/documents/ValidationsPage"
 import { MediaPage } from "@/modules/media/MediaPage"
+import {
+  MEDIA_QUERY_KEY,
+  fetchApiMedia,
+  resolveApiMediaUrl,
+} from "@/modules/media/media-api"
+import {
+  createApiMultipartTransport,
+  readMediaDurationSeconds,
+} from "@/modules/media/multipart-upload"
 import { TemplatesPage } from "@/modules/templates/TemplatesPage"
 import { TranscriptsPage } from "@/modules/transcripts/TranscriptsPage"
 
@@ -114,6 +135,24 @@ interface RequestCompressionInput {
   profile: CompressionProfile
 }
 
+/**
+ * Com a API real (padrão), autenticação, sessão e mídias vêm do backend (FE-18).
+ * Os demais módulos (documentos, modelos, transcrições, usuários...) ainda usam o
+ * `mock-api` em memória até serem integrados nas suas issues.
+ */
+const API_MODE = !isMockDataSource()
+const EMPTY_MEDIA: MediaItem[] = []
+
+function readResetTokenFromUrl(): string {
+  if (typeof window === "undefined") return ""
+  if (window.location.pathname !== "/reset-password") return ""
+  return new URLSearchParams(window.location.search).get("token") ?? ""
+}
+
+function toApiInstitutionType(type: Institution["type"]): string {
+  return type === "Escola" ? "ESCOLA" : "OUTRA"
+}
+
 const pageToPath: Record<Page, string> = {
   dashboard: "/",
   documents: "/documents",
@@ -153,9 +192,17 @@ export function AppShell() {
   const location = useLocation()
 
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
-  const [authView, setAuthView] = useState<AuthView>("welcome")
+  const [initialResetToken] = useState(readResetTokenFromUrl)
+  const [authView, setAuthView] = useState<AuthView>(
+    initialResetToken ? "reset-password" : "welcome",
+  )
   const [pendingInstitutionId, setPendingInstitutionId] =
     useState<string | null>(null)
+  const [pendingInstitution, setPendingInstitution] =
+    useState<Institution | null>(null)
+  const [apiSession, setApiSession] = useState<ApiSession | null>(null)
+  const [restoringSession, setRestoringSession] = useState(API_MODE)
+  const apiUploadTransport = useMemo(() => createApiMultipartTransport(), [])
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [toast, setToast] = useState("")
@@ -166,14 +213,46 @@ export function AppShell() {
     initialData: docflowApi.getStore(),
   })
 
+  const mediaQuery = useQuery<MediaItem[]>({
+    queryKey: MEDIA_QUERY_KEY,
+    queryFn: fetchApiMedia,
+    initialData: EMPTY_MEDIA,
+    enabled: API_MODE && apiSession !== null,
+  })
+
+  const refreshApiMedia = () => {
+    void mediaQuery.refetch().catch(() => undefined)
+  }
+
+  useEffect(() => {
+    if (!API_MODE) return
+    let active = true
+    restoreSession()
+      .then((session) => {
+        if (active && session) setApiSession(session)
+      })
+      .finally(() => {
+        if (active) setRestoringSession(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
   useEffect(() => {
     return onGlobalApiError((apiError) => {
-      setToast(apiError.detail || apiError.title)
+      const message = apiError.detail || apiError.title
+      setToast(
+        apiError.requestId && apiError.status >= 500
+          ? `${message} (código: ${apiError.requestId})`
+          : message,
+      )
     })
   }, [])
 
   useEffect(() => {
     return onSessionExpired(() => {
+      setApiSession(null)
       setCurrentUserId(null)
       setAuthView("login")
       setSidebarOpen(false)
@@ -184,7 +263,7 @@ export function AppShell() {
   }, [navigate])
 
   useEffect(() => {
-    if (!currentUserId) return
+    if (!currentUserId || API_MODE) return
     const timer = window.setInterval(() => {
       const tokens = docflowApi.getSessionTokens()
       if (!tokens) return
@@ -237,7 +316,7 @@ export function AppShell() {
     queryClient.setQueryData(["docflow-store"], { ...docflowApi.getStore() })
   }
 
-  const currentUser = useMemo(
+  const mockUser = useMemo(
     () =>
       store.users.find(
         (user) => user.id === currentUserId && user.status === "Ativo",
@@ -245,15 +324,16 @@ export function AppShell() {
     [currentUserId, store.users],
   )
 
-  const institution = useMemo(
+  const mockInstitution = useMemo(
     () =>
-      currentUser
-        ? store.institutions.find(
-            (item) => item.id === currentUser.institutionId,
-          )
+      mockUser
+        ? store.institutions.find((item) => item.id === mockUser.institutionId)
         : undefined,
-    [currentUser, store.institutions],
+    [mockUser, store.institutions],
   )
+
+  const currentUser = API_MODE ? apiSession?.user : mockUser
+  const institution = API_MODE ? apiSession?.institution : mockInstitution
 
   const navigateToPage = (targetPage: Page) => {
     refreshStore()
@@ -261,7 +341,30 @@ export function AppShell() {
     setSidebarOpen(false)
   }
 
-  const login = (email: string, password: string): LoginAttemptOutcome => {
+  const loginWithApi = async (
+    email: string,
+    password: string,
+  ): Promise<LoginAttemptOutcome> => {
+    try {
+      const session = await loginWithPassword(email, password)
+      setApiSession(session)
+      navigate("/")
+      return true
+    } catch (error) {
+      if (error instanceof ApiProblemError) {
+        if (error.status === 401) return false
+        if (error.status === 403) return "inactive_user"
+        if (error.status === 429) return "rate_limited"
+      }
+      throw error
+    }
+  }
+
+  const login = (
+    email: string,
+    password: string,
+  ): LoginAttemptOutcome | Promise<LoginAttemptOutcome> => {
+    if (API_MODE) return loginWithApi(email, password)
     const attempt = docflowApi.authenticateWithStatus(email, password)
     if (attempt.reason === "inactive_user") {
       return "inactive_user"
@@ -282,8 +385,14 @@ export function AppShell() {
   }
 
   const logout = () => {
-    docflowApi.logout(currentUser)
-    refreshStore()
+    if (API_MODE) {
+      void logoutSession()
+      setApiSession(null)
+      queryClient.invalidateQueries({ queryKey: MEDIA_QUERY_KEY })
+    } else {
+      docflowApi.logout(currentUser)
+      refreshStore()
+    }
     setCurrentUserId(null)
     setAuthView("welcome")
     setSidebarOpen(false)
@@ -351,21 +460,29 @@ export function AppShell() {
   const uploadMediaMutation = useMutation({
     mutationFn: (mediaItem: MediaItem) => {
       if (!currentUser) throw new Error("Sessão inválida.")
+      // Com a API, o upload já foi concluído pelo transporte multipart; só recarrega.
+      if (API_MODE) return mediaItem
       return docflowApi.uploadMedia(currentUser, mediaItem)
     },
     onSuccess: () => {
-      refreshStore()
+      if (API_MODE) refreshApiMedia()
+      else refreshStore()
       notify("Gravação enviada e adicionada à fila de processamento.")
     },
   })
 
   const deleteMediaMutation = useMutation({
-    mutationFn: (mediaId: string) => {
+    mutationFn: async (mediaId: string) => {
       if (!currentUser) throw new Error("Sessão inválida.")
+      if (API_MODE) {
+        await docflowTypedApi.media.deleteMedia(mediaId)
+        return true
+      }
       return docflowApi.deleteMedia(currentUser, mediaId)
     },
     onSuccess: () => {
-      refreshStore()
+      if (API_MODE) refreshApiMedia()
+      else refreshStore()
       notify("Mídia e transcrições derivadas excluídas com sucesso.")
     },
   })
@@ -535,6 +652,78 @@ export function AppShell() {
     },
   })
 
+  const registerWithApi = async (adminInput: CreateUserWithPasswordInput) => {
+    if (!pendingInstitution) {
+      throw new Error(
+        "Dados da instituição não encontrados. Reinicie o cadastro.",
+      )
+    }
+    const password = adminInput.password ?? ""
+    await docflowTypedApi.identity.registerInstitution({
+      institution: {
+        name: pendingInstitution.name,
+        institution_type: toApiInstitutionType(pendingInstitution.type),
+        cnpj: pendingInstitution.cnpj,
+        email: pendingInstitution.email,
+        phone: pendingInstitution.phone.trim() || null,
+        address: pendingInstitution.address.trim() || null,
+      },
+      administrator: {
+        name: adminInput.name,
+        email: adminInput.email,
+        password,
+      },
+    })
+    const session = await loginWithPassword(adminInput.email, password)
+    setApiSession(session)
+    setPendingInstitution(null)
+    setPendingInstitutionId(null)
+    navigate("/")
+    notify("Instituição e conta criadas com sucesso.")
+  }
+
+  const resetPasswordWithApi = async (
+    token: string,
+    newPassword: string,
+  ): Promise<boolean> => {
+    try {
+      await docflowTypedApi.auth.resetPassword({
+        token,
+        new_password: newPassword,
+      })
+    } catch (error) {
+      if (
+        error instanceof ApiProblemError &&
+        (error.status === 400 || error.status === 401)
+      ) {
+        return false
+      }
+      throw error
+    }
+    if (window.location.pathname === "/reset-password") {
+      navigate("/", { replace: true })
+    }
+    notify("Senha redefinida com sucesso. Faça login com sua nova senha.")
+    return true
+  }
+
+  if (restoringSession) {
+    return (
+      <div className="auth">
+        <main
+          id="main-content"
+          className="auth__panel"
+          tabIndex={-1}
+          role="status"
+          aria-live="polite"
+        >
+          <Brand />
+          <p className="muted">Carregando sua sessão...</p>
+        </main>
+      </div>
+    )
+  }
+
   if (!currentUser || !institution) {
     return (
       <>
@@ -543,15 +732,27 @@ export function AppShell() {
           setView={setAuthView}
           store={store}
           login={login}
-          demoLogin={demoLogin}
+          demoLogin={API_MODE ? undefined : demoLogin}
           pendingInstitutionId={pendingInstitutionId}
+          pendingInstitutionName={pendingInstitution?.name}
+          initialResetToken={initialResetToken}
+          legalNotice={
+            API_MODE
+              ? "Dados protegidos por instituição · Sessão encerrada ao fechar a aba"
+              : undefined
+          }
           onInstitutionCreated={(newInstitution) => {
-            docflowApi.createInstitution(newInstitution)
-            refreshStore()
+            if (API_MODE) {
+              setPendingInstitution(newInstitution)
+            } else {
+              docflowApi.createInstitution(newInstitution)
+              refreshStore()
+            }
             setPendingInstitutionId(newInstitution.id)
             setAuthView("first-user")
           }}
           onAdminCreated={(adminInput) => {
+            if (API_MODE) return registerWithApi(adminInput)
             const createdAdmin = docflowApi.createFirstAdmin(adminInput)
             refreshStore()
             setCurrentUserId(createdAdmin.id)
@@ -560,11 +761,17 @@ export function AppShell() {
             notify("Instituição e conta criadas com sucesso.")
           }}
           onRequestPasswordReset={(email) => {
+            if (API_MODE) {
+              return docflowTypedApi.auth
+                .forgotPassword({ email })
+                .then(() => ({ sent: true }))
+            }
             const result = docflowApi.requestPasswordReset(email)
             refreshStore()
             return result
           }}
           onResetPassword={(token, newPassword) => {
+            if (API_MODE) return resetPasswordWithApi(token, newPassword)
             const ok = docflowApi.resetPassword(token, newPassword)
             if (ok) {
               refreshStore()
@@ -583,7 +790,10 @@ export function AppShell() {
   const scopedDocuments = store.documents.filter(
     (item) => item.institutionId === institution.id,
   )
-  const scopedUsers = store.users.filter(
+  // Com a API, o usuário logado entra na lista para resolver autor/uploader; a gestão
+  // de usuários (FE-05) ainda não está integrada.
+  const knownUsers = API_MODE ? [currentUser, ...store.users] : store.users
+  const scopedUsers = knownUsers.filter(
     (item) => item.institutionId === institution.id,
   )
   const scopedTemplates = store.templates.filter(
@@ -592,18 +802,20 @@ export function AppShell() {
   const scopedAudits = store.audits.filter(
     (item) => item.institutionId === institution.id,
   )
-  const scopedMedia = store.media.filter(
-    (item) => item.institutionId === institution.id,
-  )
+  const scopedMedia = API_MODE
+    ? mediaQuery.data
+    : store.media.filter((item) => item.institutionId === institution.id)
   const scopedTranscripts = store.transcripts.filter(
     (item) => item.institutionId === institution.id,
   )
   const scopedTranscriptionJobs = store.transcriptionJobs.filter(
     (item) => item.institutionId === institution.id,
   )
-  const scopedCompressionJobs = store.compressionJobs.filter(
-    (item) => item.institutionId === institution.id,
-  )
+  const scopedCompressionJobs = API_MODE
+    ? []
+    : store.compressionJobs.filter(
+        (item) => item.institutionId === institution.id,
+      )
   const isAdmin = currentUser.role === "Administrador da instituição"
   const pendingValidationsCount = scopedDocuments.filter(
     (doc) => doc.status === "Em validação",
@@ -654,10 +866,19 @@ export function AppShell() {
         </nav>
         <div className="sidebar__notice">
           <Icon name="shield" size={18} />
-          <span>
-            <strong>Protótipo demonstrativo</strong>
-            <small>Autenticação e dados em memória.</small>
-          </span>
+          {API_MODE ? (
+            <span>
+              <strong>Integração em andamento</strong>
+              <small>
+                Conta e mídias usam a API; demais módulos ainda em memória.
+              </small>
+            </span>
+          ) : (
+            <span>
+              <strong>Protótipo demonstrativo</strong>
+              <small>Autenticação e dados em memória.</small>
+            </span>
+          )}
         </div>
         <button
           type="button"
@@ -735,7 +956,7 @@ export function AppShell() {
                   media={scopedMedia}
                   users={scopedUsers}
                   audits={scopedAudits}
-                  allUsers={store.users}
+                  allUsers={knownUsers}
                   user={currentUser}
                   institution={institution}
                   onNavigate={navigateToPage}
@@ -747,7 +968,7 @@ export function AppShell() {
               element={
                 <DocumentsPage
                   documents={scopedDocuments}
-                  users={store.users}
+                  users={knownUsers}
                   onNavigate={navigateToPage}
                 />
               }
@@ -783,7 +1004,7 @@ export function AppShell() {
               element={
                 <ValidationsPage
                   documents={scopedDocuments}
-                  users={store.users}
+                  users={knownUsers}
                   isAdmin={isAdmin}
                   update={(id, status) =>
                     updateValidationMutation.mutate({ id, status })
@@ -797,24 +1018,52 @@ export function AppShell() {
                 <MediaPage
                   media={scopedMedia}
                   compressionJobs={scopedCompressionJobs}
-                  users={store.users}
+                  users={knownUsers}
                   currentUser={currentUser}
                   onNavigate={navigateToPage}
+                  uploadTransport={API_MODE ? apiUploadTransport : undefined}
+                  readMediaDuration={
+                    API_MODE ? readMediaDurationSeconds : undefined
+                  }
+                  resolveMediaUrl={
+                    API_MODE
+                      ? (item, purpose) => resolveApiMediaUrl(item.id, purpose)
+                      : undefined
+                  }
                   onUpload={(mediaItem) =>
                     uploadMediaMutation.mutate(mediaItem)
                   }
                   onDelete={(mediaId) => deleteMediaMutation.mutate(mediaId)}
                   onCancelJob={(mediaId) =>
-                    cancelMediaJobMutation.mutate(mediaId)
+                    API_MODE
+                      ? notify(
+                          "Cancelar o processamento de uma mídia ainda não está disponível.",
+                        )
+                      : cancelMediaJobMutation.mutate(mediaId)
                   }
                   onRetryJob={(mediaId) =>
-                    retryMediaJobMutation.mutate(mediaId)
+                    API_MODE
+                      ? notify(
+                          "Para reprocessar, exclua a mídia e envie o arquivo novamente.",
+                        )
+                      : retryMediaJobMutation.mutate(mediaId)
                   }
-                  onRequestTranscription={(mediaId) =>
-                    requestTranscriptionMutation.mutate({ mediaId })
+                  // Transcrição e compressão a partir da mídia real ficam para as
+                  // próximas issues de integração; com a API, as ações são ocultadas.
+                  onRequestTranscription={
+                    API_MODE
+                      ? undefined
+                      : (mediaId) =>
+                          requestTranscriptionMutation.mutate({ mediaId })
                   }
-                  onRequestCompression={(mediaId, profile) =>
-                    requestCompressionMutation.mutate({ mediaId, profile })
+                  onRequestCompression={
+                    API_MODE
+                      ? undefined
+                      : (mediaId, profile) =>
+                          requestCompressionMutation.mutate({
+                            mediaId,
+                            profile,
+                          })
                   }
                   onCancelCompressionJob={(jobId) =>
                     cancelCompressionJobMutation.mutate(jobId)
@@ -822,8 +1071,8 @@ export function AppShell() {
                   onRetryCompressionJob={(jobId) =>
                     retryCompressionJobMutation.mutate(jobId)
                   }
-                  onDownload={() => refreshStore()}
-                  onRefresh={refreshStore}
+                  onDownload={API_MODE ? undefined : () => refreshStore()}
+                  onRefresh={API_MODE ? refreshApiMedia : refreshStore}
                   onNotify={notify}
                 />
               }
@@ -835,7 +1084,7 @@ export function AppShell() {
                   transcripts={scopedTranscripts}
                   jobs={scopedTranscriptionJobs}
                   media={scopedMedia}
-                  users={store.users}
+                  users={knownUsers}
                   currentUser={currentUser}
                   onNavigate={navigateToPage}
                   onRequestTranscription={(mediaId, provider) =>
@@ -883,7 +1132,7 @@ export function AppShell() {
                   user={currentUser}
                   allowedRoles={["Administrador da instituição"]}
                 >
-                  <AuditPage audits={scopedAudits} users={store.users} />
+                  <AuditPage audits={scopedAudits} users={knownUsers} />
                 </ProtectedRoute>
               }
             />

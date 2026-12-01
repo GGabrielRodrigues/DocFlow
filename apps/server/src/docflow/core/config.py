@@ -23,9 +23,18 @@ class Settings(BaseSettings):
     # são publicados em portas/domínios distintos. Variável: DOCFLOW_CORS_ALLOWED_ORIGINS,
     # separada por vírgulas (ex.: "https://app.exemplo.org,https://admin.exemplo.org").
     cors_allowed_origins: Annotated[list[str], NoDecode] = Field(
-        default_factory=lambda: list(DEFAULT_CORS_ORIGINS)
+        default_factory=lambda: list(DEFAULT_CORS_ORIGINS),
+        validation_alias=AliasChoices("DOCFLOW_CORS_ALLOWED_ORIGINS", "CORS_ALLOWED_ORIGINS"),
     )
 
+    # Endereço público do front, usado nos links enviados por e-mail (convite e recuperação
+    # de senha). Precisa ser absoluto: um link relativo não abre a partir do cliente de e-mail.
+    web_base_url: str = Field(
+        default="http://localhost:8443",
+        validation_alias=AliasChoices("DOCFLOW_WEB_BASE_URL", "WEB_BASE_URL"),
+    )
+
+    # Os nomes sem prefixo (S3_*) são os usados no .env da raiz e no docker-compose.dev.yml.
     storage_endpoint: str | None = Field(
         default=None,
         validation_alias=AliasChoices("DOCFLOW_STORAGE_ENDPOINT", "S3_INTERNAL_URL"),
@@ -39,7 +48,10 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("DOCFLOW_STORAGE_SECRET_KEY", "S3_SECRET_KEY"),
     )
     storage_region: str = "us-east-1"
-    storage_bucket_media_raw: str = "media-raw"
+    storage_bucket_media_raw: str = Field(
+        default="media-raw",
+        validation_alias=AliasChoices("DOCFLOW_STORAGE_BUCKET_MEDIA_RAW", "S3_BUCKET_MEDIA_RAW"),
+    )
     ffprobe_binary: str = "ffprobe"
     ffprobe_timeout_seconds: float = 120
     ffmpeg_binary: str = "ffmpeg"
@@ -147,6 +159,11 @@ class Settings(BaseSettings):
             "PASSWORD_RESET_TOKEN_EXPIRE_MINUTES",
         ),
     )
+
+    @field_validator("web_base_url")
+    @classmethod
+    def _strip_trailing_slash(cls, value: str) -> str:
+        return value.rstrip("/")
 
     @field_validator("cors_allowed_origins", mode="before")
     @classmethod

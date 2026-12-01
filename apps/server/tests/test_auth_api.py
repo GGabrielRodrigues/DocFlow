@@ -256,6 +256,8 @@ def test_forgot_and_reset_password_flow(auth_fixture: AuthFixture) -> None:
     assert len(fake_email_sender.sent_messages) == 1
     email_body = fake_email_sender.sent_messages[0].body_text
     assert "token=" in email_body
+    # Link absoluto apontando para o front (web_base_url), clicável a partir do e-mail.
+    assert "http://localhost:8443/reset-password?token=" in email_body
     token = email_body.split("token=")[1].split()[0]
 
     # Reset com senha muito curta (< 8 chars)
@@ -394,3 +396,12 @@ def test_refresh_token_inactive_user(auth_fixture: AuthFixture) -> None:
     assert resp.status_code == 403
     assert "inativo" in resp.json()["detail"].lower()
 
+
+
+def test_redis_backed_dependencies_are_reused_per_redis_url() -> None:
+    from docflow.core.config import Settings
+
+    settings = Settings(redis_url="redis://localhost:6399/0")
+
+    assert get_session_store(settings) is get_session_store(settings)
+    assert get_rate_limiter(settings) is get_rate_limiter(settings)

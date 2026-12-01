@@ -105,6 +105,7 @@ def get_user_management_service(
     session: Session = Depends(get_db_session),
     session_store: RedisSessionStore = Depends(get_session_store),
     email_service: EmailNotificationService = Depends(get_email_service),
+    settings: Settings = Depends(get_settings),
 ) -> UserManagementService:
     return UserManagementService(
         repository=SqlAlchemyUserRepository(session),
@@ -112,6 +113,7 @@ def get_user_management_service(
         hasher=default_hasher,
         token_store=session_store,
         email_service=email_service,
+        invitation_base_url=f"{settings.web_base_url}/reset-password",
     )
 
 

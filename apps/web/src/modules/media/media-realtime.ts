@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { env } from "@/lib/env"
+import { env, isMockDataSource } from "@/lib/env"
 import { docflowApi } from "@/lib/mock-api"
 import type { MediaItem } from "@/lib/types"
 
@@ -23,6 +23,10 @@ export interface UseMediaRealtimeOptions {
  * Acompanha o processamento assíncrono de mídias em tempo real (`RF-09`, `FE-07`).
  * Suporta Server-Sent Events (`EventSource` em `/api/v1/jobs/{jobId}/events`)
  * com fallback automático por polling.
+ *
+ * Com a API real (FE-18), o polling apenas recarrega a lista e as conclusões são
+ * detectadas pela mudança de status. O SSE fica desligado por padrão: `EventSource`
+ * não envia o cabeçalho `Authorization`, e a listagem de mídias não expõe o `job_id`.
  */
 export function useMediaRealtime({
   media,
@@ -41,6 +45,29 @@ export function useMediaRealtime({
     (item) => item.status === "Na fila" || item.status === "Em processamento",
   )
   const hasActiveJobs = activeJobs.length > 0
+  const simulateProgress = isMockDataSource()
+
+  const previousStatusRef = useRef(new Map<string, MediaItem["status"]>())
+  useEffect(() => {
+    const previous = previousStatusRef.current
+    if (!simulateProgress) {
+      const completedTitles = media
+        .filter((item) => {
+          const before = previous.get(item.id)
+          return (
+            (before === "Na fila" || before === "Em processamento") &&
+            item.status === "Pronto"
+          )
+        })
+        .map((item) => item.title)
+      if (completedTitles.length > 0) {
+        onCompletedRef.current?.(completedTitles)
+      }
+    }
+    previousStatusRef.current = new Map(
+      media.map((item) => [item.id, item.status]),
+    )
+  }, [media, simulateProgress])
 
   useEffect(() => {
     if (!hasActiveJobs) return
@@ -51,7 +78,7 @@ export function useMediaRealtime({
     if (enableSse && typeof EventSource !== "undefined" && firstJobId) {
       try {
         eventSource = new EventSource(
-          `${env.apiBaseUrl}/jobs/${firstJobId}/events`,
+          `${env.apiBaseUrl}/api/v1/jobs/${firstJobId}/events`,
         )
         eventSource.onmessage = () => {
           onRefreshRef.current()
@@ -62,6 +89,10 @@ export function useMediaRealtime({
     }
 
     const timer = window.setInterval(() => {
+      if (!simulateProgress) {
+        onRefreshRef.current()
+        return
+      }
       const completed = docflowApi.advanceProcessingMedia(institutionId)
       onRefreshRef.current()
       if (completed.length > 0) {
@@ -73,7 +104,14 @@ export function useMediaRealtime({
       window.clearInterval(timer)
       eventSource?.close()
     }
-  }, [activeJobs, enableSse, hasActiveJobs, institutionId, pollIntervalMs])
+  }, [
+    activeJobs,
+    enableSse,
+    hasActiveJobs,
+    institutionId,
+    pollIntervalMs,
+    simulateProgress,
+  ])
 
   return { hasActiveJobs }
 }

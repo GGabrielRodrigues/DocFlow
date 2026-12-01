@@ -47,6 +47,8 @@ export interface HttpRequestOptions extends Omit<RequestInit, "body"> {
   body?: unknown
   params?: Record<string, string | number | boolean | undefined>
   skipAuthRefresh?: boolean
+  /** Não dispara o aviso global de erro: quem chama trata a mensagem (ex.: formulário de login). */
+  silent?: boolean
 }
 
 export type ErrorListener = (error: ApiProblemError) => void
@@ -109,6 +111,68 @@ export function notifySessionExpired(): void {
   }
 }
 
+interface FastApiValidationItem {
+  loc?: unknown[]
+  msg?: string
+  type?: string
+}
+
+const FALLBACK_ERROR_DETAIL =
+  "Ocorreu um erro inesperado ao processar a solicitação."
+
+/**
+ * Converte o corpo de erro em RFC 9457. Aceita também o formato padrão do FastAPI
+ * (`{"detail": "..."}` ou `{"detail": [{loc, msg, type}]}` nos 422), ainda usado por
+ * parte dos endpoints.
+ */
+export function toProblemDetails(
+  payload: unknown,
+  status: number,
+  requestId: string,
+): ProblemDetails {
+  if (payload && typeof payload === "object" && "title" in payload) {
+    const problem = payload as ProblemDetails
+    return { ...problem, request_id: problem.request_id ?? requestId }
+  }
+
+  const rawDetail =
+    payload && typeof payload === "object" && "detail" in payload
+      ? (payload as { detail: unknown }).detail
+      : undefined
+
+  let detail = FALLBACK_ERROR_DETAIL
+  let errors: FieldValidationError[] | undefined
+  if (typeof rawDetail === "string" && rawDetail.trim()) {
+    detail = rawDetail
+  } else if (Array.isArray(rawDetail)) {
+    errors = (rawDetail as FastApiValidationItem[]).map((item) => ({
+      field: (item.loc ?? [])
+        .filter((part) => part !== "body")
+        .map(String)
+        .join("."),
+      code: item.type ?? "invalid",
+      message: item.msg ?? "Valor inválido.",
+    }))
+    detail =
+      errors.length > 0
+        ? errors
+            .map((error) =>
+              error.field ? `${error.field}: ${error.message}` : error.message,
+            )
+            .join(" ")
+        : "Dados inválidos."
+  }
+
+  return {
+    type: "https://api.docflow.com.br/errors/http-error",
+    title: status === 422 ? "Dados inválidos" : `Erro HTTP ${status}`,
+    status,
+    detail,
+    request_id: requestId,
+    errors,
+  }
+}
+
 function buildUrl(
   baseUrl: string,
   path: string,
@@ -135,6 +199,7 @@ export async function httpRequest<T>(
     params,
     headers: customHeaders,
     skipAuthRefresh,
+    silent,
     ...rest
   } = options
   const requestId = crypto.randomUUID()
@@ -177,7 +242,7 @@ export async function httpRequest<T>(
         "Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.",
       request_id: requestId,
     })
-    notifyGlobalApiError(networkError)
+    if (!silent) notifyGlobalApiError(networkError)
     throw networkError
   }
 
@@ -203,22 +268,10 @@ export async function httpRequest<T>(
   const payload = isJson ? await response.json().catch(() => null) : null
 
   if (!response.ok) {
-    const problem: ProblemDetails =
-      payload && typeof payload === "object" && "title" in payload
-        ? (payload as ProblemDetails)
-        : {
-            type: "https://api.docflow.com.br/errors/http-error",
-            title: `Erro HTTP ${response.status}`,
-            status: response.status,
-            detail:
-              payload && typeof payload === "object" && "detail" in payload
-                ? String((payload as { detail: unknown }).detail)
-                : "Ocorreu um erro inesperado ao processar a solicitação.",
-            request_id: response.headers.get("x-request-id") ?? requestId,
-          }
-
+    const responseRequestId = response.headers.get("x-request-id") ?? requestId
+    const problem = toProblemDetails(payload, response.status, responseRequestId)
     const apiError = new ApiProblemError(problem)
-    notifyGlobalApiError(apiError)
+    if (!silent) notifyGlobalApiError(apiError)
     throw apiError
   }
 

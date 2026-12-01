@@ -82,13 +82,14 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        mcli alias set local http://silo:9000 "${SILO_ROOT_USER:-silo_admin}" "${SILO_ROOT_PASSWORD:-silo_admin_dev_secret}"
-        mcli mb --ignore-existing local/${S3_BUCKET_MEDIA_RAW:-media-raw}
-        mcli mb --ignore-existing local/${S3_BUCKET_MEDIA_PROCESSED:-media-processed}
-        mcli mb --ignore-existing local/${S3_BUCKET_DOCUMENTS:-documents}
-        mcli version enable local/${S3_BUCKET_DOCUMENTS:-documents}
-        mcli admin user add local "${S3_ACCESS_KEY:-docflow_app_dev}" "${S3_SECRET_KEY:-docflow_app_dev_secret}"
-        mcli admin policy attach local readwrite --user "${S3_ACCESS_KEY:-docflow_app_dev}" || true
+        set -e
+        mc alias set local http://silo:9000 "${SILO_ROOT_USER:-silo_admin}" "${SILO_ROOT_PASSWORD:-silo_admin_dev_secret}"
+        mc mb --ignore-existing local/${S3_BUCKET_MEDIA_RAW:-media-raw}
+        mc mb --ignore-existing local/${S3_BUCKET_MEDIA_PROCESSED:-media-processed}
+        mc mb --ignore-existing local/${S3_BUCKET_DOCUMENTS:-documents}
+        mc version enable local/${S3_BUCKET_DOCUMENTS:-documents}
+        mc admin user add local "${S3_ACCESS_KEY:-docflow_app_dev}" "${S3_SECRET_KEY:-docflow_app_dev_secret}"
+        mc admin policy attach local readwrite --user "${S3_ACCESS_KEY:-docflow_app_dev}" || true
         echo "Buckets e usuário de desenvolvimento configurados no Silo com sucesso!"
     networks:
       - docflow-dev-net

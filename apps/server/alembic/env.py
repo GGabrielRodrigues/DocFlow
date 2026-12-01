@@ -1,9 +1,16 @@
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from docflow.core.config import get_settings
 from docflow.infra.database.models import Base
 
 config = context.config
+
+# Sem URL explícita (ex.: testes que chamam set_main_option), usa a mesma URL da aplicação
+# (DOCFLOW_DATABASE_URL ou DATABASE_URL); o valor do alembic.ini é só o padrão SQLite local.
+ALEMBIC_INI_DEFAULT_URL = "sqlite:///./docflow.db"
+if config.get_main_option("sqlalchemy.url") == ALEMBIC_INI_DEFAULT_URL:
+    config.set_main_option("sqlalchemy.url", get_settings().database_url)
 
 target_metadata = Base.metadata
 

@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react"
 import { Icon } from "@/components/Icon"
 import { Brand, Button, Field, SelectField, SkipLink } from "@/components/ui"
+import { ApiProblemError } from "@/lib/http-client"
 import type { PasswordResetRequestResult } from "@/lib/mock-api"
 import type {
   AuthView,
@@ -9,19 +10,45 @@ import type {
   Store,
 } from "@/lib/types"
 
-export type LoginAttemptOutcome = boolean | "inactive_user"
+export type LoginAttemptOutcome = boolean | "inactive_user" | "rate_limited"
+
+type MaybePromise<T> = T | Promise<T>
+
+/** Senha mínima exigida pela API (BE-04/BE-05). */
+export const MIN_PASSWORD_LENGTH = 8
+
+/** Mensagem legível de um erro da API, com o request_id para suporte. */
+export function describeError(error: unknown, fallback: string): string {
+  if (error instanceof ApiProblemError) {
+    const message = error.detail || error.title || fallback
+    return error.requestId ? `${message} (código: ${error.requestId})` : message
+  }
+  return error instanceof Error && error.message ? error.message : fallback
+}
 
 export interface AuthFlowProps {
   view: AuthView
   setView: (view: AuthView) => void
   store: Store
-  login: (email: string, password: string) => LoginAttemptOutcome
-  demoLogin: () => void
+  login: (email: string, password: string) => MaybePromise<LoginAttemptOutcome>
+  /** Acesso de demonstração; ausente quando a aplicação usa a API real. */
+  demoLogin?: () => void
   pendingInstitutionId: string | null
+  /** Nome da instituição em cadastro (etapa 2) quando ela ainda não existe no store. */
+  pendingInstitutionName?: string
   onInstitutionCreated: (institution: Institution) => void
-  onAdminCreated: (user: CreateUserWithPasswordInput) => void
-  onRequestPasswordReset?: (email: string) => PasswordResetRequestResult
-  onResetPassword?: (token: string, newPassword: string) => boolean
+  onAdminCreated: (user: CreateUserWithPasswordInput) => MaybePromise<void>
+  onRequestPasswordReset?: (
+    email: string,
+  ) => MaybePromise<PasswordResetRequestResult>
+  onResetPassword?: (
+    token: string,
+    newPassword: string,
+  ) => MaybePromise<boolean>
+  /** Token recebido pelo link do e-mail (`/reset-password?token=`). */
+  initialResetToken?: string
+  /** Texto de rodapé do painel de apresentação. */
+  legalNotice?: string
 }
 
 export function AuthFlow({
@@ -31,12 +58,15 @@ export function AuthFlow({
   login,
   demoLogin,
   pendingInstitutionId,
+  pendingInstitutionName,
   onInstitutionCreated,
   onAdminCreated,
   onRequestPasswordReset,
   onResetPassword,
+  initialResetToken = "",
+  legalNotice = "Ambiente de demonstração · Dados em memória (sem senhas armazenadas)",
 }: AuthFlowProps) {
-  const [recoveryTokenHint, setRecoveryTokenHint] = useState("")
+  const [recoveryTokenHint, setRecoveryTokenHint] = useState(initialResetToken)
 
   return (
     <div className="auth">
@@ -70,9 +100,7 @@ export function AuthFlow({
             </span>
           </div>
         </div>
-        <small className="auth__legal">
-          Ambiente de demonstração · Dados em memória (sem senhas armazenadas)
-        </small>
+        <small className="auth__legal">{legalNotice}</small>
       </section>
       <main id="main-content" className="auth__panel" tabIndex={-1}>
         <div className="auth__mobile-brand">
@@ -109,6 +137,7 @@ export function AuthFlow({
           <FirstUserSignup
             store={store}
             institutionId={pendingInstitutionId}
+            institutionName={pendingInstitutionName}
             submit={onAdminCreated}
           />
         )}
@@ -119,7 +148,7 @@ export function AuthFlow({
 
 interface WelcomeProps {
   setView: (view: AuthView) => void
-  demoLogin: () => void
+  demoLogin?: () => void
 }
 
 function Welcome({ setView, demoLogin }: WelcomeProps) {
@@ -161,7 +190,7 @@ function Welcome({ setView, demoLogin }: WelcomeProps) {
           <Icon name="chevron" />
         </button>
       </div>
-      <DemoAccess onClick={demoLogin} />
+      {demoLogin && <DemoAccess onClick={demoLogin} />}
     </div>
   )
 }
@@ -189,18 +218,37 @@ function DemoAccess({ onClick }: DemoAccessProps) {
 
 interface LoginProps {
   setView: (view: AuthView) => void
-  login: (email: string, password: string) => LoginAttemptOutcome
-  demoLogin: () => void
+  login: (email: string, password: string) => MaybePromise<LoginAttemptOutcome>
+  demoLogin?: () => void
 }
 
 function Login({ setView, login, demoLogin }: LoginProps) {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
+  const [submitting, setSubmitting] = useState(false)
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault()
-    const result = login(email, password)
+    if (submitting) return
+    setSubmitting(true)
+    let result: LoginAttemptOutcome
+    try {
+      result = await login(email, password)
+    } catch (loginError) {
+      setError(
+        describeError(loginError, "Não foi possível entrar. Tente novamente."),
+      )
+      return
+    } finally {
+      setSubmitting(false)
+    }
+    if (result === "rate_limited") {
+      setError(
+        "Muitas tentativas de login. Aguarde alguns minutos e tente novamente.",
+      )
+      return
+    }
     if (result === "inactive_user") {
       setError(
         "Sua conta está inativa. Contate o administrador da instituição.",
@@ -269,8 +317,13 @@ function Login({ setView, login, demoLogin }: LoginProps) {
             Esqueci minha senha
           </button>
         </div>
-        <Button type="submit" className="button--full" icon="arrow">
-          Entrar
+        <Button
+          type="submit"
+          className="button--full"
+          icon="arrow"
+          disabled={submitting}
+        >
+          {submitting ? "Entrando..." : "Entrar"}
         </Button>
       </form>
       <p className="auth-switch">
@@ -279,14 +332,16 @@ function Login({ setView, login, demoLogin }: LoginProps) {
           Cadastre sua instituição
         </button>
       </p>
-      <DemoAccess onClick={demoLogin} />
+      {demoLogin && <DemoAccess onClick={demoLogin} />}
     </div>
   )
 }
 
 interface ForgotPasswordProps {
   setView: (view: AuthView) => void
-  onRequestPasswordReset?: (email: string) => PasswordResetRequestResult
+  onRequestPasswordReset?: (
+    email: string,
+  ) => MaybePromise<PasswordResetRequestResult>
   onTokenIssued: (token: string) => void
 }
 
@@ -300,15 +355,26 @@ function ForgotPassword({
   const [submitted, setSubmitted] = useState(false)
   const [issuedToken, setIssuedToken] = useState("")
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     if (!/\S+@\S+\.\S+/.test(email.trim())) {
       setError("Informe um e-mail institucional válido.")
       return
     }
-    const result = onRequestPasswordReset
-      ? onRequestPasswordReset(email.trim())
-      : { sent: true }
+    let result: PasswordResetRequestResult
+    try {
+      result = onRequestPasswordReset
+        ? await onRequestPasswordReset(email.trim())
+        : { sent: true }
+    } catch (requestError) {
+      setError(
+        describeError(
+          requestError,
+          "Não foi possível solicitar a recuperação. Tente novamente.",
+        ),
+      )
+      return
+    }
     const token = result.demoToken ?? ""
     setIssuedToken(token)
     onTokenIssued(token)
@@ -390,7 +456,10 @@ function ForgotPassword({
 interface ResetPasswordProps {
   setView: (view: AuthView) => void
   initialToken: string
-  onResetPassword?: (token: string, newPassword: string) => boolean
+  onResetPassword?: (
+    token: string,
+    newPassword: string,
+  ) => MaybePromise<boolean>
 }
 
 function ResetPassword({
@@ -404,14 +473,14 @@ function ResetPassword({
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState("")
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     const next: Record<string, string> = {}
     if (!token.trim()) {
       next.token = "Informe o código de recuperação."
     }
-    if (password.length < 6) {
-      next.password = "A nova senha deve ter pelo menos 6 caracteres."
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      next.password = `A nova senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`
     }
     if (confirm !== password) {
       next.confirm = "A confirmação de senha não confere."
@@ -420,7 +489,17 @@ function ResetPassword({
     setFormError("")
     if (Object.keys(next).length > 0) return
 
-    const ok = onResetPassword ? onResetPassword(token.trim(), password) : false
+    let ok = false
+    try {
+      ok = onResetPassword
+        ? await onResetPassword(token.trim(), password)
+        : false
+    } catch (resetError) {
+      setFormError(
+        describeError(resetError, "Não foi possível redefinir a senha."),
+      )
+      return
+    }
     if (!ok) {
       setFormError(
         "Código de recuperação inválido, expirado ou já utilizado. Solicite um novo código.",
@@ -465,7 +544,7 @@ function ResetPassword({
         <Field
           label="Nova senha"
           type="password"
-          placeholder="Mínimo de 6 caracteres"
+          placeholder={`Mínimo de ${MIN_PASSWORD_LENGTH} caracteres`}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           error={errors.password}
@@ -521,7 +600,9 @@ function InstitutionSignup({ store, setView, submit }: InstitutionSignupProps) {
     }
 
     const cnpjDigits = form.cnpj.replace(/\D/g, "")
-    if (form.cnpj.trim()) {
+    if (!form.cnpj.trim()) {
+      next.cnpj = "Informe o CNPJ da instituição."
+    } else {
       if (cnpjDigits.length !== 14) {
         next.cnpj = "Informe um CNPJ válido com 14 dígitos."
       } else if (
@@ -589,7 +670,6 @@ function InstitutionSignup({ store, setView, submit }: InstitutionSignupProps) {
         </SelectField>
         <Field
           label="CNPJ"
-          optional
           placeholder="00.000.000/0000-00"
           value={form.cnpj}
           onChange={(event) => setForm({ ...form, cnpj: event.target.value })}
@@ -637,17 +717,22 @@ function InstitutionSignup({ store, setView, submit }: InstitutionSignupProps) {
 interface FirstUserSignupProps {
   store: Store
   institutionId: string
-  submit: (user: CreateUserWithPasswordInput) => void
+  institutionName?: string
+  submit: (user: CreateUserWithPasswordInput) => MaybePromise<void>
 }
 
 function FirstUserSignup({
   store,
   institutionId,
+  institutionName,
   submit,
 }: FirstUserSignupProps) {
   const institution = store.institutions.find(
     (item) => item.id === institutionId,
   )
+  const displayName = institution?.name ?? institutionName
+  const [submitting, setSubmitting] = useState(false)
+  const [formError, setFormError] = useState("")
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -656,8 +741,9 @@ function FirstUserSignup({
   })
   const [errors, setErrors] = useState<Record<string, string>>({})
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
+    if (submitting) return
     const next: Record<string, string> = {}
     if (!form.name.trim()) next.name = "Informe seu nome completo."
     if (!/\S+@\S+\.\S+/.test(form.email))
@@ -671,20 +757,34 @@ function FirstUserSignup({
     ) {
       next.email = "Este e-mail já está em uso."
     }
-    if (form.password.length < 6) next.password = "Use pelo menos 6 caracteres."
+    if (form.password.length < MIN_PASSWORD_LENGTH)
+      next.password = `Use pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`
     if (form.confirm !== form.password)
       next.confirm = "As senhas não coincidem."
     setErrors(next)
+    setFormError("")
     if (Object.keys(next).length) return
-    submit({
-      id: crypto.randomUUID(),
-      institutionId,
-      name: form.name.trim(),
-      email: form.email.trim(),
-      password: form.password,
-      role: "Administrador da instituição",
-      status: "Ativo",
-    })
+    setSubmitting(true)
+    try {
+      await submit({
+        id: crypto.randomUUID(),
+        institutionId,
+        name: form.name.trim(),
+        email: form.email.trim(),
+        password: form.password,
+        role: "Administrador da instituição",
+        status: "Ativo",
+      })
+    } catch (submitError) {
+      setFormError(
+        describeError(
+          submitError,
+          "Não foi possível concluir o cadastro. Tente novamente.",
+        ),
+      )
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -699,10 +799,15 @@ function FirstUserSignup({
       <span className="eyebrow">PRIMEIRO ACESSO</span>
       <h2>Crie sua conta de administrador</h2>
       <p className="muted">
-        Você será responsável por gerenciar <strong>{institution?.name}</strong>{" "}
-        e a equipe vinculada.
+        Você será responsável por gerenciar <strong>{displayName}</strong> e a
+        equipe vinculada.
       </p>
       <form className="form-grid" onSubmit={handleSubmit}>
+        {formError && (
+          <div className="form-alert field--span" role="alert">
+            {formError}
+          </div>
+        )}
         <div className="field--span">
           <Field
             label="Nome completo"
@@ -727,7 +832,7 @@ function FirstUserSignup({
         <Field
           label="Senha"
           type="password"
-          placeholder="Mínimo de 6 caracteres"
+          placeholder={`Mínimo de ${MIN_PASSWORD_LENGTH} caracteres`}
           value={form.password}
           onChange={(event) =>
             setForm({ ...form, password: event.target.value })
@@ -752,8 +857,8 @@ function FirstUserSignup({
           </span>
         </div>
         <div className="form-actions field--span">
-          <Button type="submit" icon="arrow">
-            Criar conta e acessar
+          <Button type="submit" icon="arrow" disabled={submitting}>
+            {submitting ? "Criando conta..." : "Criar conta e acessar"}
           </Button>
         </div>
       </form>
