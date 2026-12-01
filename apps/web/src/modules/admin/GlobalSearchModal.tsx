@@ -70,7 +70,7 @@ export function GlobalSearchModal({
 
   return (
     <Modal
-      eyebrow="BUSCA GLOBAL (RF-29)"
+      eyebrow="BUSCA GLOBAL"
       title="Pesquisar na instituição"
       description="Busque rapidamente em documentos, gravações de mídia e trechos de transcrições."
       onClose={onClose}

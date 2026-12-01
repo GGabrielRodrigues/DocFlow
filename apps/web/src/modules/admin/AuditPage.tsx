@@ -85,7 +85,7 @@ export function AuditPage({ audits, users }: AuditPageProps) {
       <PageHeader
         eyebrow="AUDITORIA"
         title="Registro de atividades"
-        description="Histórico imutável (append-only) e rastreável das ações realizadas nesta instituição (RF-27, RN-11)."
+        description="Histórico imutável e rastreável das ações realizadas nesta instituição."
       />
       <section className="panel">
         <div className="toolbar">
@@ -194,7 +194,8 @@ export function AuditPage({ audits, users }: AuditPageProps) {
         <div className="pagination-bar">
           <span>
             Exibindo <strong>{paginated.length}</strong> de{" "}
-            <strong>{filtered.length}</strong> eventos · Trilha imutável (RN-11)
+            <strong>{filtered.length}</strong> eventos · Trilha de auditoria
+            imutável
           </span>
           {totalPages > 1 && (
             <div className="pagination-bar__buttons">

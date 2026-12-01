@@ -458,7 +458,7 @@ export function MediaPage({
                             setCompressionModalOpen(true)
                           }}
                           aria-label={`Comprimir vídeo ${item.title}`}
-                          title="Comprimir vídeo (RF-08)"
+                          title="Comprimir vídeo"
                         >
                           <Icon name="layers" size={16} />
                         </button>
@@ -510,8 +510,8 @@ export function MediaPage({
             <div>
               <h2>Compressões de vídeo</h2>
               <p>
-                Compressão ilimitada no MVP com comparativo antes/depois e
-                preservação do arquivo original (RF-08, RN-18).
+                Compressão ilimitada com comparativo antes/depois e preservação
+                do arquivo original.
               </p>
             </div>
             <Button
@@ -737,7 +737,7 @@ export function MediaPage({
         <Modal
           eyebrow="CONFIRMAR EXCLUSÃO"
           title={`Excluir "${deleteTarget.title}"?`}
-          description="Esta ação removerá permanentemente o arquivo original do armazenamento S3 (Silo) e as transcrições derivadas. Documentos já aprovados permanecem preservados (RN-14)."
+          description="Esta ação removerá permanentemente o arquivo original do armazenamento e as transcrições derivadas. Documentos já aprovados permanecem preservados."
           onClose={() => setDeleteTarget(null)}
         >
           <div className="form-actions">

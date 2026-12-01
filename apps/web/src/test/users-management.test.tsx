@@ -97,7 +97,7 @@ describe("Gestão de usuários pelo administrador (FE-05 — RF-03, RN-02, RN-03
       screen.getByRole("button", { name: /Inativar Marina Carvalho/i }),
     )
     expect(screen.getByRole("alert")).toHaveTextContent(
-      /Não é possível inativar o último Administrador ativo da instituição \(RN-02\)/i,
+      /Não é possível inativar o último Administrador ativo da instituição/i,
     )
 
     // Tenta rebaixar Marina Carvalho para Funcionário pelo modal de edição
@@ -118,7 +118,7 @@ describe("Gestão de usuários pelo administrador (FE-05 — RF-03, RN-02, RN-03
     )
 
     expect(within(editDialog).getByRole("alert")).toHaveTextContent(
-      /A instituição deve manter ao menos um Administrador ativo \(RN-02\)/i,
+      /A instituição deve manter ao menos um Administrador ativo/i,
     )
   })
 })

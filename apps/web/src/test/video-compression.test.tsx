@@ -26,9 +26,7 @@ describe("Compressão de vídeo ilimitada (FE-10 — RF-08, RN-18)", () => {
     })
     expect(dialog).toBeInTheDocument()
     expect(
-      within(dialog).getByText(
-        /Compressão ilimitada e não destrutiva \(RN-18\)/i,
-      ),
+      within(dialog).getByText(/Compressão ilimitada e não destrutiva/i),
     ).toBeInTheDocument()
     expect(
       within(dialog).getByText(/Estimativa antes → depois/i),

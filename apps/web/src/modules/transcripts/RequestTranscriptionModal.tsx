@@ -42,7 +42,7 @@ export function RequestTranscriptionModal({
     }
     if (!consentAccepted) {
       setError(
-        "Confirme o consentimento institucional para envio ao provedor de IA em nuvem (RN-15).",
+        "Confirme o consentimento institucional para envio ao provedor de IA em nuvem.",
       )
       return
     }
@@ -52,7 +52,7 @@ export function RequestTranscriptionModal({
 
   return (
     <Modal
-      eyebrow="SOLICITAR TRANSCRIÇÃO (RF-10)"
+      eyebrow="SOLICITAR TRANSCRIÇÃO"
       title="Nova transcrição com diarização"
       description="Transcreva gravações em português (pt-BR) com marcação de tempo e separação automática de falantes."
       onClose={onClose}
@@ -88,7 +88,7 @@ export function RequestTranscriptionModal({
         )}
 
         <SelectField
-          label="Provedor de IA em nuvem (RN-15)"
+          label="Provedor de IA em nuvem"
           value={provider}
           onChange={(event) => setProvider(event.target.value)}
         >
@@ -105,9 +105,9 @@ export function RequestTranscriptionModal({
           <span>
             <strong>Idioma: Português (pt-BR) · Diarização ativa</strong>
             <small>
-              Suporte restrito ao português no MVP (RN-05). Os falantes serão
+              Idioma configurado para português do Brasil. Os falantes serão
               identificados como &ldquo;Falante 1&rdquo;, &ldquo;Falante
-              2&rdquo; até revisão humana (RN-17).
+              2&rdquo; até revisão humana.
             </small>
           </span>
         </div>
@@ -132,7 +132,7 @@ export function RequestTranscriptionModal({
           />
           <span>
             Confirmo que esta instituição habilitou o provedor{" "}
-            <strong>{provider}</strong> para processamento em nuvem (RN-15).
+            <strong>{provider}</strong> para processamento em nuvem.
           </span>
         </label>
 

@@ -167,9 +167,9 @@ export function MultipartUploadModal({
 
   return (
     <Modal
-      eyebrow="UPLOAD MULTIPART DE MÍDIA (RF-05)"
+      eyebrow="UPLOAD DE MÍDIA"
       title="Enviar gravação de reunião"
-      description="Envio direto em partes de 50 MB com paralelismo limitado (até 3 simultâneas) e retomada após queda de rede. Limite: 10 GB / 2h30 (RN-05)."
+      description="Envio direto em partes de 50 MB com retomada após queda de rede. Limite: 10 GB e duração máxima de 2h30."
       onClose={() => {
         if (isUploading || isPaused) {
           void handleCancelUpload()
@@ -197,7 +197,7 @@ export function MultipartUploadModal({
         {!isUploading && !isPaused && (
           <FileUpload
             accept=".mp4,.mkv,.mov,.webm,.mp3,.wav,.m4a,.flac,.ogg,video/*,audio/*"
-            description="Formatos aceitos: MP4, MKV, MOV, WEBM, MP3, WAV, M4A, FLAC ou OGG · Limite máximo: 10 GB / 2h30 (RN-05)"
+            description="Formatos aceitos: MP4, MKV, MOV, WEBM, MP3, WAV, M4A, FLAC ou OGG · Limite máximo: 10 GB / 2h30"
             maxSizeBytes={MAX_MEDIA_SIZE_BYTES}
             onFileSelect={handleFileSelect}
           />

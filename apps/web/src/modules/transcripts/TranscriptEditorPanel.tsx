@@ -173,9 +173,7 @@ export function TranscriptEditorPanel({
     >
       <div className="panel__header">
         <div>
-          <span className="eyebrow">
-            EDITOR SINCRONIZADO (RF-11, RF-12, RF-14)
-          </span>
+          <span className="eyebrow">EDITOR SINCRONIZADO</span>
           <h2>{transcript.title}</h2>
           <p>
             Idioma: {transcript.language} · {speakers.length} falantes ·{" "}
@@ -252,10 +250,10 @@ export function TranscriptEditorPanel({
             role="region"
             aria-label="Falantes identificados"
           >
-            <h3>Falantes identificados (RF-11)</h3>
+            <h3>Falantes identificados</h3>
             <p className="muted">
               Renomear um falante propaga automaticamente para todos os seus
-              trechos (RN-17).
+              trechos.
             </p>
             <div className="transcript-speakers__list">
               {speakers.map((speaker) => (

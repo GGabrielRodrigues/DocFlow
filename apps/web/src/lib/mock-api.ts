@@ -589,7 +589,7 @@ export const docflowApi = {
       )
       if (otherActiveAdmins.length === 0) {
         throw new Error(
-          'A instituição deve manter ao menos um Administrador ativo (RN-02).',
+          'A instituição deve manter ao menos um Administrador ativo.',
         )
       }
     }

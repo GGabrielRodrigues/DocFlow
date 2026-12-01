@@ -119,7 +119,9 @@ describe("Dashboard, busca global e auditoria (FE-15 — RF-27, RF-28, RF-29)", 
     expect(
       screen.getByRole("heading", { name: "Registro de atividades" }),
     ).toBeInTheDocument()
-    expect(screen.getByText(/Trilha imutável \(RN-11\)/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Trilha de auditoria imutável/i),
+    ).toBeInTheDocument()
 
     // Filtrar por categoria Autenticação
     await user.selectOptions(

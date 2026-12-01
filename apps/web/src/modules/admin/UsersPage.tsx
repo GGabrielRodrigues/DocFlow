@@ -71,7 +71,7 @@ export function UsersPage({ users, currentUser, save }: UsersPageProps) {
     setPageError("")
     if (target.status === "Ativo" && isLastActiveAdmin(target, users)) {
       setPageError(
-        "Não é possível inativar o último Administrador ativo da instituição (RN-02).",
+        "Não é possível inativar o último Administrador ativo da instituição.",
       )
       return
     }
@@ -96,7 +96,7 @@ export function UsersPage({ users, currentUser, save }: UsersPageProps) {
   return (
     <>
       <PageHeader
-        eyebrow="FUNCIONÁRIOS (RF-03)"
+        eyebrow="FUNCIONÁRIOS"
         title="Equipe da instituição"
         description="Gerencie usuários, defina perfis de acesso (Administrador / Funcionário) e controle o status das contas vinculadas à instituição."
         action={
@@ -116,20 +116,20 @@ export function UsersPage({ users, currentUser, save }: UsersPageProps) {
         <Stat
           label="Administradores ativos"
           value={activeAdminsCount}
-          note="Mínimo obrigatório de 1 ativo (RN-02)"
+          note="Mínimo obrigatório de 1 ativo"
           icon="shield"
           accent="green"
         />
         <Stat
           label="Contas inativas"
           value={inactiveUsersCount}
-          note="Sem login, autoria preservada (RN-04)"
+          note="Sem login, autoria preservada"
           icon="history"
         />
         <Stat
           label="Total na instituição"
           value={users.length}
-          note="Isolamento multi-tenant ativo (RN-01)"
+          note="Dados exclusivos desta instituição"
           icon="building"
         />
       </section>
@@ -235,7 +235,7 @@ export function UsersPage({ users, currentUser, save }: UsersPageProps) {
                 </td>
                 <td>
                   {lastAdmin
-                    ? "Último admin ativo (RN-02)"
+                    ? "Último administrador ativo"
                     : "Credencial protegida"}
                 </td>
                 <td>
@@ -297,7 +297,7 @@ export function UsersPage({ users, currentUser, save }: UsersPageProps) {
 
       {statusTarget && (
         <Modal
-          eyebrow="STATUS DA CONTA (RN-04)"
+          eyebrow="STATUS DA CONTA"
           title={
             statusTarget.status === "Ativo"
               ? `Inativar "${statusTarget.name}"?`
@@ -305,7 +305,7 @@ export function UsersPage({ users, currentUser, save }: UsersPageProps) {
           }
           description={
             statusTarget.status === "Ativo"
-              ? "Usuários inativos não conseguem autenticar, mas todos os documentos, transcrições e registros de autoria permanecem preservados (RN-04)."
+              ? "Usuários inativos não conseguem autenticar, mas todos os documentos, transcrições e registros de autoria permanecem preservados."
               : "A conta voltará a ter acesso imediato aos módulos permitidos pelo seu perfil."
           }
           onClose={() => setStatusTarget(null)}
@@ -382,9 +382,7 @@ function UserModal({
       isLastActiveAdmin(user, allUsers) &&
       (form.role !== "Administrador da instituição" || form.status !== "Ativo")
     ) {
-      setFormError(
-        "A instituição deve manter ao menos um Administrador ativo (RN-02).",
-      )
+      setFormError("A instituição deve manter ao menos um Administrador ativo.")
       return
     }
 
@@ -403,7 +401,7 @@ function UserModal({
 
   return (
     <Modal
-      eyebrow="EQUIPE (RF-03)"
+      eyebrow="EQUIPE"
       title={user ? "Editar funcionário" : "Novo funcionário"}
       description="A conta será vinculada automaticamente à instituição ativa."
       onClose={close}

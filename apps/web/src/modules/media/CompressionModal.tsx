@@ -67,9 +67,9 @@ export function CompressionModal({
 
   return (
     <Modal
-      eyebrow="COMPRESSÃO DE VÍDEO (RF-08, RN-18)"
+      eyebrow="COMPRESSÃO DE VÍDEO"
       title="Comprimir gravação de vídeo"
-      description="Compressão ilimitada no MVP sem travar a interface. A versão comprimida é sempre salva como um novo arquivo, preservando o original (RN-18)."
+      description="Compressão ilimitada sem travar a interface. A versão comprimida é sempre salva como um novo arquivo, preservando o original."
       onClose={onClose}
     >
       <form className="form-stack" onSubmit={handleSubmit}>
@@ -148,7 +148,7 @@ export function CompressionModal({
         <div className="role-note">
           <Icon name="shield" size={18} />
           <span>
-            <strong>Compressão ilimitada e não destrutiva (RN-18)</strong>
+            <strong>Compressão ilimitada e não destrutiva</strong>
             <small>
               Não consome cota de transcrição/IA e nunca sobrescreve o vídeo
               original. Um novo arquivo será criado na biblioteca ao concluir.
