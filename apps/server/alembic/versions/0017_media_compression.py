@@ -3,7 +3,7 @@
 - `jobs.result`: saída do job ao concluir (na compressão, a nova mídia e os tamanhos).
 - `media.source_media_id`: mídia de origem de uma mídia gerada por compressão (RN-18).
 
-Revision ID: 0014_media_compression
+Revision ID: 0017_media_compression
 Revises: 0016_usage_quotas
 
 Encadeada depois de `0016_usage_quotas` (BE-20) e `0015_search_index` (BE-19), que
@@ -15,7 +15,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0014_media_compression"
+revision: str = "0017_media_compression"
 down_revision: str | Sequence[str] | None = "0016_usage_quotas"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
