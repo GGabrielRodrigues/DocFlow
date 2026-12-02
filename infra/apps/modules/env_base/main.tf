@@ -22,6 +22,7 @@ module "server" {
   s3_secret_key          = var.s3_secret_key  # gitleaks:allow
   jwt_secret_key         = var.jwt_secret_key # gitleaks:allow
   cors_allowed_origins   = var.cors_allowed_origins
+  web_base_url           = var.web_base_url
   transcription_provider = var.transcription_provider
   deepgram_api_key       = var.deepgram_api_key # gitleaks:allow
   llm_provider           = var.llm_provider

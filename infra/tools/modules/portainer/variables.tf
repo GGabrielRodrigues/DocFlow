@@ -4,12 +4,6 @@ variable "portainer_https_port" {
   default     = 9443
 }
 
-variable "portainer_tunnel_port" {
-  type        = number
-  description = "Porta externa para comunicação com Edge Agents"
-  default     = 8000
-}
-
 variable "portainer_db_connection_url" {
   type        = string
   description = "URL de conexão ao PostgreSQL (opcional)"

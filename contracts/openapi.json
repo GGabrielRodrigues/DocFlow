@@ -4127,6 +4127,11 @@
             "type": "string",
             "title": "Status"
           },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
           "preview_url": {
             "anyOf": [
               {
@@ -4163,6 +4168,7 @@
           "size_bytes",
           "declared_duration_seconds",
           "status",
+          "created_at",
           "preview_url",
           "download_url",
           "expires_in"
@@ -4310,6 +4316,11 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
           }
         },
         "type": "object",
@@ -4320,7 +4331,8 @@
           "content_type",
           "size_bytes",
           "declared_duration_seconds",
-          "status"
+          "status",
+          "created_at"
         ],
         "title": "MediaResponse"
       },

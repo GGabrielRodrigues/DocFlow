@@ -540,19 +540,43 @@ Cobre RF-30, RN-14, RN-15, RN-16. Retenção, provedores de IA habilitados, cons
 Playwright cobrindo o fluxo principal: cadastro → upload → transcrição → geração → validação → exportação (usando provedores fake).
 
 ### FE-18 · Integração do front com a API real `[M1][frontend][feature][L]`
-Cobre RF-01, RF-02, RF-04, RNF-05. Depende de FE-03, BE-04, BE-05.
-As telas de FE-04, FE-06 e FE-07 foram entregues sobre `mock-api`; o cliente tipado (`api-client.ts`) só é usado no envio das partes do upload. Como toda rota além de cadastro/login exige `Authorization: Bearer`, a autenticação real é o pré-requisito para qualquer outra tela consumir a API. Issues de front abertas a partir daqui (ex.: FE-05, FE-08) devem nascer integradas.
-- [x] CORS na API com origens explícitas via `DOCFLOW_CORS_ALLOWED_ORIGINS` (padrão: Vite em `http://localhost:8443`), expondo `X-Request-ID` e `Retry-After`
-- [ ] Corrigir `VITE_API_BASE_URL` no `apps/web/.env.example`: deve ser só a origem (`http://localhost:8000`), pois os caminhos do contrato já incluem `/api/v1` (hoje as chamadas iriam para `/api/v1/api/v1/...`)
-- [ ] Deploy: definir `DOCFLOW_CORS_ALLOWED_ORIGINS` com a origem pública do web nos containers da API (`infra/apps`) e `VITE_API_BASE_URL` no build do web
-- [ ] CORS no bucket do Silo para `PUT`/`GET` por URL assinada a partir da origem do web, expondo `ETag` (necessário para completar o upload multipart)
-- [ ] Autenticação real: cadastro, login, refresh, logout, esqueci/redefinir senha via `api-client`; access token só em memória; renovação automática em `401` com uma única tentativa e redirecionamento ao login quando falhar
-- [ ] Definir onde guardar o refresh token entre recarregamentos (memória + `sessionStorage` ou cookie `httpOnly`, que exigiria CORS com credenciais) e registrar a decisão
-- [ ] Sessão e perfil a partir de `GET /api/v1/auth/me`; rotas protegidas usando o perfil devolvido pela API
-- [ ] Migrar mídia (FE-06/FE-07) para a API: upload multipart, listagem, detalhe, exclusão e acompanhamento de jobs (SSE)
-- [ ] Erros RFC 9457 exibidos ao usuário com `request_id` para suporte
-- [ ] `mock-api` restrito a testes e ao modo demonstração (flag `VITE_*`), nunca ativo no build de produção
-- [ ] Teste de fumaça contra a API local: cadastro → login → upload → listagem
+Cobre RF-01, RF-02, RF-04, RF-05, RF-06, RNF-05. Depende de FE-03, BE-04, BE-05, BE-08.
+As telas de FE-04, FE-06 e FE-07 foram entregues sobre `mock-api`. Recorte desta issue: autenticação, sessão e biblioteca de mídias passam a usar a API; os demais módulos continuam no `mock-api` até as suas issues. Issues de front abertas a partir daqui devem nascer integradas. Decisão: refresh token em memória + `sessionStorage` (sobrevive ao F5, some ao fechar a aba; sem mudança de contrato nem CORS com credenciais).
+
+**Front**
+- [x] Corrigir `VITE_API_BASE_URL` para ser só a origem (`http://localhost:8000`); valores antigos terminados em `/api/v1` são normalizados para não gerar `/api/v1/api/v1/...`
+- [x] Autenticação real via API: cadastro (instituição + administrador), login, refresh, logout, esqueci/redefinir senha; access token só em memória; renovação automática em `401` com uma única renovação compartilhada entre requisições simultâneas
+- [x] Refresh token em memória + `sessionStorage`; logout limpa a aba antes de revogar na API
+- [x] Sessão e perfil a partir de `GET /api/v1/auth/me` (retomada após F5); rotas protegidas usando o perfil devolvido pela API
+- [x] Link do e-mail (`/reset-password?token=`) abre a tela de redefinição com o código preenchido
+- [x] Mídia (FE-06/FE-07) pela API: upload multipart direto no Silo, listagem, pré-visualização e download por URL assinada, exclusão; acompanhamento do processamento por polling da listagem
+- [x] Upload declara a duração real lida no navegador e falha com mensagem clara se o bucket não expuser o `ETag`
+- [x] Erros exibidos ao usuário com `request_id` (RFC 9457 e também o formato `{"detail"}`/422 do FastAPI)
+- [x] `mock-api` restrito a testes e demonstração local (`VITE_DATA_SOURCE=mock`); o build de produção sempre usa a API
+- [x] Regras do formulário alinhadas à API: senha com no mínimo 8 caracteres e CNPJ obrigatório
+- [x] Teste de fumaça contra a stack local (Playwright, executado manualmente): cadastro → login → upload → validação pelo worker → pré-visualização → F5 → logout → recuperação de senha pelo Mailpit → download → exclusão. Automação fica na FE-17
+
+**Backend (necessário para a integração funcionar fora dos testes)**
+- [x] CORS na API com origens explícitas (`CORS_ALLOWED_ORIGINS` ou `DOCFLOW_CORS_ALLOWED_ORIGINS`), expondo `X-Request-ID`, `Retry-After` e `Content-Disposition`
+- [x] Aceitar os nomes de variável do `.env` da raiz e do Terraform sem prefixo (`DATABASE_URL`, `CORS_ALLOWED_ORIGINS`, `S3_*`, `WEB_BASE_URL`); antes eram ignorados e a API caía em SQLite e storage em memória
+- [x] Login retornava 500 fora dos testes (`lru_cache` recebendo `Settings`, que não é hashable)
+- [x] Erros não tratados viram `500` RFC 9457 com `request_id`, também com cabeçalhos CORS
+- [x] Links de e-mail (convite e recuperação) absolutos via `WEB_BASE_URL`
+- [x] URLs assinadas usando `S3_PUBLIC_ENDPOINT` (o navegador não alcança `http://silo:9000`); download como anexo (`Content-Disposition`); assinatura SigV4 com codificação RFC 3986
+- [x] `created_at` na resposta de mídia (contrato atualizado)
+- [x] Dependências: `psycopg` declarado; `redis` ≥ 6.1 e `packaging` (o worker não subia com o Celery/kombu do lock)
+- [x] Alembic usa a mesma `DATABASE_URL` da aplicação; migração `0006` com `CHECK` portável (falhava no Postgres)
+
+**Ambiente local e deploy**
+- [x] `docker-compose.dev.yml`: setup do Silo chamava `mcli` (o binário da imagem é `mc`) e reportava sucesso mesmo falhando — buckets e usuário da aplicação não eram criados
+- [x] `make api-migrate`, `make api-dev` e `make worker-dev` usando o `.env` da raiz; `make test` usa Poetry
+- [x] CORS no bucket do Silo para `PUT`/`GET` por URL assinada, expondo `ETag` (dev e prod usam `MINIO_API_CORS_ALLOW_ORIGIN`; restringir à origem do web é melhoria opcional)
+- [x] `apps/server/Dockerfile` (não existia; o workflow `deploy-server` falhava em todo push), com ffmpeg/ffprobe e migração antes de subir a API
+- [x] `infra/apps`: comandos dos containers apontando para `docflow.main`/`docflow.worker` (antes `app.*`), migração antes da API e `WEB_BASE_URL`
+- [x] Build do web recebe `VITE_API_BASE_URL` (build-arg no Dockerfile e no workflow `deploy-web`)
+- [ ] Conferir no Infisical (`/apps/cors_allowed_origins` com `https://docflow.gabrieldevops.dev.br`; `/databases/silo_public_endpoint` com `https://docflow-s3.gabrieldevops.dev.br`) e acompanhar o primeiro deploy do servidor
+
+Fora do recorte (próximas issues): telas de transcrição (FE-08/FE-09), compressão (sem endpoint na API), gestão de usuários (FE-05 já tem o cliente tipado, mas a tela ainda salva no mock) e demais módulos continuam no `mock-api`. Limitações encontradas: o título digitado no upload não é persistido (a API não tem campo de título); cancelar/reprocessar mídia não tem endpoint; as sessões de upload ficam em memória no processo da API (retomada se perde ao reiniciar e não funciona com mais de uma réplica); SSE de jobs exige outra forma de autenticação, pois `EventSource` não envia `Authorization`.
 
 ---
 

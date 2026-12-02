@@ -73,3 +73,21 @@ def test_origins_can_be_configured_as_comma_separated_env_var(
 def test_wildcard_origin_is_rejected() -> None:
     with pytest.raises(ValueError):
         Settings(cors_allowed_origins=["*"])
+
+
+def test_unhandled_errors_return_problem_details_with_cors_headers() -> None:
+    app = create_app(Settings(cors_allowed_origins=[WEB_ORIGIN]))
+
+    @app.get("/boom")
+    def boom() -> None:
+        raise RuntimeError("falha inesperada")
+
+    response = TestClient(app, raise_server_exceptions=False).get(
+        "/boom", headers={"Origin": WEB_ORIGIN, "X-Request-ID": "req-123"}
+    )
+
+    assert response.status_code == 500
+    assert response.headers["access-control-allow-origin"] == WEB_ORIGIN
+    assert response.headers["x-request-id"] == "req-123"
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.json()["request_id"] == "req-123"

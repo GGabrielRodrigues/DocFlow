@@ -21,7 +21,6 @@ module "tools_env" {
 
   # Portainer
   portainer_https_port        = tonumber(data.infisical_secrets.tools_secrets.secrets["portainer_port"].value)
-  portainer_tunnel_port       = tonumber(data.infisical_secrets.tools_secrets.secrets["portainer_tunnel_port"].value)
   portainer_db_connection_url = data.infisical_secrets.tools_secrets.secrets["portainer_db_connection_url"].value
   portainer_license_key       = data.infisical_secrets.tools_secrets.secrets["portainer_license_key"].value
 }

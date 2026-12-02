@@ -54,9 +54,9 @@ flowchart TD
 
 ## 3. Estrutura inicial da API
 
-```powershell
+```bash
 poetry install
-poetry run docflow-api
+poetry run docflow-api   # sem variáveis, usa SQLite local e storage em memória
 ```
 
 Com `DOCFLOW_DEBUG=true`, a documentação interativa fica disponível em
@@ -115,20 +115,49 @@ configuração, limites e contabilização de tokens.
 Cada requisição HTTP também gera um log JSON com `request_id`, método, caminho,
 status e duração. O nível pode ser configurado com `DOCFLOW_LOG_LEVEL`.
 
+### Rodando com a stack local (Postgres, Redis, Silo e Mailpit)
+
+Na raiz do monorepo:
+
+```bash
+make up          # sobe Postgres, Redis, Silo (com buckets e usuário da aplicação) e Mailpit
+make api-dev     # aplica as migrações e inicia a API em http://localhost:8000
+make worker-dev  # worker Celery (filas io, cpu e ai); requer ffprobe no PATH
+make web-dev     # front em http://localhost:8443
+```
+
+Os alvos exportam o `.env` da raiz. A API aceita os mesmos nomes usados lá e no
+Terraform, com ou sem o prefixo `DOCFLOW_`:
+
+| Variável (`.env`/Terraform) | Equivalente com prefixo | Uso |
+|---|---|---|
+| `DATABASE_URL` | `DOCFLOW_DATABASE_URL` | Banco (padrão: SQLite local) |
+| `REDIS_URL` | `DOCFLOW_REDIS_URL` | Sessões, rate limit e broker do Celery |
+| `S3_INTERNAL_URL` | `DOCFLOW_STORAGE_ENDPOINT` | Silo pela rede interna (chamadas da API e do worker) |
+| `S3_PUBLIC_ENDPOINT` | `DOCFLOW_STORAGE_PUBLIC_ENDPOINT` | Silo como o navegador enxerga; usado nas URLs assinadas |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | `DOCFLOW_STORAGE_ACCESS_KEY` / `DOCFLOW_STORAGE_SECRET_KEY` | Credenciais da aplicação no Silo |
+| `CORS_ALLOWED_ORIGINS` | `DOCFLOW_CORS_ALLOWED_ORIGINS` | Origens do front autorizadas (ver abaixo) |
+| `WEB_BASE_URL` | `DOCFLOW_WEB_BASE_URL` | Endereço do front nos links de e-mail (padrão `http://localhost:8443`) |
+
+O `alembic upgrade head` usa a mesma `DATABASE_URL` da aplicação. A imagem Docker
+(`apps/server/Dockerfile`) aplica as migrações antes de subir a API.
+
 ### CORS
 
 O front (`apps/web`) e a API rodam em origens diferentes — em desenvolvimento o Vite
-usa `http://localhost:8443` e a API `http://127.0.0.1:8000`; em produção cada um é
-publicado na sua porta. As origens autorizadas vêm de `DOCFLOW_CORS_ALLOWED_ORIGINS`,
-separadas por vírgula:
+usa `http://localhost:8443` e a API `http://localhost:8000`; em produção cada um tem
+seu domínio. As origens autorizadas vêm de `CORS_ALLOWED_ORIGINS` (ou
+`DOCFLOW_CORS_ALLOWED_ORIGINS`), separadas por vírgula:
 
 ```bash
-DOCFLOW_CORS_ALLOWED_ORIGINS="https://app.exemplo.org,http://localhost:8443"
+CORS_ALLOWED_ORIGINS="https://app.exemplo.org,http://localhost:8443"
 ```
 
 - Padrão (sem a variável): `http://localhost:8443` e `http://127.0.0.1:8443`.
 - `*` é recusado: as origens devem ser listadas explicitamente.
 - Credenciais (cookies) não são aceitas; o front envia o token em `Authorization: Bearer`.
 - Os cabeçalhos `X-Request-ID`, `Retry-After` e `Content-Disposition` ficam legíveis no front.
-- Uploads e downloads por URL assinada vão direto ao Silo e dependem do CORS do bucket,
-  não desta configuração.
+- Erros não tratados viram `500` no formato RFC 9457 com `request_id`, também com os
+  cabeçalhos CORS (o navegador consegue exibir a mensagem).
+- Uploads e downloads por URL assinada vão direto ao Silo e dependem do CORS do bucket
+  (`MINIO_API_CORS_ALLOW_ORIGIN`), que precisa expor o cabeçalho `ETag`.

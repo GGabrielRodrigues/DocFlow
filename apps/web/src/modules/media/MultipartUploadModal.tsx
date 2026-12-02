@@ -25,6 +25,8 @@ export interface MultipartUploadModalProps {
   onCompleted: (mediaItem: MediaItem) => void
   onClose: () => void
   onNotify?: (message: string) => void
+  /** Lê a duração real do arquivo antes do envio (usado com a API real). */
+  readDuration?: (file: File) => Promise<number | null>
 }
 
 export function MultipartUploadModal({
@@ -36,6 +38,7 @@ export function MultipartUploadModal({
   onCompleted,
   onClose,
   onNotify,
+  readDuration,
 }: MultipartUploadModalProps) {
   const [title, setTitle] = useState("")
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
@@ -43,6 +46,7 @@ export function MultipartUploadModal({
   const [snapshot, setSnapshot] = useState<MultipartUploadSnapshot | null>(null)
 
   const controllerRef = useRef<MultipartUploadController | null>(null)
+  const durationRef = useRef<number | null>(null)
 
   useEffect(() => {
     return () => {
@@ -66,7 +70,7 @@ export function MultipartUploadModal({
       fileName: file.name,
       kind,
       mimeType: file.type || (kind === "Áudio" ? "audio/mpeg" : "video/mp4"),
-      durationSeconds: 1800,
+      durationSeconds: durationRef.current ?? 1800,
       sizeBytes: file.size || 50 * 1024 * 1024,
       status: "Na fila",
       progressPercent: 15,
@@ -103,8 +107,10 @@ export function MultipartUploadModal({
     }
 
     setFormError("")
+    durationRef.current = readDuration ? await readDuration(selectedFile) : null
     const controller = new MultipartUploadController({
       file: selectedFile,
+      durationSeconds: durationRef.current ?? undefined,
       transport,
       partSizeBytes,
       maxConcurrency,

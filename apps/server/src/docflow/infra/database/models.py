@@ -293,8 +293,8 @@ class TemplateModel(Base):
             name="ck_templates_current_version_positive",
         ),
         CheckConstraint(
-            "(is_system_default = 1 AND institution_id IS NULL AND system_key IS NOT NULL) "
-            "OR (is_system_default = 0 AND institution_id IS NOT NULL AND system_key IS NULL)",
+            "(is_system_default = TRUE AND institution_id IS NULL AND system_key IS NOT NULL) "
+            "OR (is_system_default = FALSE AND institution_id IS NOT NULL AND system_key IS NULL)",
             name="ck_templates_system_scope",
         ),
         UniqueConstraint("institution_id", "name", name="uq_templates_institution_name"),

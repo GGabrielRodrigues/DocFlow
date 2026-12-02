@@ -31,10 +31,8 @@ resource "docker_container" "portainer" {
     external = 9443
   }
 
-  ports {
-    internal = 8000
-    external = var.portainer_tunnel_port
-  }
+  # Sem a porta 8000 (túnel de Edge Agents): o Portainer gerencia só o Docker local
+  # (socket abaixo) e a 8000 do host é usada pela API (docflow-api).
 
   volumes {
     host_path      = "/var/run/docker.sock"

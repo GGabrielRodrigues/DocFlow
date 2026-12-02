@@ -28,12 +28,6 @@ variable "portainer_https_port" {
   default     = 9443
 }
 
-variable "portainer_tunnel_port" {
-  type        = number
-  description = "External port for Portainer Edge Agent tunnel"
-  default     = 8000
-}
-
 variable "portainer_db_connection_url" {
   type        = string
   description = "Database connection URL for Portainer"

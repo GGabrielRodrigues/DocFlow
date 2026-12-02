@@ -9,6 +9,13 @@ COPY package.json package-lock.json ./
 # Instala as dependências de forma determinística
 RUN npm ci
 
+# Variáveis públicas do Vite, embutidas no bundle no momento do build.
+# VITE_API_BASE_URL é só a origem da API (sem /api/v1).
+ARG VITE_API_BASE_URL=http://localhost:8000
+ARG VITE_APP_ENV=production
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
+    VITE_APP_ENV=$VITE_APP_ENV
+
 # Copia o restante do código-fonte e gera a build de produção
 COPY . .
 RUN npm run build

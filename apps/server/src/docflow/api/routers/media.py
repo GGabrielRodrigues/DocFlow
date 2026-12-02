@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -65,6 +66,7 @@ class MediaResponse(BaseModel):
     has_audio: bool | None = None
     validation_error: str | None = None
     status: str
+    created_at: datetime
 
 
 class MediaDetailResponse(MediaResponse):
@@ -124,15 +126,13 @@ def create_media_router(
         )
 
     def can_manage(media: MediaModel, current_user: UserModel) -> bool:
-        return (
-            media.institution_id == current_user.institution_id
-            and (
-                media.author_id == current_user.id
-                or current_user.role.upper() == "ADMIN"
-            )
+        return media.institution_id == current_user.institution_id and (
+            media.author_id == current_user.id or current_user.role.upper() == "ADMIN"
         )
 
-    @router.post("/uploads/init", response_model=UploadInitResponse, status_code=status.HTTP_201_CREATED)
+    @router.post(
+        "/uploads/init", response_model=UploadInitResponse, status_code=status.HTTP_201_CREATED
+    )
     async def init_upload(
         payload: UploadInitRequest,
         current_user: UserModel = Depends(get_current_user),
@@ -142,7 +142,9 @@ def create_media_router(
             institution_id = UUID(current_user.institution_id)
             session = upload_service.start(institution_id, request)
         except MediaValidationError as error:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)) from error
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            ) from error
         with session_factory() as db:
             db.add(
                 MediaModel(
@@ -176,10 +178,16 @@ def create_media_router(
     ) -> PresignPartsResponse:
         session = upload_service.sessions.get(media_id)
         if session is None or session.institution_id != UUID(current_user.institution_id):
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Upload não encontrado")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Upload não encontrado"
+            )
         if any(part < 1 or part > session.request.total_parts for part in payload.part_numbers):
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Parte inválida")
-        return PresignPartsResponse(parts=upload_service.presign_parts(media_id, payload.part_numbers))
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Parte inválida"
+            )
+        return PresignPartsResponse(
+            parts=upload_service.presign_parts(media_id, payload.part_numbers)
+        )
 
     @router.post("/{media_id}/uploads/complete", response_model=UploadStatusResponse)
     async def complete_upload(
@@ -189,11 +197,15 @@ def create_media_router(
     ) -> UploadStatusResponse:
         session = upload_service.sessions.get(media_id)
         if session is None or session.institution_id != UUID(current_user.institution_id):
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Upload não encontrado")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Upload não encontrado"
+            )
         try:
             completed = upload_service.complete(media_id, payload.parts)
         except ValueError as error:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)) from error
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            ) from error
         with session_factory() as db:
             media = db.get(MediaModel, str(media_id))
             if media is not None:
@@ -250,7 +262,9 @@ def create_media_router(
                 total=len(visible),
             )
 
-    @router.post("/{media_id}/shares", response_model=MediaShareResponse, status_code=status.HTTP_201_CREATED)
+    @router.post(
+        "/{media_id}/shares", response_model=MediaShareResponse, status_code=status.HTTP_201_CREATED
+    )
     async def share_media(
         media_id: UUID,
         payload: MediaShareRequest,
@@ -259,14 +273,20 @@ def create_media_router(
         with session_factory() as db:
             media = db.get(MediaModel, str(media_id))
             if media is None:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mídia não encontrada")
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail="Mídia não encontrada"
+                )
             if not can_manage(media, current_user):
                 raise forbidden()
             shared_user = db.get(UserModel, str(payload.user_id))
             if shared_user is None:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuário não encontrado")
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail="Usuário não encontrado"
+                )
             if shared_user.institution_id != current_user.institution_id:
-                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Usuário de outra instituição")
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN, detail="Usuário de outra instituição"
+                )
             existing = db.scalar(
                 select(MediaShareModel).where(
                     MediaShareModel.media_id == media.id,
@@ -292,7 +312,9 @@ def create_media_router(
         with session_factory() as db:
             media = db.get(MediaModel, str(media_id))
             if media is None:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mídia não encontrada")
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail="Mídia não encontrada"
+                )
             if not can_manage(media, current_user):
                 raise forbidden()
             db.query(MediaShareModel).filter(
@@ -310,7 +332,9 @@ def create_media_router(
         with session_factory() as db:
             media = db.get(MediaModel, str(media_id))
             if media is None:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mídia não encontrada")
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail="Mídia não encontrada"
+                )
             if not can_access_media(
                 db,
                 media,
@@ -333,6 +357,7 @@ def create_media_router(
                         bucket=media.storage_bucket,
                         key=media.storage_key,
                         expires_seconds=expires_in,
+                        download_filename=media.original_filename,
                     )
                 except (StorageError, NotImplementedError) as error:
                     raise HTTPException(
@@ -355,6 +380,7 @@ def create_media_router(
                 has_audio=media.has_audio,
                 validation_error=media.validation_error,
                 status=media.status,
+                created_at=media.created_at,
                 preview_url=preview_url,
                 download_url=download_url,
                 expires_in=expires_in,
@@ -368,7 +394,9 @@ def create_media_router(
         with session_factory() as db:
             media = db.get(MediaModel, str(media_id))
             if media is None:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mídia não encontrada")
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail="Mídia não encontrada"
+                )
             if not can_manage(media, current_user):
                 raise forbidden()
             prefix = f"{media.institution_id}/{media_id}/"
@@ -393,7 +421,9 @@ def create_media_router(
     ) -> None:
         session = upload_service.sessions.get(media_id)
         if session is None or session.institution_id != UUID(current_user.institution_id):
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Upload não encontrado")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Upload não encontrado"
+            )
         upload_service.abort(media_id)
         with session_factory() as db:
             media = db.get(MediaModel, str(media_id))

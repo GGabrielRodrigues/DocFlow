@@ -133,6 +133,7 @@ export interface components {
       has_audio?: boolean | null
       validation_error?: string | null
       status: string
+      created_at: string
       preview_url: string | null
       download_url: string | null
       expires_in: number
@@ -157,6 +158,7 @@ export interface components {
       has_audio?: boolean | null
       validation_error?: string | null
       status: string
+      created_at: string
     }
     MediaShareRequest: {
       user_id: string

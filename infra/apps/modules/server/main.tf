@@ -8,6 +8,7 @@ locals {
     "S3_SECRET_KEY=${var.s3_secret_key}",
     "JWT_SECRET_KEY=${var.jwt_secret_key}",
     "CORS_ALLOWED_ORIGINS=${var.cors_allowed_origins}",
+    "WEB_BASE_URL=${var.web_base_url}",
     "TRANSCRIPTION_PROVIDER=${var.transcription_provider}",
     "DEEPGRAM_API_KEY=${var.deepgram_api_key}",
     "LLM_PROVIDER=${var.llm_provider}",
@@ -28,8 +29,9 @@ resource "docker_container" "api" {
   image   = docker_image.server.image_id
   restart = "unless-stopped"
 
-  env     = local.common_env
-  command = ["uvicorn", "docflow.main:app", "--host", "0.0.0.0", "--port", "8000"]
+  env = local.common_env
+  # Aplica as migrações pendentes (idempotente) antes de subir a API.
+  command = ["sh", "-c", "alembic upgrade head && uvicorn docflow.main:app --host 0.0.0.0 --port 8000"]
 
   ports {
     internal = 8000

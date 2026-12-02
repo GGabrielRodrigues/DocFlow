@@ -1,0 +1,54 @@
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+from docflow.core.config import Settings
+from docflow.infra.storage import S3ObjectStorage, attachment_disposition
+
+
+def _storage() -> S3ObjectStorage:
+    return S3ObjectStorage(endpoint="http://localhost:9000", access_key="key", secret_key="secret")
+
+
+def test_download_url_asks_storage_to_answer_as_attachment() -> None:
+    url = _storage().presign_object(
+        bucket="media-raw", key="inst/media/arquivo.mp4", download_filename="Reunião 01.mp4"
+    )
+
+    query = parse_qs(urlparse(url).query)
+    assert query["response-content-disposition"] == [
+        "attachment; filename=\"Reuni_o 01.mp4\"; filename*=UTF-8''Reuni%C3%A3o%2001.mp4"
+    ]
+    # SigV4 usa RFC 3986: espaço como %20; "+" quebraria a assinatura no S3.
+    assert "+" not in urlparse(url).query
+    assert "X-Amz-Signature=" in url
+
+
+def test_preview_url_has_no_content_disposition() -> None:
+    url = _storage().presign_object(bucket="media-raw", key="inst/media/arquivo.mp4")
+
+    assert "response-content-disposition" not in url
+
+
+def test_attachment_disposition_strips_quotes_from_ascii_fallback() -> None:
+    assert attachment_disposition('a"b.mp3').startswith('attachment; filename="ab.mp3"')
+
+
+def test_presigned_urls_use_public_endpoint_while_api_calls_stay_internal() -> None:
+    storage = S3ObjectStorage(
+        endpoint="http://silo:9000",
+        public_endpoint="https://s3.exemplo.org/",
+        access_key="key",
+        secret_key="secret",
+    )
+
+    url = storage.presign_part(bucket="media-raw", key="a/b.mp4", upload_id="u1", part_number=1)
+
+    assert url.startswith("https://s3.exemplo.org/media-raw/a/b.mp4?")
+    assert storage._host() == "silo:9000"
+
+
+def test_public_endpoint_is_read_from_root_env_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("S3_PUBLIC_ENDPOINT", "https://s3.exemplo.org")
+
+    assert Settings().storage_public_endpoint == "https://s3.exemplo.org"

@@ -109,3 +109,8 @@ variable "worker_cpu_shares" {
   description = "Quota de CPU do worker CPU"
   default     = 1024
 }
+
+variable "web_base_url" {
+  type        = string
+  description = "Endereço público do front, usado nos links enviados por e-mail (convite e recuperação de senha)"
+}

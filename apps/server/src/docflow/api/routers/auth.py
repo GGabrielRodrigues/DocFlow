@@ -101,14 +101,24 @@ class MeResponse(BaseModel):
 # =============================================================================
 
 
+# Uma instância por URL do Redis, reaproveitada entre requisições (pool de conexões).
+# O cache é pela URL e não por `Settings`, que não é hashable.
 @lru_cache
+def _session_store_for(redis_url: str) -> RedisSessionStore:
+    return RedisSessionStore(redis_url=redis_url)
+
+
+@lru_cache
+def _rate_limiter_for(redis_url: str) -> LoginRateLimiter:
+    return LoginRateLimiter(redis_url=redis_url)
+
+
 def get_session_store(settings: Settings = Depends(get_settings)) -> RedisSessionStore:
-    return RedisSessionStore(redis_url=settings.redis_url)
+    return _session_store_for(settings.redis_url)
 
 
-@lru_cache
 def get_rate_limiter(settings: Settings = Depends(get_settings)) -> LoginRateLimiter:
-    return LoginRateLimiter(redis_url=settings.redis_url)
+    return _rate_limiter_for(settings.redis_url)
 
 
 def get_token_manager(settings: Settings = Depends(get_settings)) -> TokenManager:
@@ -295,8 +305,11 @@ def logout(
 async def forgot_password(
     payload: ForgotPasswordRequest,
     auth_service: AuthService = Depends(get_auth_service),
+    settings: Settings = Depends(get_settings),
 ) -> MessageResponse:
-    await auth_service.request_password_reset(payload.email)
+    await auth_service.request_password_reset(
+        payload.email, reset_base_url=f"{settings.web_base_url}/reset-password"
+    )
     return MessageResponse(
         message="Se o e-mail estiver cadastrado, um link de recuperação será enviado."
     )

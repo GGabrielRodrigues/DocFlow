@@ -1,29 +1,48 @@
-FROM python:3.12-slim
+# Imagem única do backend: API (FastAPI/Uvicorn) e workers Celery (io, cpu, ai).
+# O Terraform (infra/apps/modules/server) escolhe o processo pelo `command`.
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    POETRY_NO_INTERACTION=1 \
-    POETRY_VIRTUALENVS_CREATE=false \
-    PYTHONPATH=/app/src
+FROM python:3.12-slim AS builder
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    POETRY_VIRTUALENVS_IN_PROJECT=true \
+    POETRY_NO_INTERACTION=1
+
+RUN pip install "poetry==2.5.2"
 
 WORKDIR /app
 
-COPY pyproject.toml poetry.lock ./
-RUN pip install --no-cache-dir "poetry==2.5.2" \
-    && poetry install --only main --no-root --no-ansi
+# Dependências primeiro, para aproveitar o cache de camadas.
+COPY pyproject.toml poetry.lock README.md ./
+RUN poetry install --only main --no-root
 
-COPY . .
-RUN poetry install --only main --no-ansi \
-    && groupadd --system docflow \
-    && useradd --system --gid docflow --home-dir /app docflow \
-    && chown -R docflow:docflow /app
+COPY src ./src
+RUN poetry install --only main
+
+
+FROM python:3.12-slim AS runtime
+
+# ffprobe/ffmpeg: validação de metadados (WK-02) e compressão de vídeo.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN groupadd --system docflow && useradd --system --gid docflow --home /app docflow
+
+WORKDIR /app
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+COPY --from=builder /app/.venv ./.venv
+COPY --from=builder /app/src ./src
+COPY alembic.ini ./
+COPY alembic ./alembic
 
 USER docflow
 
 EXPOSE 8000
 
-CMD ["uvicorn", "docflow.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Padrão: API. Antes de subir, aplica as migrações pendentes (idempotente).
+CMD ["sh", "-c", "alembic upgrade head && uvicorn docflow.main:app --host 0.0.0.0 --port 8000"]

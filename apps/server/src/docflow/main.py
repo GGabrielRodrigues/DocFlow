@@ -66,6 +66,7 @@ def create_app(
             access_key=app_settings.storage_access_key,
             secret_key=app_settings.storage_secret_key,
             region=app_settings.storage_region,
+            public_endpoint=app_settings.storage_public_endpoint,
         )
     app.include_router(
         create_api_router(

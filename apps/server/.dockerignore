@@ -1,11 +1,13 @@
-.coverage
+.venv/
+.mypy_cache/
 .pytest_cache/
 .ruff_cache/
-.mypy_cache/
-.venv/
+.import_linter_cache/
+.coverage
 __pycache__/
 *.py[cod]
 *.db
-tests/
 .env*
 .git/
+tests/
+docs/

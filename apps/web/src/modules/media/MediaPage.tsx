@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { Icon } from "@/components/Icon"
 
@@ -36,6 +36,8 @@ import {
 
 import { useMediaRealtime } from "./media-realtime"
 
+import { triggerBrowserDownload, type MediaUrlPurpose } from "./media-api"
+
 import type { MultipartUploadTransport } from "./multipart-upload"
 
 const STATUS_FILTERS: ("Todos" | MediaStatus)[] = [
@@ -67,6 +69,8 @@ export interface MediaPageProps {
 
   uploadTransport?: MultipartUploadTransport
 
+  readMediaDuration?: (file: File) => Promise<number | null>
+
   onNavigate: (page: Page) => void
 
   onUpload?: (mediaItem: MediaItem) => void
@@ -90,6 +94,15 @@ export interface MediaPageProps {
   onRefresh?: () => void
 
   onNotify?: (message: string) => void
+
+  /**
+   * Resolve a URL assinada (pré-visualização ou download). Sem ela, usa o `mock-api`.
+   * Com a API real, o download é disparado no navegador a partir da URL retornada.
+   */
+  resolveMediaUrl?: (
+    item: MediaItem,
+    purpose: MediaUrlPurpose,
+  ) => Promise<string>
 }
 
 export function MediaPage({
@@ -104,6 +117,8 @@ export function MediaPage({
   pollIntervalMs = 2500,
 
   uploadTransport,
+
+  readMediaDuration,
 
   onNavigate,
 
@@ -128,6 +143,8 @@ export function MediaPage({
   onRefresh,
 
   onNotify,
+
+  resolveMediaUrl,
 }: MediaPageProps) {
   const [query, setQuery] = useState("")
 
@@ -149,6 +166,42 @@ export function MediaPage({
   const [previewMedia, setPreviewMedia] = useState<MediaItem | null>(null)
 
   const [deleteTarget, setDeleteTarget] = useState<MediaItem | null>(null)
+
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+
+  const [previewError, setPreviewError] = useState("")
+
+  const getMediaUrl = async (
+    item: MediaItem,
+    purpose: MediaUrlPurpose,
+  ): Promise<string> =>
+    resolveMediaUrl
+      ? resolveMediaUrl(item, purpose)
+      : docflowApi.getSignedMediaUrl(currentUser, item.id, purpose)
+
+  useEffect(() => {
+    setPreviewUrl(null)
+    setPreviewError("")
+    if (!previewMedia) return
+    let active = true
+    getMediaUrl(previewMedia, "preview")
+      .then((url) => {
+        if (active) setPreviewUrl(url)
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setPreviewError(
+            error instanceof Error
+              ? error.message
+              : "Não foi possível carregar a pré-visualização.",
+          )
+        }
+      })
+    return () => {
+      active = false
+    }
+    // getMediaUrl depende só de props estáveis durante a pré-visualização.
+  }, [previewMedia])
 
   const isAdmin = currentUser.role === "Administrador da instituição"
 
@@ -214,18 +267,21 @@ export function MediaPage({
     return isAdmin || item.uploadedBy === currentUser.id
   }
 
-  const handleDownload = (item: MediaItem) => {
-    const signedUrl = docflowApi.getSignedMediaUrl(
-      currentUser,
-
-      item.id,
-
-      "download",
-    )
-
-    onDownload?.(item, signedUrl)
-
-    onNotify?.(`Download iniciado: "${item.fileName}".`)
+  const handleDownload = async (item: MediaItem) => {
+    try {
+      const signedUrl = await getMediaUrl(item, "download")
+      if (resolveMediaUrl) {
+        triggerBrowserDownload(signedUrl, item.fileName)
+      }
+      onDownload?.(item, signedUrl)
+      onNotify?.(`Download iniciado: "${item.fileName}".`)
+    } catch (error) {
+      onNotify?.(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível gerar o link de download.",
+      )
+    }
   }
 
   return (
@@ -656,6 +712,11 @@ export function MediaPage({
           onClose={() => setPreviewMedia(null)}
         >
           <div className="media-preview">
+            {previewError && (
+              <div className="form-alert" role="alert">
+                {previewError}
+              </div>
+            )}
             {(previewMedia.kind ||
               inferMediaKind(previewMedia.fileName, previewMedia.mimeType)) ===
             "Áudio" ? (
@@ -663,13 +724,7 @@ export function MediaPage({
                 controls
                 className="media-preview__audio"
                 aria-label={`Player de áudio de ${previewMedia.title}`}
-                src={docflowApi.getSignedMediaUrl(
-                  currentUser,
-
-                  previewMedia.id,
-
-                  "preview",
-                )}
+                src={previewUrl ?? undefined}
               >
                 Seu navegador não suporta reprodução de áudio.
               </audio>
@@ -678,13 +733,7 @@ export function MediaPage({
                 controls
                 className="media-preview__player"
                 aria-label={`Player de vídeo de ${previewMedia.title}`}
-                src={docflowApi.getSignedMediaUrl(
-                  currentUser,
-
-                  previewMedia.id,
-
-                  "preview",
-                )}
+                src={previewUrl ?? undefined}
               >
                 Seu navegador não suporta reprodução de vídeo.
               </video>
@@ -763,6 +812,7 @@ export function MediaPage({
         <MultipartUploadModal
           currentUser={currentUser}
           transport={uploadTransport}
+          readDuration={readMediaDuration}
           onCompleted={(mediaItem) => onUpload?.(mediaItem)}
           onClose={() => setUploadModalOpen(false)}
           onNotify={onNotify}
