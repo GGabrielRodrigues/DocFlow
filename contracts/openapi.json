@@ -1496,7 +1496,7 @@
             "description": "Filtro de instituição (deve coincidir com o tenant autenticado)"
           },
           {
-            "name": "X-Institution-ID",
+            "name": "Authorization",
             "in": "header",
             "required": false,
             "schema": {
@@ -1508,23 +1508,7 @@
                   "type": "null"
                 }
               ],
-              "title": "X-Institution-Id"
-            }
-          },
-          {
-            "name": "X-Tenant-ID",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
+              "title": "Authorization"
             }
           }
         ],
@@ -1535,79 +1519,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PaginatedAuditLogsResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "audit"
-        ],
-        "summary": "Registra um novo evento na trilha de auditoria",
-        "operationId": "record_audit_log_api_v1_audit_post",
-        "parameters": [
-          {
-            "name": "X-Institution-ID",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Institution-Id"
-            }
-          },
-          {
-            "name": "X-Tenant-ID",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecordAuditLogRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuditLogItemResponse"
                 }
               }
             }
@@ -1643,7 +1554,7 @@
             }
           },
           {
-            "name": "X-Institution-ID",
+            "name": "Authorization",
             "in": "header",
             "required": false,
             "schema": {
@@ -1655,23 +1566,7 @@
                   "type": "null"
                 }
               ],
-              "title": "X-Institution-Id"
-            }
-          },
-          {
-            "name": "X-Tenant-ID",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Tenant-Id"
+              "title": "Authorization"
             }
           }
         ],
@@ -6755,62 +6650,6 @@
           "request_id"
         ],
         "title": "ReadinessResponse"
-      },
-      "RecordAuditLogRequest": {
-        "properties": {
-          "action": {
-            "type": "string",
-            "title": "Action"
-          },
-          "resource_type": {
-            "type": "string",
-            "title": "Resource Type"
-          },
-          "user_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "User Id"
-          },
-          "resource_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resource Id"
-          },
-          "details": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Details"
-          },
-          "ip_address": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ip Address"
-          }
-        },
-        "type": "object",
-        "required": [
-          "action",
-          "resource_type"
-        ],
-        "title": "RecordAuditLogRequest"
       },
       "RefreshRequest": {
         "properties": {

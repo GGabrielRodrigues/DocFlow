@@ -130,6 +130,23 @@ export interface components {
       expected_version_number: number
       justification: string
     }
+    DocumentReviewFinding: {
+      category: "INCONSISTENCY" | "ORTHOGRAPHY" | "TEMPLATE_DIVERGENCE"
+      severity: "LOW" | "MEDIUM" | "HIGH"
+      location: string
+      issue: string
+      suggestion: string
+      evidence: string
+    }
+    DocumentReviewRequest: {
+      expected_version_number: number
+    }
+    DocumentReviewResponse: {
+      summary: string
+      findings: components["schemas"]["DocumentReviewFinding"][]
+      document_id: string
+      version_number: number
+    }
     DocumentStateChangeRequest: {
       expected_version_number: number
     }
@@ -326,14 +343,6 @@ export interface components {
       status: string
       checks: Record<string, string>
       request_id: string
-    }
-    RecordAuditLogRequest: {
-      action: string
-      resource_type: string
-      user_id?: string | null
-      resource_id?: string | null
-      details?: Record<string, unknown>
-      ip_address?: string | null
     }
     RefreshRequest: {
       refresh_token: string
@@ -1067,8 +1076,7 @@ export interface operations {
         institution_id?: string | null
       }
       header?: {
-        "X-Institution-ID"?: string | null
-        "X-Tenant-ID"?: string | null
+        Authorization?: string | null
       }
     }
     requestBody?: never
@@ -1085,39 +1093,13 @@ export interface operations {
       }
     }
   }
-  record_audit_log_api_v1_audit_post: {
-    parameters: {
-      header?: {
-        "X-Institution-ID"?: string | null
-        "X-Tenant-ID"?: string | null
-      }
-    }
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["RecordAuditLogRequest"]
-      }
-    }
-    responses: {
-      "201": {
-        content: {
-          "application/json": components["schemas"]["AuditLogItemResponse"]
-        }
-      }
-      "422": {
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"]
-        }
-      }
-    }
-  }
   get_audit_log_api_v1_audit__log_id__get: {
     parameters: {
       path: {
         log_id: string
       }
       header?: {
-        "X-Institution-ID"?: string | null
-        "X-Tenant-ID"?: string | null
+        Authorization?: string | null
       }
     }
     requestBody?: never
@@ -1922,6 +1904,33 @@ export interface operations {
       }
     }
   }
+  review_document_api_v1_documents__document_id__review_post: {
+    parameters: {
+      path: {
+        document_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentReviewRequest"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentReviewResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
   complete_document_field_api_v1_documents__document_id__fields__field_key__patch: {
     parameters: {
       path: {
@@ -2228,7 +2237,6 @@ export interface paths {
   }
   "/api/v1/audit": {
     get: operations["list_audit_logs_api_v1_audit_get"]
-    post: operations["record_audit_log_api_v1_audit_post"]
   }
   "/api/v1/audit/{log_id}": {
     get: operations["get_audit_log_api_v1_audit__log_id__get"]
@@ -2315,6 +2323,9 @@ export interface paths {
     get: operations["get_document_endpoint_api_v1_documents__document_id__get"]
     patch: operations["update_document_api_v1_documents__document_id__patch"]
   }
+  "/api/v1/documents/{document_id}/review": {
+    post: operations["review_document_api_v1_documents__document_id__review_post"]
+  }
   "/api/v1/documents/{document_id}/fields/{field_key}": {
     patch: operations["complete_document_field_api_v1_documents__document_id__fields__field_key__patch"]
   }
@@ -2363,6 +2374,9 @@ export type DocumentListResponse = components["schemas"]["DocumentListResponse"]
 export type DocumentPatchRequest = components["schemas"]["DocumentPatchRequest"]
 export type DocumentRestoreRequest = components["schemas"]["DocumentRestoreRequest"]
 export type DocumentReturnRequest = components["schemas"]["DocumentReturnRequest"]
+export type DocumentReviewFinding = components["schemas"]["DocumentReviewFinding"]
+export type DocumentReviewRequest = components["schemas"]["DocumentReviewRequest"]
+export type DocumentReviewResponse = components["schemas"]["DocumentReviewResponse"]
 export type DocumentStateChangeRequest = components["schemas"]["DocumentStateChangeRequest"]
 export type DocumentStatus = components["schemas"]["DocumentStatus"]
 export type DocumentVersionListResponse = components["schemas"]["DocumentVersionListResponse"]
@@ -2393,7 +2407,6 @@ export type PaginatedUsersResponse = components["schemas"]["PaginatedUsersRespon
 export type PresignPartsRequest = components["schemas"]["PresignPartsRequest"]
 export type PresignPartsResponse = components["schemas"]["PresignPartsResponse"]
 export type ReadinessResponse = components["schemas"]["ReadinessResponse"]
-export type RecordAuditLogRequest = components["schemas"]["RecordAuditLogRequest"]
 export type RefreshRequest = components["schemas"]["RefreshRequest"]
 export type RegistrationRequest = components["schemas"]["RegistrationRequest"]
 export type RegistrationResponse = components["schemas"]["RegistrationResponse"]
