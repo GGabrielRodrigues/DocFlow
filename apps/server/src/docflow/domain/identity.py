@@ -135,3 +135,53 @@ class InstitutionRegistration:
             password_hash=_hash_password(password),
         )
         return cls(institution=institution, administrator=administrator)
+
+
+INSTITUTION_PROFILE_FIELDS = ("name", "email", "phone", "address")
+_PROFILE_MAX_LENGTH = {"name": 255, "email": 320, "phone": 50, "address": 500}
+
+
+@dataclass(frozen=True, slots=True)
+class InstitutionProfileChanges:
+    """Alteração dos dados cadastrais da instituição (RF-01).
+
+    Só nome, e-mail, telefone e endereço podem mudar: CNPJ e tipo são imutáveis.
+    `values` traz apenas os campos informados, já normalizados; telefone e endereço
+    vazios (ou `None`) limpam o valor, enquanto nome e e-mail são obrigatórios.
+    """
+
+    values: dict[str, str | None]
+
+    @classmethod
+    def create(cls, fields: dict[str, str | None]) -> InstitutionProfileChanges:
+        unknown = set(fields) - set(INSTITUTION_PROFILE_FIELDS)
+        if unknown:
+            raise DomainValidationError(
+                "Somente nome, e-mail, telefone e endereço da instituição podem ser alterados"
+            )
+        values: dict[str, str | None] = {}
+        for field_name, raw in fields.items():
+            value = raw.strip() if raw is not None else None
+            if field_name == "name":
+                if not value:
+                    raise DomainValidationError("Nome da instituição é obrigatório")
+            elif field_name == "email":
+                if not value:
+                    raise DomainValidationError("E-mail da instituição é obrigatório")
+                value = _normalize_email(value)
+            else:
+                value = value or None
+            if value is not None and len(value) > _PROFILE_MAX_LENGTH[field_name]:
+                raise DomainValidationError(
+                    f"O campo {field_name} excede {_PROFILE_MAX_LENGTH[field_name]} caracteres"
+                )
+            values[field_name] = value
+        return cls(values=values)
+
+    def diff(self, current: dict[str, str | None]) -> dict[str, dict[str, str | None]]:
+        """Campos que realmente mudam, no formato `{campo: {"from": ..., "to": ...}}`."""
+        return {
+            field_name: {"from": current.get(field_name), "to": value}
+            for field_name, value in self.values.items()
+            if current.get(field_name) != value
+        }

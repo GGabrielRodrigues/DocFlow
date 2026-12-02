@@ -199,6 +199,18 @@ export interface components {
     HTTPValidationError: {
       detail?: components["schemas"]["ValidationError"][]
     }
+    InstitutionDetailResponse: {
+      id: string
+      name: string
+      institution_type: string
+      cnpj: string
+      email: string
+      phone: string | null
+      address: string | null
+      ai_processing_enabled: boolean
+      allow_author_self_approval: boolean
+      created_at: string
+    }
     InstitutionMeResponse: {
       id: string
       name: string
@@ -208,6 +220,12 @@ export interface components {
       phone?: string | null
       address?: string | null
       created_at: string
+    }
+    InstitutionProfileUpdate: {
+      name?: string | null
+      email?: string | null
+      phone?: string | null
+      address?: string | null
     }
     InstitutionRegistrationData: {
       name: string
@@ -668,6 +686,50 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["DocumentApprovalPolicyResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  get_institution_api_v1_institution_get: {
+    parameters: {
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["InstitutionDetailResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  update_institution_api_v1_institution_patch: {
+    parameters: {
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InstitutionProfileUpdate"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["InstitutionDetailResponse"]
         }
       }
       "422": {
@@ -2191,6 +2253,10 @@ export interface paths {
     get: operations["get_document_approval_policy_api_v1_institutions_document_approval_policy_get"]
     patch: operations["update_document_approval_policy_api_v1_institutions_document_approval_policy_patch"]
   }
+  "/api/v1/institution": {
+    get: operations["get_institution_api_v1_institution_get"]
+    patch: operations["update_institution_api_v1_institution_patch"]
+  }
   "/api/v1/media/uploads/init": {
     post: operations["init_upload_api_v1_media_uploads_init_post"]
   }
@@ -2384,7 +2450,9 @@ export type DocumentVersionResponse = components["schemas"]["DocumentVersionResp
 export type DocumentVersionSummary = components["schemas"]["DocumentVersionSummary"]
 export type ForgotPasswordRequest = components["schemas"]["ForgotPasswordRequest"]
 export type HTTPValidationError = components["schemas"]["HTTPValidationError"]
+export type InstitutionDetailResponse = components["schemas"]["InstitutionDetailResponse"]
 export type InstitutionMeResponse = components["schemas"]["InstitutionMeResponse"]
+export type InstitutionProfileUpdate = components["schemas"]["InstitutionProfileUpdate"]
 export type InstitutionRegistrationData = components["schemas"]["InstitutionRegistrationData"]
 export type InstitutionResponse = components["schemas"]["InstitutionResponse"]
 export type JobListResponse = components["schemas"]["JobListResponse"]

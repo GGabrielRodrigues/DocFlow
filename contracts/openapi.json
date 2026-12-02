@@ -254,6 +254,112 @@
         }
       }
     },
+    "/api/v1/institution": {
+      "get": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Consulta os dados da instituição do usuário autenticado",
+        "operationId": "get_institution_api_v1_institution_get",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstitutionDetailResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Atualiza nome, e-mail, telefone e endereço da instituição (CNPJ e tipo imutáveis)",
+        "operationId": "update_institution_api_v1_institution_patch",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstitutionProfileUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstitutionDetailResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/media/uploads/init": {
       "post": {
         "tags": [
@@ -5744,6 +5850,83 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "InstitutionDetailResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "institution_type": {
+            "type": "string",
+            "title": "Institution Type"
+          },
+          "cnpj": {
+            "type": "string",
+            "title": "Cnpj"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "ai_processing_enabled": {
+            "type": "boolean",
+            "title": "Ai Processing Enabled",
+            "description": "Consentimento institucional para processamento por IA em nuvem (RN-15)"
+          },
+          "allow_author_self_approval": {
+            "type": "boolean",
+            "title": "Allow Author Self Approval",
+            "description": "Se o autor pode aprovar o próprio documento (RN-07)"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "institution_type",
+          "cnpj",
+          "email",
+          "phone",
+          "address",
+          "ai_processing_enabled",
+          "allow_author_self_approval",
+          "created_at"
+        ],
+        "title": "InstitutionDetailResponse",
+        "description": "Dados da instituição do usuário autenticado (`GET/PATCH /api/v1/institution`)."
+      },
       "InstitutionMeResponse": {
         "properties": {
           "id": {
@@ -5804,6 +5987,64 @@
           "created_at"
         ],
         "title": "InstitutionMeResponse"
+      },
+      "InstitutionProfileUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 320
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone",
+            "description": "Vazio ou `null` limpa"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address",
+            "description": "Vazio ou `null` limpa"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "InstitutionProfileUpdate",
+        "description": "Campos editáveis pelo administrador; CNPJ e tipo são imutáveis (campos extras geram 422)."
       },
       "InstitutionRegistrationData": {
         "properties": {

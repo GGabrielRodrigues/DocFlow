@@ -133,8 +133,9 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 | `POST` | `/api/v1/auth/forgot-password` | Pública | Envia link com token de uso único por e-mail para redefinir senha. |
 | `POST` | `/api/v1/auth/reset-password` | Pública | Redefine a senha usando o token recebido por e-mail. |
 | `GET` | `/api/v1/auth/me` | Autenticado | Retorna os dados do usuário logado e da sua instituição. |
-| `GET` | `/api/v1/institution` | Autenticado | Consulta dados cadastrais, política de retenção, provedores IA habilitados e uso/cotas da instituição. |
-| `PATCH` | `/api/v1/institution` | `ADMIN` | Atualiza dados cadastrais da instituição, prazo de retenção e consentimento de IA em nuvem (`RN-14`, `RN-15`). |
+| `GET` | `/api/v1/institution` | Autenticado | Consulta os dados cadastrais da instituição do usuário (`id`, `name`, `institution_type`, `cnpj`, `email`, `phone`, `address`, `created_at`), o consentimento de IA em nuvem (`ai_processing_enabled`, `RN-15`) e a política de autoaprovação (`allow_author_self_approval`, `RN-07`). Política de retenção e uso/cotas ainda não expostos. |
+| `PATCH` | `/api/v1/institution` | `ADMIN` | Atualiza parcialmente `name`, `email`, `phone` e `address` (`RF-01`); `phone`/`address` vazios ou `null` limpam o valor. `cnpj` e `institution_type` são imutáveis: qualquer campo fora da lista retorna `422`. Registra `institution_update` na auditoria com o diff. Consentimento de IA e autoaprovação têm rotas próprias. |
+| `PATCH` | `/api/v1/institutions/ai-processing-consent` | `ADMIN` | Liga/desliga o consentimento institucional para processamento por IA em nuvem (`{"enabled": bool}`, `RN-15`); auditado. O estado atual é lido em `GET /api/v1/institution`. |
 | `GET` | `/api/v1/users` | `ADMIN` | Lista usuários da instituição (paginado, filtro por `role` e `status`). |
 | `POST` | `/api/v1/users` | `ADMIN` | Cria/convida novo usuário na instituição (`RF-03`). |
 | `PATCH` | `/api/v1/users/{user_id}` | `ADMIN` | Edita nome, perfil (`ADMIN`/`EMPLOYEE`) ou status (`ACTIVE`/`INACTIVE`, impedindo desativar o último `ADMIN`, `RN-02`). |
