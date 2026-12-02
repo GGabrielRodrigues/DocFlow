@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from docflow.application.email_service import EmailNotificationService
+from docflow.domain.audit import AuditAction, AuditResourceType
 from docflow.domain.auth import (
     AuthenticationError,
     AuthTokens,
@@ -21,7 +22,7 @@ from docflow.infra.auth.hasher import PasswordHasher, default_hasher
 from docflow.infra.auth.rate_limiter import LoginRateLimiter
 from docflow.infra.auth.redis_session import RedisSessionStore
 from docflow.infra.auth.tokens import TokenManager
-from docflow.infra.database.models import InstitutionModel, UserModel
+from docflow.infra.database.models import AuditLogModel, InstitutionModel, UserModel
 
 logger = logging.getLogger("docflow.auth.service")
 
@@ -64,14 +65,34 @@ class AuthService:
         stmt = select(UserModel).where(UserModel.email == normalized_email)
         user = self.session.scalar(stmt)
 
-        if user is None or not self.hasher.verify(password, user.password_hash):
+        if user is None:
             self.rate_limiter.record_failure(rate_key)
+            # Sem usuário não há instituição (tenant) a quem atribuir o evento: gravar na
+            # trilha de outra instituição vazaria a tentativa. Fica só no log da aplicação,
+            # sem o e-mail digitado.
+            logger.warning("Falha de login para e-mail não cadastrado (ip=%s)", client_ip)
+            raise InvalidCredentialsError("Credenciais inválidas.")
+
+        if not self.hasher.verify(password, user.password_hash):
+            self.rate_limiter.record_failure(rate_key)
+            self._record_auth_event(
+                AuditAction.AUTH_LOGIN_FAILED,
+                user,
+                client_ip,
+                details={"reason": "invalid_credentials"},
+            )
             raise InvalidCredentialsError("Credenciais inválidas.")
 
         # Valida RN-04: Usuário com status != 'ACTIVE' NÃO pode autenticar
         try:
             validate_user_active(user.status)
         except InactiveUserError:
+            self._record_auth_event(
+                AuditAction.AUTH_LOGIN_FAILED,
+                user,
+                client_ip,
+                details={"reason": "inactive_user"},
+            )
             raise
 
         # Sucesso no login: reseta tentativas falhas
@@ -92,6 +113,7 @@ class AuthService:
             "email": user.email,
         }
         self.session_store.store_refresh_token(refresh_token, session_data)
+        self._record_auth_event(AuditAction.AUTH_LOGIN_SUCCEEDED, user, client_ip)
 
         return AuthTokens(
             access_token=access_token,
@@ -138,9 +160,47 @@ class AuthService:
             expires_in=self.token_manager.access_token_expire_minutes * 60,
         )
 
-    def logout(self, refresh_token: str | None = None) -> None:
+    def logout(
+        self,
+        refresh_token: str | None = None,
+        *,
+        user: UserModel | None = None,
+        client_ip: str | None = None,
+    ) -> None:
         if refresh_token:
             self.session_store.revoke_refresh_token(refresh_token)
+        if user is not None:
+            self._record_auth_event(
+                AuditAction.AUTH_LOGGED_OUT,
+                user,
+                client_ip,
+                details={"refresh_token_revoked": bool(refresh_token)},
+            )
+
+    def _record_auth_event(
+        self,
+        action: AuditAction,
+        user: UserModel,
+        client_ip: str | None,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        """Grava o evento na trilha da instituição do usuário, sem senha nem e-mail.
+
+        O commit é imediato: no login com falha a requisição termina em erro e a sessão
+        da requisição seria desfeita, levando o evento junto.
+        """
+        self.session.add(
+            AuditLogModel(
+                institution_id=user.institution_id,
+                user_id=user.id,
+                action=action.value,
+                resource_type=AuditResourceType.AUTH.value,
+                resource_id=user.id,
+                details=details or {},
+                ip_address=client_ip,
+            )
+        )
+        self.session.commit()
 
     async def request_password_reset(
         self,

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -11,8 +11,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from docflow.api.routers.auth import get_current_user
 from docflow.application.media import MediaUploadService, MetadataEnqueueError
 from docflow.application.media_access import can_access_media, latest_transcript_ids
+from docflow.domain.audit import AuditAction, AuditResourceType
 from docflow.domain.media import MediaValidationError, UploadRequest
-from docflow.infra.database.models import MediaModel, MediaShareModel, UserModel
+from docflow.infra.database.models import (
+    AuditLogModel,
+    MediaModel,
+    MediaShareModel,
+    UserModel,
+)
 from docflow.infra.storage import StorageError
 
 
@@ -107,6 +113,26 @@ def create_media_router(
             detail="Acesso à mídia negado",
         )
 
+    def media_audit_event(
+        action: AuditAction,
+        media: MediaModel,
+        current_user: UserModel,
+        request: Request,
+    ) -> AuditLogModel:
+        return AuditLogModel(
+            institution_id=media.institution_id,
+            user_id=current_user.id,
+            action=action.value,
+            resource_type=AuditResourceType.MEDIA.value,
+            resource_id=media.id,
+            details={
+                "filename": media.original_filename,
+                "content_type": media.content_type,
+                "size_bytes": media.size_bytes,
+            },
+            ip_address=request.client.host if request.client else None,
+        )
+
     def can_manage(media: MediaModel, current_user: UserModel) -> bool:
         return media.institution_id == current_user.institution_id and (
             media.author_id == current_user.id or current_user.role.upper() == "ADMIN"
@@ -175,6 +201,7 @@ def create_media_router(
     async def complete_upload(
         media_id: UUID,
         payload: CompleteUploadRequest,
+        request: Request,
         current_user: UserModel = Depends(get_current_user),
     ) -> UploadStatusResponse:
         session = upload_service.find(media_id)
@@ -192,6 +219,9 @@ def create_media_router(
             media = db.get(MediaModel, str(media_id))
             if media is not None:
                 media.status = completed.status
+                # O objeto já está no storage: o upload conta como concluído mesmo que a
+                # validação de metadados falhe depois (essa falha fica no status da mídia).
+                db.add(media_audit_event(AuditAction.MEDIA_UPLOADED, media, current_user, request))
                 db.commit()
         try:
             upload_service.enqueue_validation(media_id)
@@ -379,6 +409,7 @@ def create_media_router(
     @router.delete("/{media_id}", status_code=status.HTTP_204_NO_CONTENT)
     async def delete_media(
         media_id: UUID,
+        request: Request,
         current_user: UserModel = Depends(get_current_user),
     ) -> None:
         with session_factory() as db:
@@ -401,6 +432,7 @@ def create_media_router(
                     detail="Não foi possível excluir os arquivos da mídia",
                 ) from error
             db.query(MediaShareModel).filter(MediaShareModel.media_id == media.id).delete()
+            db.add(media_audit_event(AuditAction.MEDIA_DELETED, media, current_user, request))
             db.delete(media)
             db.commit()
 

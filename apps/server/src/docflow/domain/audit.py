@@ -6,6 +6,9 @@ from uuid import uuid4
 
 
 class AuditAction(StrEnum):
+    # Valores legados: nenhum caso de uso grava `login`, `logout`, `upload` nem `delete`
+    # (substituídos pelos eventos `auth.*` e `media.*` abaixo). Ficam no enum para não
+    # quebrar leituras e filtros de registros antigos.
     LOGIN = "login"
     LOGOUT = "logout"
     UPLOAD = "upload"
@@ -18,6 +21,19 @@ class AuditAction(StrEnum):
     USER_CREATE = "user_create"
     USER_UPDATE = "user_update"
     INSTITUTION_UPDATE = "institution_update"
+    # Eventos no padrão `recurso.acao`, como `document.*`, `transcript.*` e `institution.*`.
+    AUTH_LOGIN_SUCCEEDED = "auth.login_succeeded"
+    AUTH_LOGIN_FAILED = "auth.login_failed"
+    AUTH_LOGGED_OUT = "auth.logged_out"
+    MEDIA_UPLOADED = "media.uploaded"
+    MEDIA_DELETED = "media.deleted"
+
+
+class AuditResourceType(StrEnum):
+    """`resource_type` dos eventos de autenticação e mídia (BE-29)."""
+
+    AUTH = "auth"
+    MEDIA = "media"
 
 
 class AuditLogImmutableError(Exception):
