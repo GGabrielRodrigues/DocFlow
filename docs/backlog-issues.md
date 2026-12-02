@@ -671,8 +671,11 @@ Dashboard e busca: em modo API, `ApiDashboardPage` usa `GET /dashboard/summary` 
 
 ### FE-23 · Integração da compressão de vídeo com a API `[M4][frontend][feature][S]`
 Cobre RF-08, RN-18. Depende de WK-09, BE-27. As telas da FE-10 foram entregues sobre `mock-api`; em modo API a compressão está oculta.
-- [ ] Solicitar compressão por perfil e acompanhar o job por polling, com cancelar/reprocessar
-- [ ] Comparativo antes/depois e download da nova mídia pela API
+- [x] Solicitar compressão por perfil (`POST /media/{id}/compress` com `Idempotency-Key`) e acompanhar o job por polling (`GET /jobs/{id}`; a lista inicial vem de `GET /jobs?job_type=VIDEO_COMPRESSION`), com cancelar/reprocessar (`/jobs/{id}/cancel` e `/reprocess`); erros da API pelo tratamento global (`ApiProblemError`)
+- [x] Comparativo antes/depois (campo `compression` do `Job`) e download da nova mídia pela API (URL assinada de `GET /media/{output_media_id}`); ao concluir, a biblioteca é recarregada e a nova mídia aparece nela
+- [x] Modo `mock` inalterado; o botão "Comprimir vídeo" do cabeçalho só aparece quando a compressão está disponível
+
+Limitações: o job não expõe o solicitante (a coluna fica sem autor); a tela não sabe o codec da mídia, então um "vídeo" sem faixa de vídeo só é recusado pela API (`422`, exibido com `request_id`).
 ---
 
 # Resumo

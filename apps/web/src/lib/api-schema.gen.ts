@@ -41,6 +41,10 @@ export interface components {
     CompleteUploadRequest: {
       parts: Record<string, unknown>[]
     }
+    CompressionProfile: "LIGHT" | "HIGH_QUALITY" | "AUDIO_ONLY"
+    CompressionRequest: {
+      profile: components["schemas"]["CompressionProfile"]
+    }
     CreateJobRequest: {
       type: components["schemas"]["JobType"]
       media_id: string
@@ -323,6 +327,7 @@ export interface components {
       celery_task_id: string | null
       created_at: string
       updated_at: string
+      compression?: components["schemas"]["VideoCompressionDetails"] | null
     }
     JobState: "QUEUED" | "PROCESSING" | "COMPLETED" | "FAILED" | "CANCELED"
     JobType: "METADATA_EXTRACTION" | "VIDEO_COMPRESSION" | "TRANSCRIPTION" | "DOCUMENT_GENERATION" | "DOCUMENT_REVIEW" | "DOCUMENT_EXPORT"
@@ -359,6 +364,7 @@ export interface components {
       status: string
       created_at: string
       latest_transcript_id?: string | null
+      source_media_id?: string | null
       preview_url: string | null
       download_url: string | null
       expires_in: number
@@ -385,6 +391,7 @@ export interface components {
       status: string
       created_at: string
       latest_transcript_id?: string | null
+      source_media_id?: string | null
     }
     MediaShareRequest: {
       user_id: string
@@ -690,6 +697,13 @@ export interface components {
       type: string
       input?: unknown
       ctx?: Record<string, unknown>
+    }
+    VideoCompressionDetails: {
+      profile: components["schemas"]["CompressionProfile"]
+      original_size_bytes: number
+      output_media_id?: string | null
+      output_filename?: string | null
+      output_size_bytes?: number | null
     }
   }
 }
@@ -1677,6 +1691,34 @@ export interface operations {
       }
     }
   }
+  request_compression_api_v1_media__media_id__compress_post: {
+    parameters: {
+      path: {
+        media_id: string
+      }
+      header?: {
+        "Idempotency-Key"?: string | null
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CompressionRequest"]
+      }
+    }
+    responses: {
+      "202": {
+        content: {
+          "application/json": components["schemas"]["JobResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
   list_templates_api_v1_templates_get: {
     parameters: {
       query?: {
@@ -2589,6 +2631,9 @@ export interface paths {
   "/api/v1/media/{media_id}/transcribe": {
     post: operations["request_transcription_api_v1_media__media_id__transcribe_post"]
   }
+  "/api/v1/media/{media_id}/compress": {
+    post: operations["request_compression_api_v1_media__media_id__compress_post"]
+  }
   "/api/v1/templates": {
     get: operations["list_templates_api_v1_templates_get"]
     post: operations["create_template_api_v1_templates_post"]
@@ -2677,6 +2722,8 @@ export type AdministratorResponse = components["schemas"]["AdministratorResponse
 export type AuditLogItemResponse = components["schemas"]["AuditLogItemResponse"]
 export type CompleteDocumentFieldRequest = components["schemas"]["CompleteDocumentFieldRequest"]
 export type CompleteUploadRequest = components["schemas"]["CompleteUploadRequest"]
+export type CompressionProfile = components["schemas"]["CompressionProfile"]
+export type CompressionRequest = components["schemas"]["CompressionRequest"]
 export type CreateJobRequest = components["schemas"]["CreateJobRequest"]
 export type CreateTemplateRequest = components["schemas"]["CreateTemplateRequest"]
 export type CreateUserRequest = components["schemas"]["CreateUserRequest"]
@@ -2774,3 +2821,4 @@ export type UserMeResponse = components["schemas"]["UserMeResponse"]
 export type UserResponse = components["schemas"]["UserResponse"]
 export type UserStatus = components["schemas"]["UserStatus"]
 export type ValidationError = components["schemas"]["ValidationError"]
+export type VideoCompressionDetails = components["schemas"]["VideoCompressionDetails"]

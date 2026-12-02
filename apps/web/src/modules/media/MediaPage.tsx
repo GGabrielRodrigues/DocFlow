@@ -92,6 +92,9 @@ export interface MediaPageProps {
 
   onRetryCompressionJob?: (jobId: string) => void
 
+  /** Acompanhamento dos jobs de compressão pela API (FE-23); sem ela, `mock-api`. */
+  advanceCompressionJobs?: () => Promise<string[]>
+
   onDownload?: (mediaItem: MediaItem, signedUrl: string) => void
 
   onRefresh?: () => void
@@ -141,6 +144,8 @@ export function MediaPage({
   onCancelCompressionJob,
 
   onRetryCompressionJob,
+
+  advanceCompressionJobs,
 
   onDownload,
 
@@ -233,6 +238,7 @@ export function MediaPage({
     jobs: compressionJobs,
     institutionId: currentUser.institutionId,
     pollIntervalMs,
+    advance: advanceCompressionJobs,
     onRefresh: () => onRefresh?.(),
     onCompleted: (completedTitles) => {
       if (completedTitles.length === 1) {
@@ -296,16 +302,18 @@ export function MediaPage({
         description="Gerencie vídeos e áudios de reuniões, acompanhe o processamento em tempo real e pré-visualize gravações."
         action={
           <div className="form-actions">
-            <Button
-              variant="secondary"
-              icon="layers"
-              onClick={() => {
-                setCompressionModalMediaId(null)
-                setCompressionModalOpen(true)
-              }}
-            >
-              Comprimir vídeo
-            </Button>
+            {onRequestCompression && (
+              <Button
+                variant="secondary"
+                icon="layers"
+                onClick={() => {
+                  setCompressionModalMediaId(null)
+                  setCompressionModalOpen(true)
+                }}
+              >
+                Comprimir vídeo
+              </Button>
+            )}
             <Button
               variant="secondary"
               icon="mic"

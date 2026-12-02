@@ -60,6 +60,12 @@ export interface UseCompressionRealtimeOptions {
   pollIntervalMs?: number
   onRefresh: () => void
   onCompleted?: (completedTitles: string[]) => void
+  /**
+   * Avança/consulta os jobs e devolve os títulos concluídos. Sem ela, usa o
+   * `mock-api`; com a API (FE-23), consulta `GET /jobs/{id}` e só atualiza a
+   * biblioteca quando uma compressão termina (a nova mídia aparece nela).
+   */
+  advance?: () => string[] | Promise<string[]>
 }
 
 export interface UseCompressionRealtimeResult {
@@ -76,11 +82,15 @@ export function useCompressionRealtime({
   pollIntervalMs = 2500,
   onRefresh,
   onCompleted,
+  advance,
 }: UseCompressionRealtimeOptions): UseCompressionRealtimeResult {
   const onRefreshRef = useRef(onRefresh)
   const onCompletedRef = useRef(onCompleted)
+  const advanceRef = useRef(advance)
+  const pollingRef = useRef(false)
   onRefreshRef.current = onRefresh
   onCompletedRef.current = onCompleted
+  advanceRef.current = advance
 
   const activeCount = jobs.filter(
     (job) => job.status === "Na fila" || job.status === "Em processamento",
@@ -91,11 +101,28 @@ export function useCompressionRealtime({
     if (!hasActiveJobs || pollIntervalMs <= 0) return
 
     const timer = window.setInterval(() => {
-      const completedTitles = docflowApi.advanceCompressionJobs(institutionId)
-      onRefreshRef.current()
-      if (completedTitles.length > 0) {
-        onCompletedRef.current?.(completedTitles)
+      const customAdvance = advanceRef.current
+      if (!customAdvance) {
+        const completedTitles = docflowApi.advanceCompressionJobs(institutionId)
+        onRefreshRef.current()
+        if (completedTitles.length > 0) {
+          onCompletedRef.current?.(completedTitles)
+        }
+        return
       }
+      if (pollingRef.current) return
+      pollingRef.current = true
+      void Promise.resolve()
+        .then(customAdvance)
+        .then((completedTitles) => {
+          if (completedTitles.length === 0) return
+          onRefreshRef.current()
+          onCompletedRef.current?.(completedTitles)
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          pollingRef.current = false
+        })
     }, pollIntervalMs)
 
     return () => window.clearInterval(timer)

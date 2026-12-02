@@ -47,6 +47,7 @@ import { DocumentFormPage } from "@/modules/documents/DocumentFormPage"
 import { DocumentsPage } from "@/modules/documents/DocumentsPage"
 import { ValidationsPage } from "@/modules/documents/ValidationsPage"
 import { MediaPage } from "@/modules/media/MediaPage"
+import { useApiCompressionJobs } from "@/modules/media/compression-api"
 import {
   MEDIA_QUERY_KEY,
   fetchApiMedia,
@@ -346,6 +347,13 @@ export function AppShell() {
   }, [])
 
   const notify = (message: string) => setToast(message)
+
+  // FE-23: com a API, a compressão usa `POST /media/{id}/compress` e polling dos jobs.
+  const apiCompression = useApiCompressionJobs({
+    enabled: API_MODE && apiSession !== null,
+    media: mediaQuery.data,
+    onNotify: notify,
+  })
 
   const refreshStore = () => {
     queryClient.setQueryData(["docflow-store"], { ...docflowApi.getStore() })
@@ -870,7 +878,7 @@ export function AppShell() {
     (item) => item.institutionId === institution.id,
   )
   const scopedCompressionJobs = API_MODE
-    ? []
+    ? apiCompression.jobs
     : store.compressionJobs.filter(
         (item) => item.institutionId === institution.id,
       )
@@ -1118,7 +1126,7 @@ export function AppShell() {
                       : retryMediaJobMutation.mutate(mediaId)
                   }
                   // Com a API, a solicitação e o editor ficam na tela de transcrições
-                  // (FE-19); a compressão continua oculta até a FE-23.
+                  // (FE-19); a compressão usa a API desde a FE-23.
                   onRequestTranscription={
                     API_MODE
                       ? (mediaId) => {
@@ -1142,18 +1150,25 @@ export function AppShell() {
                   }
                   onRequestCompression={
                     API_MODE
-                      ? undefined
+                      ? apiCompression.request
                       : (mediaId, profile) =>
                           requestCompressionMutation.mutate({
                             mediaId,
                             profile,
                           })
                   }
-                  onCancelCompressionJob={(jobId) =>
-                    cancelCompressionJobMutation.mutate(jobId)
+                  onCancelCompressionJob={
+                    API_MODE
+                      ? apiCompression.cancel
+                      : (jobId) => cancelCompressionJobMutation.mutate(jobId)
                   }
-                  onRetryCompressionJob={(jobId) =>
-                    retryCompressionJobMutation.mutate(jobId)
+                  onRetryCompressionJob={
+                    API_MODE
+                      ? apiCompression.retry
+                      : (jobId) => retryCompressionJobMutation.mutate(jobId)
+                  }
+                  advanceCompressionJobs={
+                    API_MODE ? apiCompression.advance : undefined
                   }
                   onDownload={API_MODE ? undefined : () => refreshStore()}
                   onRefresh={API_MODE ? refreshApiMedia : refreshStore}
