@@ -1972,6 +1972,142 @@
         }
       }
     },
+    "/api/v1/transcripts": {
+      "get": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Lista transcrições acessíveis (paginado, filtro por mídia)",
+        "operationId": "list_transcripts_api_v1_transcripts_get",
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Media Id"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 255
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Busca pelo nome do arquivo da mídia",
+              "title": "Search"
+            },
+            "description": "Busca pelo nome do arquivo da mídia"
+          },
+          {
+            "name": "sort_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "created_at",
+                "updated_at"
+              ],
+              "type": "string",
+              "default": "created_at",
+              "title": "Sort By"
+            }
+          },
+          {
+            "name": "sort_order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "desc",
+              "title": "Sort Order"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedTranscriptsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/transcripts/{transcript_id}": {
       "get": {
         "tags": [
@@ -6494,6 +6630,18 @@
             "format": "date-time",
             "title": "Created At"
           },
+          "latest_transcript_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Transcript Id"
+          },
           "preview_url": {
             "anyOf": [
               {
@@ -6683,6 +6831,18 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "latest_transcript_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Transcript Id"
           }
         },
         "type": "object",
@@ -6794,6 +6954,42 @@
           "total_pages"
         ],
         "title": "PaginatedAuditLogsResponse"
+      },
+      "PaginatedTranscriptsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TranscriptSummaryResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total_pages": {
+            "type": "integer",
+            "title": "Total Pages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "total_pages"
+        ],
+        "title": "PaginatedTranscriptsResponse"
       },
       "PaginatedUsersResponse": {
         "properties": {
@@ -7912,6 +8108,63 @@
           "total_pages"
         ],
         "title": "TranscriptSegmentsResponse"
+      },
+      "TranscriptSummaryResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "media_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Media Id"
+          },
+          "media_filename": {
+            "type": "string",
+            "title": "Media Filename"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "speakers_count": {
+            "type": "integer",
+            "title": "Speakers Count"
+          },
+          "segments_count": {
+            "type": "integer",
+            "title": "Segments Count"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "media_id",
+          "media_filename",
+          "language",
+          "version",
+          "speakers_count",
+          "segments_count",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "TranscriptSummaryResponse"
       },
       "TranscriptionRequest": {
         "properties": {

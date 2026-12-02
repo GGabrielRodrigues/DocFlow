@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.routers.auth import get_current_user
 from docflow.application.media import MediaUploadService, MetadataEnqueueError
-from docflow.application.media_access import can_access_media
+from docflow.application.media_access import can_access_media, latest_transcript_ids
 from docflow.domain.media import MediaValidationError, UploadRequest
 from docflow.infra.database.models import MediaModel, MediaShareModel, UserModel
 from docflow.infra.storage import StorageError
@@ -68,6 +68,7 @@ class MediaResponse(BaseModel):
     validation_error: str | None = None
     status: str
     created_at: datetime
+    latest_transcript_id: UUID | None = None
 
 
 class MediaDetailResponse(MediaResponse):
@@ -88,6 +89,10 @@ class MediaShareRequest(BaseModel):
 class MediaShareResponse(BaseModel):
     media_id: UUID
     user_id: UUID
+
+
+def _optional_uuid(value: str | None) -> UUID | None:
+    return UUID(value) if value else None
 
 
 def create_media_router(
@@ -234,8 +239,14 @@ def create_media_router(
                 )
             ]
             paged = visible[offset : offset + limit]
+            latest = latest_transcript_ids(db, str(institution_id), (media.id for media in paged))
             return MediaListResponse(
-                items=[MediaResponse.model_validate(media) for media in paged],
+                items=[
+                    MediaResponse.model_validate(media).model_copy(
+                        update={"latest_transcript_id": _optional_uuid(latest.get(media.id))}
+                    )
+                    for media in paged
+                ],
                 total=len(visible),
             )
 
@@ -341,6 +352,7 @@ def create_media_router(
                         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                         detail="Storage temporariamente indisponível",
                     ) from error
+            latest = latest_transcript_ids(db, media.institution_id, [media.id])
             return MediaDetailResponse(
                 id=UUID(media.id),
                 institution_id=UUID(media.institution_id),
@@ -358,6 +370,7 @@ def create_media_router(
                 validation_error=media.validation_error,
                 status=media.status,
                 created_at=media.created_at,
+                latest_transcript_id=_optional_uuid(latest.get(media.id)),
                 preview_url=preview_url,
                 download_url=download_url,
                 expires_in=expires_in,
