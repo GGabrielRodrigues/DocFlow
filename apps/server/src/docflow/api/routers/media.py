@@ -117,7 +117,7 @@ def create_media_router(
         try:
             request = UploadRequest.create(**payload.model_dump())
             institution_id = UUID(current_user.institution_id)
-            session = upload_service.start(institution_id, request)
+            session = upload_service.start(institution_id, request, UUID(current_user.id))
         except MediaValidationError as error:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
@@ -153,7 +153,7 @@ def create_media_router(
         payload: PresignPartsRequest,
         current_user: UserModel = Depends(get_current_user),
     ) -> PresignPartsResponse:
-        session = upload_service.sessions.get(media_id)
+        session = upload_service.find(media_id)
         if session is None or session.institution_id != UUID(current_user.institution_id):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Upload não encontrado"
@@ -172,7 +172,7 @@ def create_media_router(
         payload: CompleteUploadRequest,
         current_user: UserModel = Depends(get_current_user),
     ) -> UploadStatusResponse:
-        session = upload_service.sessions.get(media_id)
+        session = upload_service.find(media_id)
         if session is None or session.institution_id != UUID(current_user.institution_id):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Upload não encontrado"
@@ -396,7 +396,7 @@ def create_media_router(
         media_id: UUID,
         current_user: UserModel = Depends(get_current_user),
     ) -> None:
-        session = upload_service.sessions.get(media_id)
+        session = upload_service.find(media_id)
         if session is None or session.institution_id != UUID(current_user.institution_id):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Upload não encontrado"

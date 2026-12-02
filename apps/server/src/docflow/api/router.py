@@ -17,6 +17,7 @@ from docflow.api.routers.transcripts import (
 from docflow.api.routers.users import router as users_router
 from docflow.application.media import CeleryMetadataValidationWorker, MediaUploadService
 from docflow.domain.ports.llm import LLMProvider
+from docflow.infra.database.upload_sessions import SqlAlchemyUploadSessionRepository
 from docflow.infra.storage import ObjectStorage, S3ObjectStorage
 
 
@@ -39,7 +40,12 @@ def create_api_router(
     router.include_router(
         create_media_router(
             session_factory,
-            MediaUploadService(storage, media_bucket, metadata_worker),
+            MediaUploadService(
+                storage,
+                media_bucket,
+                metadata_worker,
+                SqlAlchemyUploadSessionRepository(session_factory),
+            ),
         )
     )
     if celery_app is not None:

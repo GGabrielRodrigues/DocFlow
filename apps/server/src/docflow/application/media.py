@@ -1,13 +1,26 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID, uuid4
 
 from celery import Task
 
-from docflow.domain.media import UploadRequest
-from docflow.infra.storage import InMemoryObjectStorage, ObjectStorage
+from docflow.domain.media import UPLOAD_SESSION_TTL, UploadRequest, UploadSession
+from docflow.domain.ports.media_uploads import UploadSessionRepository
+from docflow.infra.storage import ObjectStorage, StorageError
+
+__all__ = [
+    "CeleryMetadataValidationWorker",
+    "InMemoryMetadataValidationWorker",
+    "InMemoryUploadSessionRepository",
+    "MediaUploadService",
+    "MetadataEnqueueError",
+    "MetadataValidationWorker",
+    "UploadSession",
+]
 
 
 class MetadataValidationWorker(Protocol):
@@ -37,14 +50,28 @@ class InMemoryMetadataValidationWorker:
         self.jobs.append(media_id)
 
 
-@dataclass(frozen=True, slots=True)
-class UploadSession:
-    media_id: UUID
-    institution_id: UUID
-    request: UploadRequest
-    upload_id: str
-    key: str
-    status: str = "UPLOADING"
+@dataclass(slots=True)
+class InMemoryUploadSessionRepository:
+    """Repositório em memória para testes unitários; a API usa o repositório SQL."""
+
+    sessions: dict[UUID, UploadSession] = field(default_factory=dict)
+
+    def add(self, session: UploadSession) -> None:
+        self.sessions[session.media_id] = session
+
+    def get(self, media_id: UUID) -> UploadSession | None:
+        return self.sessions.get(media_id)
+
+    def update_status(self, media_id: UUID, status: str) -> None:
+        session = self.sessions.get(media_id)
+        if session is not None:
+            self.sessions[media_id] = replace(session, status=status)
+
+    def delete(self, media_id: UUID) -> None:
+        self.sessions.pop(media_id, None)
+
+    def list_expired(self, now: datetime) -> list[UploadSession]:
+        return [session for session in self.sessions.values() if session.is_expired(now)]
 
 
 class MediaUploadService:
@@ -53,20 +80,49 @@ class MediaUploadService:
         storage: ObjectStorage,
         bucket: str = "media-raw",
         metadata_worker: MetadataValidationWorker | None = None,
+        sessions: UploadSessionRepository | None = None,
+        *,
+        session_ttl: timedelta = UPLOAD_SESSION_TTL,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.storage = storage
         self.bucket = bucket
-        self.sessions: dict[UUID, UploadSession] = {}
+        self.sessions: UploadSessionRepository = sessions or InMemoryUploadSessionRepository()
         self.metadata_worker = metadata_worker or InMemoryMetadataValidationWorker([])
+        self.session_ttl = session_ttl
+        self.clock = clock
 
-    def start(self, institution_id: UUID, request: UploadRequest) -> UploadSession:
+    def start(
+        self,
+        institution_id: UUID,
+        request: UploadRequest,
+        author_id: UUID | None = None,
+    ) -> UploadSession:
         media_id = uuid4()
         key = f"{institution_id}/{media_id}/{request.filename}"
         upload_id = self.storage.create_multipart_upload(
             bucket=self.bucket, key=key, content_type=request.content_type
         )
-        session = UploadSession(media_id, institution_id, request, upload_id, key)
-        self.sessions[media_id] = session
+        now = self.clock()
+        session = UploadSession(
+            media_id=media_id,
+            institution_id=institution_id,
+            request=request,
+            upload_id=upload_id,
+            key=key,
+            bucket=self.bucket,
+            author_id=author_id,
+            created_at=now,
+            expires_at=now + self.session_ttl,
+        )
+        self.sessions.add(session)
+        return session
+
+    def find(self, media_id: UUID) -> UploadSession | None:
+        """Devolve a sessão ativa; sessões expiradas contam como inexistentes."""
+        session = self.sessions.get(media_id)
+        if session is None or session.is_expired(self.clock()):
+            return None
         return session
 
     def presign_parts(self, media_id: UUID, part_numbers: list[int]) -> list[dict[str, object]]:
@@ -75,7 +131,7 @@ class MediaUploadService:
             {
                 "part_number": part_number,
                 "url": self.storage.presign_part(
-                    bucket=self.bucket,
+                    bucket=session.bucket,
                     key=session.key,
                     upload_id=session.upload_id,
                     part_number=part_number,
@@ -91,18 +147,10 @@ class MediaUploadService:
         if received_parts != expected_parts:
             raise ValueError("Todas as partes do upload devem ser informadas")
         self.storage.complete_multipart_upload(
-            bucket=self.bucket, key=session.key, upload_id=session.upload_id, parts=parts
+            bucket=session.bucket, key=session.key, upload_id=session.upload_id, parts=parts
         )
-        completed = UploadSession(
-            session.media_id,
-            session.institution_id,
-            session.request,
-            session.upload_id,
-            session.key,
-            "PROCESSING",
-        )
-        self.sessions[media_id] = completed
-        return completed
+        self.sessions.update_status(media_id, "PROCESSING")
+        return replace(session, status="PROCESSING")
 
     def enqueue_validation(self, media_id: UUID) -> None:
         self.metadata_worker.enqueue(media_id)
@@ -110,24 +158,32 @@ class MediaUploadService:
     def abort(self, media_id: UUID) -> None:
         session = self._get(media_id)
         self.storage.abort_multipart_upload(
-            bucket=self.bucket, key=session.key, upload_id=session.upload_id
+            bucket=session.bucket, key=session.key, upload_id=session.upload_id
         )
-        del self.sessions[media_id]
+        self.sessions.delete(media_id)
 
     def _get(self, media_id: UUID) -> UploadSession:
-        try:
-            return self.sessions[media_id]
-        except KeyError as error:
-            raise ValueError("Upload não encontrado") from error
+        session = self.find(media_id)
+        if session is None:
+            raise ValueError("Upload não encontrado")
+        return session
 
-    def cleanup_abandoned(self, *, older_than_hours: int = 24) -> int:
-        from datetime import timedelta
+    def cleanup_expired_sessions(self) -> list[UUID]:
+        """Descarta sessões expiradas e aborta no storage os multiparts ainda abertos.
 
-        abandoned: list[UUID] = []
-        for media_id in abandoned:
-            del self.sessions[media_id]
-        if not isinstance(self.storage, InMemoryObjectStorage):
-            return len(abandoned)
-        return self.storage.cleanup_expired(older_than=timedelta(hours=older_than_hours)) + len(
-            abandoned
-        )
+        Chamável pelo job agendado da WK-11; devolve os ``media_id`` descartados para que
+        o chamador marque as mídias que ficaram em ``UPLOADING``.
+        """
+        removed: list[UUID] = []
+        for session in self.sessions.list_expired(self.clock()):
+            if session.status == "UPLOADING":
+                try:
+                    self.storage.abort_multipart_upload(
+                        bucket=session.bucket, key=session.key, upload_id=session.upload_id
+                    )
+                except (StorageError, NotImplementedError):
+                    # A regra de ciclo de vida do bucket também descarta as partes órfãs.
+                    pass
+            self.sessions.delete(session.media_id)
+            removed.append(session.media_id)
+        return removed

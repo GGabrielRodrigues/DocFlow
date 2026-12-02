@@ -402,8 +402,8 @@ Cobre RF-08, RN-18. Depende de WK-09. O contrato prevê `POST /api/v1/media/{med
 
 ### BE-28 · Mídia: sessões de upload persistentes `[M1][backend][feature][S]`
 Cobre RF-05, RNF-03. As sessões de upload multipart ficam num dicionário em memória do processo da API: um deploy ou reinício no meio do envio perde a sessão e a retomada da FE-06 deixa de funcionar; também impede mais de uma réplica.
-- [ ] Persistir `upload_id`, partes e expiração no Postgres (ou Redis)
-- [ ] Retomada após reinício da API coberta por teste
+- [x] Persistir `upload_id`, partes e expiração no Postgres (ou Redis) — tabela `media_upload_sessions` (migração `0012_media_upload_sessions`), expiração de 24 h e `MediaUploadService.cleanup_expired_sessions()` para o job agendado da WK-11
+- [x] Retomada após reinício da API coberta por teste
 ---
 
 # 🔧 WORKERS (processamento assíncrono e IA)
