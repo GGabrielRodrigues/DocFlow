@@ -30,6 +30,7 @@ import type {
   Role,
   SaveTemplateInput,
   Store,
+  Template,
   User,
 } from "@/lib/types"
 import { ApiAuditPage } from "@/modules/admin/ApiAuditPage"
@@ -53,6 +54,16 @@ import {
   readMediaDurationSeconds,
 } from "@/modules/media/multipart-upload"
 import { TemplatesPage } from "@/modules/templates/TemplatesPage"
+import {
+  API_FIELD_FORMATS,
+  TEMPLATES_QUERY_KEY,
+  fetchApiTemplateVersions,
+  fetchApiTemplates,
+  saveApiTemplate,
+  templateVersionsQueryKey,
+  templatesQueryKey,
+  toggleApiTemplateStatus,
+} from "@/modules/templates/templates-api"
 import { TranscriptsPage } from "@/modules/transcripts/TranscriptsPage"
 
 interface NavItemConfig {
@@ -138,11 +149,12 @@ interface RequestCompressionInput {
 
 /**
  * Com a API real (padrão), autenticação, sessão e mídias vêm do backend (FE-18).
- * Os demais módulos (documentos, modelos, transcrições, usuários...) ainda usam o
+ * Os demais módulos (documentos, transcrições, usuários...) ainda usam o
  * `mock-api` em memória até serem integrados nas suas issues.
  */
 const API_MODE = !isMockDataSource()
 const EMPTY_MEDIA: MediaItem[] = []
+const EMPTY_TEMPLATES: Template[] = []
 
 function readResetTokenFromUrl(): string {
   if (typeof window === "undefined") return ""
@@ -220,6 +232,23 @@ export function AppShell() {
     initialData: EMPTY_MEDIA,
     enabled: API_MODE && apiSession !== null,
   })
+
+  const apiIsAdmin = apiSession?.user.role === "Administrador da instituição"
+  const templatesQuery = useQuery<Template[]>({
+    queryKey: templatesQueryKey(apiIsAdmin),
+    queryFn: () => fetchApiTemplates(apiIsAdmin),
+    initialData: EMPTY_TEMPLATES,
+    enabled: API_MODE && apiSession !== null,
+  })
+
+  const refreshApiTemplates = (templateId?: string) => {
+    if (templateId) {
+      queryClient.invalidateQueries({
+        queryKey: templateVersionsQueryKey(templateId),
+      })
+    }
+    void templatesQuery.refetch().catch(() => undefined)
+  }
 
   const refreshApiMedia = () => {
     void mediaQuery.refetch().catch(() => undefined)
@@ -390,6 +419,7 @@ export function AppShell() {
       void logoutSession()
       setApiSession(null)
       queryClient.invalidateQueries({ queryKey: MEDIA_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: TEMPLATES_QUERY_KEY })
     } else {
       docflowApi.logout(currentUser)
       refreshStore()
@@ -622,27 +652,48 @@ export function AppShell() {
   })
 
   const saveTemplateMutation = useMutation({
-    mutationFn: (input: SaveTemplateInput) => {
+    mutationFn: async (input: SaveTemplateInput) => {
       if (!currentUser) throw new Error("Sessão inválida.")
-      return docflowApi.saveTemplate(currentUser, input)
+      if (API_MODE) return saveApiTemplate(input)
+      const { template, isNew } = docflowApi.saveTemplate(currentUser, input)
+      return isNew
+        ? { kind: "created" as const, template }
+        : {
+            kind: "published" as const,
+            template,
+            versionNumber: template.currentVersion ?? 1,
+          }
     },
-    onSuccess: ({ template, isNew }) => {
-      refreshStore()
+    onSuccess: (result) => {
+      if (API_MODE) refreshApiTemplates(result.template.id)
+      else refreshStore()
+      const { template } = result
       notify(
-        isNew
+        result.kind === "created"
           ? `Modelo "${template.name}" criado (v1).`
-          : `Nova versão v${template.currentVersion} de "${template.name}" publicada.`,
+          : result.kind === "published"
+            ? `Nova versão v${result.versionNumber} de "${template.name}" publicada.`
+            : result.kind === "metadata"
+              ? `Dados do modelo "${template.name}" atualizados.`
+              : `Nenhuma alteração em "${template.name}".`,
       )
     },
   })
 
   const toggleTemplateStatusMutation = useMutation({
-    mutationFn: (templateId: string) => {
+    mutationFn: async (templateId: string) => {
       if (!currentUser) throw new Error("Sessão inválida.")
+      if (API_MODE) {
+        const target = templatesQuery.data.find(
+          (item) => item.id === templateId,
+        )
+        return target ? toggleApiTemplateStatus(target) : null
+      }
       return docflowApi.toggleTemplateStatus(currentUser, templateId)
     },
     onSuccess: (updated) => {
-      refreshStore()
+      if (API_MODE) refreshApiTemplates()
+      else refreshStore()
       if (updated) {
         notify(
           updated.status === "Ativo"
@@ -797,9 +848,10 @@ export function AppShell() {
   const scopedUsers = knownUsers.filter(
     (item) => item.institutionId === institution.id,
   )
-  const scopedTemplates = store.templates.filter(
-    (item) => item.institutionId === institution.id,
-  )
+  // Na API, a listagem já vem filtrada pela instituição e inclui os padrões do sistema.
+  const scopedTemplates = API_MODE
+    ? templatesQuery.data
+    : store.templates.filter((item) => item.institutionId === institution.id)
   const scopedAudits = store.audits.filter(
     (item) => item.institutionId === institution.id,
   )
@@ -997,6 +1049,9 @@ export function AppShell() {
                   onToggleStatus={(templateId) =>
                     toggleTemplateStatusMutation.mutate(templateId)
                   }
+                  loadVersions={API_MODE ? fetchApiTemplateVersions : undefined}
+                  fieldFormats={API_MODE ? API_FIELD_FORMATS : undefined}
+                  allowChangeNote={!API_MODE}
                 />
               }
             />

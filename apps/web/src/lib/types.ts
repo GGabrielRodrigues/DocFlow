@@ -79,6 +79,12 @@ export type DocumentItem = {
 
 export type TemplateFieldFormat = 'Texto' | 'Data' | 'Lista' | 'Número' | 'Moeda'
 
+/**
+ * Categoria do modelo. Além dos tipos de documento, a API tem modelos padrão de
+ * Memorando e aceita categorias livres criadas pela instituição (exibidas como vieram).
+ */
+export type TemplateCategory = DocumentItem['type'] | 'Memorando' | (string & {})
+
 export interface TemplateField {
   id: string
   key: string
@@ -86,6 +92,8 @@ export interface TemplateField {
   format: TemplateFieldFormat
   required: boolean
   hint?: string
+  /** Regras de validação da API (`min_length`, `min_items`...), preservadas entre versões. */
+  validation?: Record<string, unknown>
 }
 
 export interface TemplateVersion {
@@ -99,7 +107,7 @@ export type Template = {
   id: string
   institutionId: string
   name: string
-  type: DocumentItem['type']
+  type: TemplateCategory
   description: string
   isSystemDefault?: boolean
   status?: 'Ativo' | 'Inativo'
@@ -111,7 +119,7 @@ export type Template = {
 export interface SaveTemplateInput {
   id?: string
   name: string
-  type: DocumentItem['type']
+  type: TemplateCategory
   description: string
   fields: TemplateField[]
   changeNote?: string

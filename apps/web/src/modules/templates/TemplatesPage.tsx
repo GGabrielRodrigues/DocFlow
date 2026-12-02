@@ -1,9 +1,18 @@
-import { useState } from "react"
+import { type ReactNode, useMemo, useState } from "react"
 import { Icon } from "@/components/Icon"
-import { Badge, Button, EmptyState, PageHeader } from "@/components/ui"
-import type { DocumentItem, SaveTemplateInput, Template } from "@/lib/types"
-import { TemplateFormModal } from "./TemplateFormModal"
+import { Badge, Button, EmptyState, Modal, PageHeader } from "@/components/ui"
+import { ApiProblemError } from "@/lib/http-client"
+import { useQuery } from "@/lib/query"
+import type {
+  SaveTemplateInput,
+  Template,
+  TemplateCategory,
+  TemplateFieldFormat,
+  TemplateVersion,
+} from "@/lib/types"
+import { TEMPLATE_CATEGORIES, TemplateFormModal } from "./TemplateFormModal"
 import { TemplatePreviewModal } from "./TemplatePreviewModal"
+import { templateVersionsQueryKey } from "./templates-api"
 
 type TemplateFilterTab = "Todos" | "Ativos" | "Inativos" | "Padrão do sistema"
 
@@ -13,6 +22,75 @@ export interface TemplatesPageProps {
   onUse: () => void
   onSaveTemplate?: (input: SaveTemplateInput) => void
   onToggleStatus?: (templateId: string) => void
+  /**
+   * Carrega o histórico de versões sob demanda (API: a listagem não traz os campos).
+   * Sem ele, usa `template.versions` (mock).
+   */
+  loadVersions?: (templateId: string) => Promise<TemplateVersion[]>
+  fieldFormats?: TemplateFieldFormat[]
+  allowChangeNote?: boolean
+}
+
+function versionsErrorMessage(error: unknown): string {
+  if (error instanceof ApiProblemError) {
+    const message = error.detail || error.title
+    return error.requestId ? `${message} (código: ${error.requestId})` : message
+  }
+  return error instanceof Error
+    ? error.message
+    : "Não foi possível carregar as versões do modelo."
+}
+
+interface TemplateVersionsGateProps {
+  template: Template
+  loadVersions?: (templateId: string) => Promise<TemplateVersion[]>
+  onClose: () => void
+  children: (template: Template) => ReactNode
+}
+
+/** Busca as versões do modelo antes de abrir a pré-visualização ou o formulário. */
+function TemplateVersionsGate({
+  template,
+  loadVersions,
+  onClose,
+  children,
+}: TemplateVersionsGateProps) {
+  const queryKey = useMemo(
+    () => templateVersionsQueryKey(template.id),
+    [template.id],
+  )
+  const versionsQuery = useQuery<TemplateVersion[] | undefined>({
+    queryKey,
+    queryFn: () => loadVersions?.(template.id),
+    enabled: Boolean(loadVersions),
+  })
+
+  if (!loadVersions) return <>{children(template)}</>
+
+  if (versionsQuery.data) {
+    return <>{children({ ...template, versions: versionsQuery.data })}</>
+  }
+
+  return (
+    <Modal eyebrow="MODELO" title={template.name} onClose={onClose}>
+      <div className="form-stack">
+        {versionsQuery.error ? (
+          <div className="form-alert" role="alert">
+            {versionsErrorMessage(versionsQuery.error)}
+          </div>
+        ) : (
+          <p className="muted" role="status">
+            Carregando versões do modelo...
+          </p>
+        )}
+        <div className="form-actions">
+          <Button variant="secondary" onClick={onClose}>
+            Fechar
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  )
 }
 
 export function TemplatesPage({
@@ -21,12 +99,24 @@ export function TemplatesPage({
   onUse,
   onSaveTemplate,
   onToggleStatus,
+  loadVersions,
+  fieldFormats,
+  allowChangeNote,
 }: TemplatesPageProps) {
   const [query, setQuery] = useState("")
   const [categoryFilter, setCategoryFilter] =
-    useState<"Todas as categorias" | DocumentItem["type"]>(
-      "Todas as categorias",
-    )
+    useState<"Todas as categorias" | TemplateCategory>("Todas as categorias")
+  const categoryOptions = useMemo(
+    () => [
+      ...TEMPLATE_CATEGORIES,
+      ...new Set(
+        templates
+          .map((template) => template.type)
+          .filter((category) => !TEMPLATE_CATEGORIES.includes(category)),
+      ),
+    ],
+    [templates],
+  )
   const [tab, setTab] = useState<TemplateFilterTab>("Todos")
 
   const [formTarget, setFormTarget] = useState<Template | "new" | null>(null)
@@ -83,17 +173,14 @@ export function TemplatesPage({
                 aria-label="Filtrar modelos por categoria"
                 className="input toolbar__select"
                 value={categoryFilter}
-                onChange={(event) =>
-                  setCategoryFilter(
-                    event.target
-                      .value as "Todas as categorias" | DocumentItem["type"],
-                  )
-                }
+                onChange={(event) => setCategoryFilter(event.target.value)}
               >
                 <option value="Todas as categorias">Todas as categorias</option>
-                <option value="Ata">Ata</option>
-                <option value="Ofício">Ofício</option>
-                <option value="Prestação de contas">Prestação de contas</option>
+                {categoryOptions.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
               </select>
               <Icon name="chevron" size={14} />
             </span>
@@ -219,20 +306,47 @@ export function TemplatesPage({
         </div>
       )}
 
-      {formTarget && onSaveTemplate && (
+      {formTarget === "new" && onSaveTemplate && (
         <TemplateFormModal
-          template={formTarget === "new" ? undefined : formTarget}
           onSave={onSaveTemplate}
           onClose={() => setFormTarget(null)}
+          fieldFormats={fieldFormats}
+          allowChangeNote={allowChangeNote}
         />
       )}
 
+      {formTarget && formTarget !== "new" && onSaveTemplate && (
+        <TemplateVersionsGate
+          template={formTarget}
+          loadVersions={loadVersions}
+          onClose={() => setFormTarget(null)}
+        >
+          {(template) => (
+            <TemplateFormModal
+              template={template}
+              onSave={onSaveTemplate}
+              onClose={() => setFormTarget(null)}
+              fieldFormats={fieldFormats}
+              allowChangeNote={allowChangeNote}
+            />
+          )}
+        </TemplateVersionsGate>
+      )}
+
       {previewTarget && (
-        <TemplatePreviewModal
+        <TemplateVersionsGate
           template={previewTarget}
-          onUse={onUse}
+          loadVersions={loadVersions}
           onClose={() => setPreviewTarget(null)}
-        />
+        >
+          {(template) => (
+            <TemplatePreviewModal
+              template={template}
+              onUse={onUse}
+              onClose={() => setPreviewTarget(null)}
+            />
+          )}
+        </TemplateVersionsGate>
       )}
     </>
   )

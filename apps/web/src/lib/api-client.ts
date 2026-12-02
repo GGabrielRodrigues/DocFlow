@@ -2,6 +2,7 @@ import type {
   AuditLogItemResponse,
   CompleteUploadRequest,
   CreateJobRequest,
+  CreateTemplateRequest,
   CreateUserRequest,
   ForgotPasswordRequest,
   JobListResponse,
@@ -24,6 +25,12 @@ import type {
   RegistrationRequest,
   RegistrationResponse,
   ResetPasswordRequest,
+  TemplateDetail,
+  TemplateListResponse,
+  TemplateMetadataPatch,
+  TemplateVersionInput,
+  TemplateVersionListResponse,
+  TemplateVersionResponse,
   TokenResponse,
   UpdateUserRequest,
   UploadInitRequest,
@@ -155,6 +162,14 @@ export type JobListQuery = NonNullable<
   operations["list_jobs_api_v1_jobs_get"]["parameters"]["query"]
 >
 
+export type TemplateListQuery = NonNullable<
+  operations["list_templates_api_v1_templates_get"]["parameters"]["query"]
+>
+
+export type TemplateVersionListQuery = NonNullable<
+  operations["list_versions_api_v1_templates__template_id__versions_get"]["parameters"]["query"]
+>
+
 export type UserListQuery = NonNullable<
   operations["list_users_api_v1_users_get"]["parameters"]["query"]
 >
@@ -234,6 +249,56 @@ export const docflowTypedApi = {
       openapiRequest("/api/v1/media/{media_id}/shares/{user_id}", "delete", {
         pathParams: { media_id: mediaId, user_id: userId },
       }),
+  },
+  templates: {
+    listTemplates: (query?: TemplateListQuery): Promise<TemplateListResponse> =>
+      openapiRequest("/api/v1/templates", "get", { query }),
+    createTemplate: (body: CreateTemplateRequest): Promise<TemplateDetail> =>
+      openapiRequest("/api/v1/templates", "post", { body }),
+    getTemplate: (templateId: string): Promise<TemplateDetail> =>
+      openapiRequest("/api/v1/templates/{template_id}", "get", {
+        pathParams: { template_id: templateId },
+      }),
+    updateTemplate: (
+      templateId: string,
+      body: TemplateMetadataPatch,
+    ): Promise<TemplateDetail> =>
+      openapiRequest("/api/v1/templates/{template_id}", "patch", {
+        pathParams: { template_id: templateId },
+        body,
+      }),
+    /** Exclusão lógica: a API desativa o modelo e preserva as versões. */
+    deactivateTemplate: (templateId: string): Promise<void> =>
+      openapiRequest("/api/v1/templates/{template_id}", "delete", {
+        pathParams: { template_id: templateId },
+      }),
+    listVersions: (
+      templateId: string,
+      query?: TemplateVersionListQuery,
+    ): Promise<TemplateVersionListResponse> =>
+      openapiRequest("/api/v1/templates/{template_id}/versions", "get", {
+        pathParams: { template_id: templateId },
+        query,
+      }),
+    publishVersion: (
+      templateId: string,
+      body: TemplateVersionInput,
+    ): Promise<TemplateVersionResponse> =>
+      openapiRequest("/api/v1/templates/{template_id}/versions", "post", {
+        pathParams: { template_id: templateId },
+        body,
+      }),
+    getVersion: (
+      templateId: string,
+      versionNumber: number,
+    ): Promise<TemplateVersionResponse> =>
+      openapiRequest(
+        "/api/v1/templates/{template_id}/versions/{version_number}",
+        "get",
+        {
+          pathParams: { template_id: templateId, version_number: versionNumber },
+        },
+      ),
   },
   jobs: {
     listJobs: (query?: JobListQuery): Promise<JobListResponse> =>

@@ -630,8 +630,13 @@ Cobre RF-01, RF-03, RN-02, RN-07, RN-15. Depende de BE-06, BE-26. As telas da FE
 
 ### FE-21 · Integração da biblioteca de modelos com a API `[M3][frontend][feature][M]`
 Cobre RF-15, RF-16, RN-12. Depende de BE-13. As telas da FE-11 foram entregues sobre `mock-api`.
-- [ ] Listar, criar, editar, ativar/desativar e excluir modelos por `/templates`
-- [ ] Publicar versões e consultar o histórico por `/templates/{id}/versions`; modelos padrão do sistema só leitura
+- [x] Listar, criar, editar, ativar/desativar e excluir modelos por `/templates` (excluir = `DELETE`, que na API é a desativação lógica; reativar por `PATCH is_active`)
+- [x] Publicar versões e consultar o histórico por `/templates/{id}/versions`; modelos padrão do sistema só leitura
+- [x] Edição: metadados por `PATCH` e nova versão só quando os campos mudam; chaves de campos já publicados ficam estáveis e passam a seguir a regra da API (snake_case, começando por letra, sem palavras do Jinja, sem duplicatas)
+- [x] Corpo da versão: o formulário não edita o corpo; na criação é gerado HTML/Jinja a partir dos campos; nas novas versões o DOCX é mantido e o HTML é mantido se as chaves não mudaram (senão é regerado)
+- [x] Categorias da API mapeadas (`ATA`, `OFICIO`, `MEMORANDO`, `PRESTACAO_CONTAS`); "Memorando" e categorias livres passam a aparecer no filtro e no formulário
+
+Limitações: a API só tem campos texto, data e lista, então em modo API o formulário não oferece "Número" e "Moeda" (no mock continuam); a API não guarda nota de versão (campo oculto em modo API); regras de validação dos campos (`min_items`...) são preservadas, mas não editáveis na tela; a contagem de campos no card só aparece no mock, pois a listagem da API não traz os campos (o histórico é buscado ao abrir a pré-visualização ou a edição).
 
 ### FE-22 · Integração da auditoria, dashboard e busca com a API `[M3][frontend][feature][M]`
 Cobre RF-27, RF-28, RF-29. Depende de BE-07, BE-19. As telas da FE-15 foram entregues sobre `mock-api`.
