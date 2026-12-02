@@ -7,7 +7,7 @@
   a exclusão em cascata de uma transcrição editada falharia no trigger.
 
 Revision ID: 0018_retention_lgpd
-Revises: 0017_media_compression
+Revises: 0014_media_compression
 """
 
 from collections.abc import Sequence
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0018_retention_lgpd"
-down_revision: str | Sequence[str] | None = "0017_media_compression"
+down_revision: str | Sequence[str] | None = "0014_media_compression"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
