@@ -108,7 +108,7 @@ Plataforma **SaaS multi-instituição** de automação inteligente de documentos
 - **RN-04** Usuário inativo não autentica, mas seus registros e autoria são preservados.
 - **RN-05** Arquivos acima de 10 GB ou com duração superior a 2h30 (150 minutos) são rejeitados antes do processamento, com mensagem clara. Suporte de idioma restrito ao português (pt-BR) no MVP.
 - **RN-06** A IA **não emite** documento oficial: todo documento gerado nasce como Rascunho e requer aprovação humana.
-- **RN-07** A pessoa que solicitou a geração do documento é a responsável por sua validação (aprovação ou devolução), independentemente de possuir o perfil `Administrador` ou `Funcionário`.
+- **RN-07** Usuários ativos `Administrador` e `Funcionário` podem validar documentos da instituição. Por padrão, o autor não pode aprovar ou devolver o próprio documento; um `Administrador` pode habilitar a autoaprovação nas configurações institucionais.
 - **RN-08** A IA não pode inventar informações: campos sem evidência ficam marcados "pendente" e bloqueiam a aprovação se obrigatórios.
 - **RN-09** Documento Aprovado é imutável; alterações geram nova versão que volta para Rascunho.
 - **RN-10** Devolução exige justificativa registrada.

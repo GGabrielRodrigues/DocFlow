@@ -44,6 +44,7 @@ class InstitutionResponse(BaseModel):
     email: str
     phone: str | None
     address: str | None
+    allow_author_self_approval: bool = False
 
 
 class AdministratorResponse(BaseModel):
@@ -69,6 +70,15 @@ class AIProcessingConsentUpdate(BaseModel):
 class AIProcessingConsentResponse(BaseModel):
     institution_id: UUID
     enabled: bool
+
+
+class DocumentApprovalPolicyUpdate(BaseModel):
+    allow_author_self_approval: bool
+
+
+class DocumentApprovalPolicyResponse(BaseModel):
+    institution_id: UUID
+    allow_author_self_approval: bool
 
 
 def create_institutions_router(session_factory: sessionmaker[Session]) -> APIRouter:
@@ -104,9 +114,7 @@ def create_institutions_router(session_factory: sessionmaker[Session]) -> APIRou
         with session_factory() as session:
             if session.get_bind().dialect.name == "postgresql":
                 session.execute(
-                    text(
-                        "SELECT set_config('app.current_institution_id', :institution_id, true)"
-                    ),
+                    text("SELECT set_config('app.current_institution_id', :institution_id, true)"),
                     {"institution_id": current_user.institution_id},
                 )
             institution = session.get(InstitutionModel, current_user.institution_id)
@@ -132,6 +140,77 @@ def create_institutions_router(session_factory: sessionmaker[Session]) -> APIRou
             return AIProcessingConsentResponse(
                 institution_id=UUID(institution.id),
                 enabled=institution.ai_processing_enabled,
+            )
+
+    @router.get(
+        "/document-approval-policy",
+        response_model=DocumentApprovalPolicyResponse,
+        summary="Consulta a política institucional de autoaprovação",
+    )
+    def get_document_approval_policy(
+        current_user: UserModel = Depends(get_current_user),
+    ) -> DocumentApprovalPolicyResponse:
+        with session_factory() as session:
+            if session.get_bind().dialect.name == "postgresql":
+                session.execute(
+                    text("SELECT set_config('app.current_institution_id', :institution_id, true)"),
+                    {"institution_id": current_user.institution_id},
+                )
+            institution = session.get(InstitutionModel, current_user.institution_id)
+            if institution is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Instituição não encontrada",
+                )
+            return DocumentApprovalPolicyResponse(
+                institution_id=UUID(institution.id),
+                allow_author_self_approval=institution.allow_author_self_approval,
+            )
+
+    @router.patch(
+        "/document-approval-policy",
+        response_model=DocumentApprovalPolicyResponse,
+        summary="Configura se o autor pode aprovar o próprio documento",
+    )
+    def update_document_approval_policy(
+        payload: DocumentApprovalPolicyUpdate,
+        request: Request,
+        current_user: UserModel = Depends(get_current_user),
+    ) -> DocumentApprovalPolicyResponse:
+        if current_user.role.strip().upper() != "ADMIN":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Somente administradores podem alterar a política de aprovação",
+            )
+        with session_factory() as session:
+            if session.get_bind().dialect.name == "postgresql":
+                session.execute(
+                    text("SELECT set_config('app.current_institution_id', :institution_id, true)"),
+                    {"institution_id": current_user.institution_id},
+                )
+            institution = session.get(InstitutionModel, current_user.institution_id)
+            if institution is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Instituição não encontrada",
+                )
+            if institution.allow_author_self_approval != payload.allow_author_self_approval:
+                institution.allow_author_self_approval = payload.allow_author_self_approval
+                session.add(
+                    AuditLogModel(
+                        institution_id=current_user.institution_id,
+                        user_id=current_user.id,
+                        action="institution.document_approval_policy_changed",
+                        resource_type="institution",
+                        resource_id=institution.id,
+                        details={"allow_author_self_approval": payload.allow_author_self_approval},
+                        ip_address=request.client.host if request.client else None,
+                    )
+                )
+                session.commit()
+            return DocumentApprovalPolicyResponse(
+                institution_id=UUID(institution.id),
+                allow_author_self_approval=institution.allow_author_self_approval,
             )
 
     def _register(

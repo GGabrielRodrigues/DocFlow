@@ -17,17 +17,26 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.routers.auth import get_current_user
 from docflow.api.routers.jobs import JobResponse, job_response
+from docflow.application.email_service import EmailNotificationService
 from docflow.application.media_access import can_access_media
+from docflow.core.config import Settings, get_settings
 from docflow.domain.documents import (
     DocumentNotEditableError,
+    DocumentSelfReviewForbiddenError,
     DocumentStatus,
+    DocumentTransitionError,
+    approve_document,
+    missing_required_fields,
+    return_document,
     status_for_new_version,
+    submit_for_validation,
 )
 from docflow.domain.jobs import JobState, JobType
 from docflow.domain.llm import (
     LLMProviderResponseError,
     LLMProviderUnavailableError,
 )
+from docflow.domain.ports.email import EmailDeliveryError
 from docflow.domain.ports.llm import LLMProvider
 from docflow.domain.templates import TemplateValidationError, validate_field_value
 from docflow.infra.database.models import (
@@ -43,6 +52,7 @@ from docflow.infra.database.models import (
     TranscriptSegmentModel,
     UserModel,
 )
+from docflow.infra.email.smtp import SMTPEmailSender
 
 _SECTION_KEY = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 _MAX_SECTION_LENGTH = 100_000
@@ -50,6 +60,12 @@ _MAX_DOCUMENT_LENGTH = 300_000
 _MAX_DOCUMENT_SECTIONS = 50
 _MAX_EXTRACTED_FIELDS_LENGTH = 100_000
 _MAX_SOURCE_LENGTH = 100_000
+
+
+def get_document_email_service(
+    settings: Settings = Depends(get_settings),
+) -> EmailNotificationService:
+    return EmailNotificationService(sender=SMTPEmailSender(settings))
 
 
 class DocumentCreateRequest(BaseModel):
@@ -153,6 +169,24 @@ class CompleteDocumentFieldRequest(BaseModel):
         if len(encoded) > _MAX_EXTRACTED_FIELDS_LENGTH:
             raise ValueError("O valor do campo excede o limite de tamanho")
         return self
+
+
+class DocumentStateChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version_number: int = Field(ge=1)
+
+
+class DocumentReturnRequest(DocumentStateChangeRequest):
+    justification: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("justification")
+    @classmethod
+    def validate_justification(cls, value: str) -> str:
+        justification = value.strip()
+        if not justification:
+            raise ValueError("A devolução exige uma justificativa")
+        return justification
 
 
 class DocumentRestoreRequest(BaseModel):
@@ -332,7 +366,9 @@ def create_documents_router(
             statement = statement.with_for_update()
         document = db.scalar(statement)
         if document is None or (
-            document.author_id != user.id and user.role.strip().upper() != "ADMIN"
+            document.author_id != user.id
+            and user.role.strip().upper() != "ADMIN"
+            and document.status != DocumentStatus.IN_VALIDATION.value
         ):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -460,7 +496,13 @@ def create_documents_router(
         sections: dict[str, str],
         extracted_fields: dict[str, Any],
         version_status: DocumentStatus,
-        change_type: Literal["CREATED", "EDITED", "SECTION_REGENERATED", "RESTORED"],
+        change_type: Literal[
+            "CREATED",
+            "EDITED",
+            "SECTION_REGENERATED",
+            "RESTORED",
+            "STATUS_CHANGED",
+        ],
         change_note: str | None = None,
         restored_from_version_number: int | None = None,
         llm_provider_name: str | None = None,
@@ -491,6 +533,60 @@ def create_documents_router(
         document.status = version_status.value
         document.current_version_number = version_number
         return version
+
+    def create_status_version(
+        db: Session,
+        document: DocumentModel,
+        user: UserModel,
+        next_status: DocumentStatus,
+        change_note: str,
+    ) -> DocumentVersionModel:
+        current_version = get_version(db, document, document.current_version_number)
+        return create_version(
+            db,
+            document,
+            user,
+            version_number=document.current_version_number + 1,
+            title=current_version.title,
+            sections=current_version.sections,
+            extracted_fields=current_version.extracted_fields,
+            version_status=next_status,
+            change_type="STATUS_CHANGED",
+            change_note=change_note,
+            llm_provider_name=current_version.llm_provider,
+            llm_model=current_version.llm_model,
+            llm_input_tokens=current_version.llm_input_tokens,
+            llm_output_tokens=current_version.llm_output_tokens,
+        )
+
+    def notify_email_delivery_failure() -> HTTPException:
+        return HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "A alteração do documento foi salva, mas não foi possível enviar a notificação; "
+                "contate o suporte para reenviá-la"
+            ),
+        )
+
+    async def notify_document_author(
+        email_service: EmailNotificationService,
+        settings: Settings,
+        author: UserModel,
+        document: DocumentModel,
+        outcome: str,
+        justification: str | None = None,
+    ) -> None:
+        try:
+            await email_service.send_document_review_result(
+                recipient_email=author.email,
+                recipient_name=author.name,
+                document_title=document.title,
+                outcome=outcome,
+                document_url=(f"{settings.web_base_url.rstrip('/')}/documents/{document.id}"),
+                justification=justification,
+            )
+        except EmailDeliveryError as error:
+            raise notify_email_delivery_failure() from error
 
     @router.post(
         "/generate",
@@ -758,6 +854,325 @@ def create_documents_router(
             set_tenant_context(db, current_user.institution_id)
             return detail_response(db, document)
 
+    @router.get(
+        "/pending-validation",
+        response_model=DocumentListResponse,
+        summary="Lista documentos aguardando validação na instituição",
+    )
+    def list_pending_validation_documents(
+        current_user: UserModel = Depends(get_current_user),
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=20, ge=1, le=100),
+    ) -> DocumentListResponse:
+        with session_factory() as db:
+            set_tenant_context(db, current_user.institution_id)
+            statement = select(DocumentModel).where(
+                DocumentModel.institution_id == current_user.institution_id,
+                DocumentModel.status == DocumentStatus.IN_VALIDATION.value,
+            )
+            total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
+            documents = list(
+                db.scalars(
+                    statement.order_by(DocumentModel.updated_at.desc(), DocumentModel.id)
+                    .offset((page - 1) * page_size)
+                    .limit(page_size)
+                ).all()
+            )
+            return DocumentListResponse(
+                items=[list_item(document) for document in documents],
+                total=total,
+                page=page,
+                page_size=page_size,
+                total_pages=ceil(total / page_size),
+            )
+
+    @router.post(
+        "/{document_id}/submit-validation",
+        response_model=DocumentDetail,
+        summary="Envia o documento para validação",
+    )
+    async def submit_document_for_validation(
+        document_id: UUID,
+        payload: DocumentStateChangeRequest,
+        request: Request,
+        current_user: UserModel = Depends(get_current_user),
+        email_service: EmailNotificationService = Depends(get_document_email_service),
+        settings: Settings = Depends(get_settings),
+    ) -> DocumentDetail:
+        with session_factory() as db:
+            set_tenant_context(db, current_user.institution_id)
+            document = get_document(db, document_id, current_user, lock=True)
+            ensure_expected_version(document, payload.expected_version_number)
+            try:
+                next_status = submit_for_validation(document.status)
+            except DocumentTransitionError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=str(error),
+                ) from error
+
+            institution = db.get(InstitutionModel, current_user.institution_id)
+            if institution is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Instituição não encontrada",
+                )
+            reviewer_statement = select(UserModel).where(
+                UserModel.institution_id == current_user.institution_id,
+                UserModel.status == "ACTIVE",
+            )
+            if not institution.allow_author_self_approval:
+                reviewer_statement = reviewer_statement.where(UserModel.id != document.author_id)
+            reviewers = list(db.scalars(reviewer_statement.order_by(UserModel.id)).all())
+            if not reviewers:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "Não há outro usuário ativo na instituição para validar este "
+                        "documento; ajuste a política de aprovação ou ative outro usuário"
+                    ),
+                )
+
+            version = create_status_version(
+                db,
+                document,
+                current_user,
+                next_status,
+                "Enviado para validação",
+            )
+            add_audit(
+                db,
+                document,
+                current_user,
+                request,
+                "document.submitted_for_validation",
+                {"version": version.version_number},
+            )
+            try:
+                db.commit()
+            except IntegrityError as error:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="O documento foi alterado; atualize-o antes de enviá-lo",
+                ) from error
+            set_tenant_context(db, current_user.institution_id)
+
+            author = db.get(UserModel, document.author_id)
+            if author is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Autor do documento não encontrado",
+                )
+            validation_url = (
+                f"{settings.web_base_url.rstrip('/')}/validations?document_id={document.id}"
+            )
+            try:
+                for reviewer in reviewers:
+                    await email_service.send_document_validation(
+                        recipient_email=reviewer.email,
+                        recipient_name=reviewer.name,
+                        document_title=document.title,
+                        requester_name=author.name,
+                        validation_url=validation_url,
+                        document_id=document.id,
+                    )
+            except EmailDeliveryError as error:
+                raise notify_email_delivery_failure() from error
+            return detail_response(db, document)
+
+    @router.post(
+        "/{document_id}/approve",
+        response_model=DocumentDetail,
+        summary="Aprova um documento em validação",
+    )
+    async def approve_document_endpoint(
+        document_id: UUID,
+        payload: DocumentStateChangeRequest,
+        request: Request,
+        current_user: UserModel = Depends(get_current_user),
+        email_service: EmailNotificationService = Depends(get_document_email_service),
+        settings: Settings = Depends(get_settings),
+    ) -> DocumentDetail:
+        with session_factory() as db:
+            set_tenant_context(db, current_user.institution_id)
+            document = get_document(db, document_id, current_user, lock=True)
+            ensure_expected_version(document, payload.expected_version_number)
+            institution = db.get(InstitutionModel, current_user.institution_id)
+            if institution is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Instituição não encontrada",
+                )
+            try:
+                next_status = approve_document(
+                    document.status,
+                    author_id=document.author_id,
+                    reviewer_id=current_user.id,
+                    allow_author_self_approval=institution.allow_author_self_approval,
+                )
+            except DocumentSelfReviewForbiddenError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=str(error),
+                ) from error
+            except DocumentTransitionError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=str(error),
+                ) from error
+
+            current_version = get_version(db, document, document.current_version_number)
+            if document.template_version_id is not None:
+                template_version = db.scalar(
+                    select(TemplateVersionModel).where(
+                        TemplateVersionModel.id == document.template_version_id,
+                        (TemplateVersionModel.institution_id == current_user.institution_id)
+                        | (TemplateVersionModel.institution_id.is_(None)),
+                    )
+                )
+                if template_version is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="A versão do modelo do documento não foi encontrada",
+                    )
+                missing_fields = missing_required_fields(
+                    template_version.fields_schema,
+                    current_version.extracted_fields,
+                )
+                if missing_fields:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=(
+                            "Aprovação bloqueada; campos obrigatórios pendentes ou "
+                            f"ambíguos: {', '.join(missing_fields)}"
+                        ),
+                    )
+
+            version = create_status_version(
+                db,
+                document,
+                current_user,
+                next_status,
+                "Documento aprovado",
+            )
+            add_audit(
+                db,
+                document,
+                current_user,
+                request,
+                "document.approved",
+                {"version": version.version_number},
+            )
+            author = db.get(UserModel, document.author_id)
+            if author is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Autor do documento não encontrado",
+                )
+            try:
+                db.commit()
+            except IntegrityError as error:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="O documento foi alterado; atualize-o antes de aprová-lo",
+                ) from error
+            set_tenant_context(db, current_user.institution_id)
+            await notify_document_author(
+                email_service,
+                settings,
+                author,
+                document,
+                "aprovado",
+            )
+            return detail_response(db, document)
+
+    @router.post(
+        "/{document_id}/return",
+        response_model=DocumentDetail,
+        summary="Devolve um documento com justificativa",
+    )
+    async def return_document_endpoint(
+        document_id: UUID,
+        payload: DocumentReturnRequest,
+        request: Request,
+        current_user: UserModel = Depends(get_current_user),
+        email_service: EmailNotificationService = Depends(get_document_email_service),
+        settings: Settings = Depends(get_settings),
+    ) -> DocumentDetail:
+        with session_factory() as db:
+            set_tenant_context(db, current_user.institution_id)
+            document = get_document(db, document_id, current_user, lock=True)
+            ensure_expected_version(document, payload.expected_version_number)
+            try:
+                institution = db.get(InstitutionModel, current_user.institution_id)
+                if institution is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Instituição não encontrada",
+                    )
+                next_status = return_document(
+                    document.status,
+                    payload.justification,
+                    author_id=document.author_id,
+                    reviewer_id=current_user.id,
+                    allow_author_self_approval=institution.allow_author_self_approval,
+                )
+            except DocumentSelfReviewForbiddenError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=str(error),
+                ) from error
+            except DocumentTransitionError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=str(error),
+                ) from error
+
+            version = create_status_version(
+                db,
+                document,
+                current_user,
+                next_status,
+                f"Devolvido: {payload.justification}",
+            )
+            add_audit(
+                db,
+                document,
+                current_user,
+                request,
+                "document.returned",
+                {
+                    "version": version.version_number,
+                    "justification": payload.justification,
+                },
+            )
+            author = db.get(UserModel, document.author_id)
+            if author is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Autor do documento não encontrado",
+                )
+            try:
+                db.commit()
+            except IntegrityError as error:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="O documento foi alterado; atualize-o antes de devolvê-lo",
+                ) from error
+            set_tenant_context(db, current_user.institution_id)
+            await notify_document_author(
+                email_service,
+                settings,
+                author,
+                document,
+                "devolvido",
+                payload.justification,
+            )
+            return detail_response(db, document)
+
     @router.get("/{document_id}", response_model=DocumentDetail)
     def get_document_endpoint(
         document_id: UUID,
@@ -782,7 +1197,9 @@ def create_documents_router(
             next_status = ensure_can_edit(document)
             current_version = get_version(db, document, document.current_version_number)
             title = payload.title if payload.title is not None else current_version.title
-            sections = payload.sections if payload.sections is not None else current_version.sections
+            sections = (
+                payload.sections if payload.sections is not None else current_version.sections
+            )
             if title == current_version.title and sections == current_version.sections:
                 return detail_response(db, document)
             next_number = document.current_version_number + 1
@@ -1225,4 +1642,3 @@ def create_documents_router(
             return detail_response(db, document)
 
     return router
-

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}Resultado da validação — DocFlow{% endblock %}
+
+{% block content %}
+<h2>Olá, {{ recipient_name }}!</h2>
+
+<p>O documento <strong>{{ document_title }}</strong> foi {{ outcome }} no DocFlow.</p>
+
+{% if justification %}
+<div class="highlight-box">
+  <p><strong>Justificativa:</strong></p>
+  <p>{{ justification }}</p>
+</div>
+{% endif %}
+
+<div style="text-align: center;">
+  <a href="{{ document_url }}" class="btn">Acessar documento</a>
+</div>
+{% endblock %}

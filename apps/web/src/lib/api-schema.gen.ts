@@ -59,6 +59,13 @@ export interface components {
       email: string
       role: string
     }
+    DocumentApprovalPolicyResponse: {
+      institution_id: string
+      allow_author_self_approval: boolean
+    }
+    DocumentApprovalPolicyUpdate: {
+      allow_author_self_approval: boolean
+    }
     DocumentCreateRequest: {
       title: string
       sections: Record<string, string>
@@ -118,6 +125,13 @@ export interface components {
       source_version_number: number
       expected_version_number: number
       change_note?: string | null
+    }
+    DocumentReturnRequest: {
+      expected_version_number: number
+      justification: string
+    }
+    DocumentStateChangeRequest: {
+      expected_version_number: number
     }
     DocumentStatus: "DRAFT" | "IN_VALIDATION" | "APPROVED" | "RETURNED"
     DocumentVersionListResponse: {
@@ -194,6 +208,7 @@ export interface components {
       email: string
       phone: string | null
       address: string | null
+      allow_author_self_approval?: boolean
     }
     JobListResponse: {
       items: components["schemas"]["JobResponse"][]
@@ -600,6 +615,50 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["AIProcessingConsentResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  get_document_approval_policy_api_v1_institutions_document_approval_policy_get: {
+    parameters: {
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentApprovalPolicyResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  update_document_approval_policy_api_v1_institutions_document_approval_policy_patch: {
+    parameters: {
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentApprovalPolicyUpdate"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentApprovalPolicyResponse"]
         }
       }
       "422": {
@@ -1708,6 +1767,111 @@ export interface operations {
       }
     }
   }
+  list_pending_validation_documents_api_v1_documents_pending_validation_get: {
+    parameters: {
+      query?: {
+        page?: number
+        page_size?: number
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentListResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  submit_document_for_validation_api_v1_documents__document_id__submit_validation_post: {
+    parameters: {
+      path: {
+        document_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentStateChangeRequest"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentDetail"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  approve_document_endpoint_api_v1_documents__document_id__approve_post: {
+    parameters: {
+      path: {
+        document_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentStateChangeRequest"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentDetail"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  return_document_endpoint_api_v1_documents__document_id__return_post: {
+    parameters: {
+      path: {
+        document_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentReturnRequest"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentDetail"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
   get_document_endpoint_api_v1_documents__document_id__get: {
     parameters: {
       path: {
@@ -2014,6 +2178,10 @@ export interface paths {
   "/api/v1/institutions/ai-processing-consent": {
     patch: operations["update_ai_processing_consent_api_v1_institutions_ai_processing_consent_patch"]
   }
+  "/api/v1/institutions/document-approval-policy": {
+    get: operations["get_document_approval_policy_api_v1_institutions_document_approval_policy_get"]
+    patch: operations["update_document_approval_policy_api_v1_institutions_document_approval_policy_patch"]
+  }
   "/api/v1/media/uploads/init": {
     post: operations["init_upload_api_v1_media_uploads_init_post"]
   }
@@ -2131,6 +2299,18 @@ export interface paths {
     get: operations["list_documents_api_v1_documents_get"]
     post: operations["create_document_api_v1_documents_post"]
   }
+  "/api/v1/documents/pending-validation": {
+    get: operations["list_pending_validation_documents_api_v1_documents_pending_validation_get"]
+  }
+  "/api/v1/documents/{document_id}/submit-validation": {
+    post: operations["submit_document_for_validation_api_v1_documents__document_id__submit_validation_post"]
+  }
+  "/api/v1/documents/{document_id}/approve": {
+    post: operations["approve_document_endpoint_api_v1_documents__document_id__approve_post"]
+  }
+  "/api/v1/documents/{document_id}/return": {
+    post: operations["return_document_endpoint_api_v1_documents__document_id__return_post"]
+  }
   "/api/v1/documents/{document_id}": {
     get: operations["get_document_endpoint_api_v1_documents__document_id__get"]
     patch: operations["update_document_api_v1_documents__document_id__patch"]
@@ -2172,6 +2352,8 @@ export type CompleteUploadRequest = components["schemas"]["CompleteUploadRequest
 export type CreateJobRequest = components["schemas"]["CreateJobRequest"]
 export type CreateTemplateRequest = components["schemas"]["CreateTemplateRequest"]
 export type CreateUserRequest = components["schemas"]["CreateUserRequest"]
+export type DocumentApprovalPolicyResponse = components["schemas"]["DocumentApprovalPolicyResponse"]
+export type DocumentApprovalPolicyUpdate = components["schemas"]["DocumentApprovalPolicyUpdate"]
 export type DocumentCreateRequest = components["schemas"]["DocumentCreateRequest"]
 export type DocumentDetail = components["schemas"]["DocumentDetail"]
 export type DocumentDiffResponse = components["schemas"]["DocumentDiffResponse"]
@@ -2180,6 +2362,8 @@ export type DocumentListItem = components["schemas"]["DocumentListItem"]
 export type DocumentListResponse = components["schemas"]["DocumentListResponse"]
 export type DocumentPatchRequest = components["schemas"]["DocumentPatchRequest"]
 export type DocumentRestoreRequest = components["schemas"]["DocumentRestoreRequest"]
+export type DocumentReturnRequest = components["schemas"]["DocumentReturnRequest"]
+export type DocumentStateChangeRequest = components["schemas"]["DocumentStateChangeRequest"]
 export type DocumentStatus = components["schemas"]["DocumentStatus"]
 export type DocumentVersionListResponse = components["schemas"]["DocumentVersionListResponse"]
 export type DocumentVersionResponse = components["schemas"]["DocumentVersionResponse"]

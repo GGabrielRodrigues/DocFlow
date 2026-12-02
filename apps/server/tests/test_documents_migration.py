@@ -71,6 +71,22 @@ def test_document_migration_creates_consent_and_immutable_versions(
             db.add_all([institution, user, document, version])
             db.commit()
             assert institution.ai_processing_enabled is False
+            assert institution.allow_author_self_approval is False
+            db.add(
+                DocumentVersionModel(
+                    id=str(uuid4()),
+                    institution_id=institution_id,
+                    document_id=document_id,
+                    editor_id=user_id,
+                    version_number=2,
+                    title="Documento",
+                    sections={"pauta": "Pauta"},
+                    extracted_fields={},
+                    status=DocumentStatus.IN_VALIDATION.value,
+                    change_type="STATUS_CHANGED",
+                )
+            )
+            db.commit()
 
         with pytest.raises(IntegrityError, match="immutable"):
             with engine.begin() as connection:

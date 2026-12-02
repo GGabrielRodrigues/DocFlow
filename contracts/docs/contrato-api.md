@@ -43,8 +43,8 @@ O `access_token` (JWT assinado, validade padrão de **15 minutos**) carrega no *
 > **Isolamento Multi-Tenant (`RN-01`):** O `institution_id` **nunca** é lido de parâmetros de URL ou do corpo enviado pelo cliente para filtrar dados; ele é sempre extraído do token JWT autenticado e injetado na sessão do PostgreSQL (RLS).
 
 ### 2.3. Perfis de Acesso (`role`)
-- `ADMIN` (**Administrador da instituição**): acesso total à instituição, gestão de usuários, modelos institucionais, configurações/cotas, auditoria e todos os fluxos de mídia/documentos.
-- `EMPLOYEE` (**Funcionário**): envio de mídias, compressão, transcrição, geração de documentos e **validação (aprovação/devolução) dos documentos que ele próprio solicitou** (`RN-07`).
+- `ADMIN` (**Administrador da instituição**): acesso total à instituição, gestão de usuários, modelos institucionais, configurações/cotas, auditoria e todos os fluxos de mídia/documentos, incluindo a política de autoaprovação.
+- `EMPLOYEE` (**Funcionário**): envio de mídias, compressão, transcrição, geração de documentos e validação de documentos da instituição em revisão (`RN-07`). A autoaprovação é bloqueada por padrão para ambos os perfis.
 
 ---
 
@@ -82,7 +82,7 @@ Qualquer erro retornado pela API (`4xx` ou `5xx`) segue estritamente a **RFC 945
 | `401 Unauthorized` | Token ausente, expirado ou credenciais de login inválidas. |
 | `403 Forbidden` | Usuário autenticado sem permissão (`role` insuficiente ou usuário inativo). |
 | `404 Not Found` | Recurso inexistente ou pertencente a outra instituição (nunca revela existência entre tenants). |
-| `409 Conflict` | Conflito de estado (ex.: CNPJ/e-mail já cadastrado, editar versão imutável). |
+| `409 Conflict` | Conflito de estado (ex.: CNPJ/e-mail já cadastrado, versão desatualizada, campos obrigatórios pendentes ou documento fora do estado esperado). |
 | `413 Content Too Large` | Arquivo declarado acima de 10 GB (`RN-05`). |
 | `422 Unprocessable Entity` | Violação de validação ou regra de negócio (ex.: vídeo > 2h30, cota esgotada, aprovar documento com campo obrigatório pendente, devolver sem justificativa). |
 | `429 Too Many Requests` | Limite de requisições excedido (*rate limit* em login/recuperação de senha). |
@@ -125,6 +125,8 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 | Método | Rota | Acesso | Descrição |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/institutions/register` | Pública | Cadastra nova instituição (valida CNPJ) e seu primeiro `ADMIN` (`RF-01`, `RN-02`). |
+| `GET` | `/api/v1/institutions/document-approval-policy` | Autenticado | Consulta se a autoaprovação está habilitada para a instituição. |
+| `PATCH` | `/api/v1/institutions/document-approval-policy` | `ADMIN` | Configura se o autor pode aprovar o próprio documento; desabilitado por padrão e auditado (`RN-07`). |
 | `POST` | `/api/v1/auth/login` | Pública | Autentica por e-mail/senha e retorna `access_token` + `refresh_token` (`RF-02`). |
 | `POST` | `/api/v1/auth/refresh` | Pública (Token) | Rotaciona o `refresh_token` e emite novo `access_token`. |
 | `POST` | `/api/v1/auth/logout` | Autenticado | Revoga o `refresh_token` atual. |
@@ -193,14 +195,15 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 | `POST` | `/api/v1/documents/generate` | Autenticado, consentimento institucional de IA habilitado | Enfileira geração a partir de `template_id`, `transcript_ids` acessíveis ao usuário e `extra_context`; aceita `Idempotency-Key` e retorna o job em `202 Accepted` (`RF-18`). O `resource_id` do job identifica o documento criado ao concluir. |
 | `POST` | `/api/v1/documents` | Autenticado | Cria documento manualmente em `DRAFT` a partir de um modelo. |
 | `GET` | `/api/v1/documents` | Autenticado | Lista documentos da instituição (filtros por `status`, `category`, `search`). |
-| `GET` | `/api/v1/documents/{document_id}` | Autenticado | Retorna o documento e sua versão atual (`extracted_fields` com evidências, `rendered_content` e sugestões de revisão). |
+| `GET` | `/api/v1/documents/pending-validation` | Autenticado | Lista documentos em validação da instituição para revisão por outro usuário ativo. |
+| `GET` | `/api/v1/documents/{document_id}` | Autor, `ADMIN` ou usuário da instituição durante validação | Retorna o documento e sua versão atual. |
 | `PATCH` | `/api/v1/documents/{document_id}/fields/{field_key}` | Autor ou administrador | Completa um campo `PENDING` ou `AMBIGUOUS`, validando o tipo/regras do modelo e criando uma nova versão `DRAFT` com origem manual (`RF-19`). |
 | `PUT` | `/api/v1/documents/{document_id}/content` | Autenticado | Atualiza campos pendentes/ambíguos (`RF-19`) ou texto do documento, criando nova `DocumentVersion` (se estava `APPROVED`, volta para `DRAFT`, `RN-09`). |
 | `POST` | `/api/v1/documents/{document_id}/regenerate-section` | Autenticado | Solicita à IA a regeneração de uma seção específica (`202 Accepted`, `RF-21`). |
 | `POST` | `/api/v1/documents/{document_id}/review` | Autenticado | Executa revisão automática de inconsistências, ortografia e aderência ao modelo (`202 Accepted`, `RF-22`). |
-| `POST` | `/api/v1/documents/{document_id}/submit-validation` | Solicitante | Transiciona o documento de `DRAFT`/`RETURNED` para `IN_VALIDATION` (`RF-24`, `RF-25`). |
-| `POST` | `/api/v1/documents/{document_id}/approve` | Solicitante (`RN-07`) | Aprova o documento (`IN_VALIDATION` → `APPROVED`), bloqueando se houver campo obrigatório `PENDING` ou `AMBIGUOUS` (`RN-08`). |
-| `POST` | `/api/v1/documents/{document_id}/return` | Solicitante (`RN-07`) | Devolve o documento (`IN_VALIDATION` → `RETURNED`) exigindo `justification` obrigatória (`RN-10`). |
+| `POST` | `/api/v1/documents/{document_id}/submit-validation` | Autor ou `ADMIN` | Transiciona `DRAFT`/`RETURNED` para `IN_VALIDATION` e notifica os possíveis validadores. Exige `expected_version_number`. |
+| `POST` | `/api/v1/documents/{document_id}/approve` | Usuário ativo da instituição, exceto o autor por padrão | Transiciona `IN_VALIDATION` para `APPROVED`; bloqueia campos obrigatórios pendentes ou ambíguos (`RN-08`) e notifica o autor. Exige `expected_version_number`. |
+| `POST` | `/api/v1/documents/{document_id}/return` | Usuário ativo da instituição, exceto o autor por padrão | Transiciona `IN_VALIDATION` para `RETURNED`, exige `justification` e notifica o autor (`RN-10`). |
 | `GET` | `/api/v1/documents/{document_id}/versions` | Autenticado | Lista histórico de versões (`DocumentVersion`) com suporte a comparação e restauração (`RF-26`). |
 | `POST` | `/api/v1/documents/{document_id}/versions/{version_number}/restore` | Autenticado | Restaura uma versão anterior como uma nova versão em `DRAFT` (`RF-26`). |
 | `POST` | `/api/v1/documents/{document_id}/export` | Autenticado | Gera e retorna URL assinada do arquivo exportado (`format`: `docx` ou `pdf`, `RF-23`). |

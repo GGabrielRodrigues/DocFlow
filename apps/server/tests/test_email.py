@@ -208,6 +208,23 @@ def test_template_renderer_document_validation() -> None:
     assert "https://docflow.app/docs/doc-123/validate" in html
 
 
+def test_template_renderer_document_review_result() -> None:
+    renderer = EmailTemplateRenderer()
+    subject, text, html = renderer.render_document_review_result(
+        recipient_name="Mariana",
+        document_title="Ata da reunião",
+        outcome="devolvido",
+        document_url="https://docflow.app/documents/doc-123",
+        justification="Inclua a data da reunião.",
+    )
+
+    assert subject == "Documento devolvido: Ata da reunião"
+    assert "Mariana" in text and "Mariana" in html
+    assert "Inclua a data da reunião." in text and "Inclua a data da reunião." in html
+    assert "https://docflow.app/documents/doc-123" in text
+    assert "https://docflow.app/documents/doc-123" in html
+
+
 def test_template_renderer_job_completed_success_and_failure() -> None:
     renderer = EmailTemplateRenderer()
 

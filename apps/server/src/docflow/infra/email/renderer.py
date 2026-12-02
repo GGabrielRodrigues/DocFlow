@@ -130,6 +130,27 @@ class EmailTemplateRenderer:
         text_body, html_body = self.render("document_validation", context)
         return subject, text_body, html_body
 
+    def render_document_review_result(
+        self,
+        *,
+        recipient_name: str,
+        document_title: str,
+        outcome: str,
+        document_url: str,
+        justification: str | None = None,
+    ) -> tuple[str, str, str]:
+        """Renderiza o resultado da revisão do documento."""
+        subject = f"Documento {outcome}: {document_title}"
+        context = {
+            "recipient_name": recipient_name,
+            "document_title": document_title,
+            "outcome": outcome,
+            "document_url": document_url,
+            "justification": justification,
+        }
+        text_body, html_body = self.render("document_review_result", context)
+        return subject, text_body, html_body
+
     def render_job_completed(
         self,
         *,

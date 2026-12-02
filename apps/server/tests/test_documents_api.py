@@ -9,7 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.routers.auth import get_current_user
-from docflow.api.routers.documents import RegeneratedSection
+from docflow.api.routers.documents import RegeneratedSection, get_document_email_service
+from docflow.application.email_service import EmailNotificationService
 from docflow.core.config import Settings
 from docflow.domain.documents import DocumentStatus
 from docflow.infra.database.models import (
@@ -18,9 +19,12 @@ from docflow.infra.database.models import (
     DocumentVersionImmutableError,
     DocumentVersionModel,
     InstitutionModel,
+    TemplateModel,
+    TemplateVersionModel,
     UserModel,
 )
 from docflow.infra.database.session import create_session_factory
+from docflow.infra.email.memory import FakeEmailSender
 from docflow.infra.llm import FakeLLMProvider
 from docflow.main import create_app
 
@@ -41,9 +45,16 @@ def _client(
         role=role,
         status="ACTIVE",
     )
-    settings = Settings(database_url=f"sqlite:///{(tmp_path / 'documents.db').resolve().as_posix()}")
+    settings = Settings(
+        database_url=f"sqlite:///{(tmp_path / 'documents.db').resolve().as_posix()}"
+    )
     llm_provider = provider or FakeLLMProvider()
     app = create_app(settings, llm_provider=llm_provider)
+    email_sender = FakeEmailSender()
+    app.dependency_overrides[get_document_email_service] = lambda: EmailNotificationService(
+        email_sender
+    )
+    app.state.test_email_sender = email_sender
     factory = create_session_factory(settings)
     app.dependency_overrides[get_current_user] = lambda: user
     with factory() as db:
@@ -96,9 +107,7 @@ def test_document_edit_history_diff_restore_and_immutable_versions(tmp_path: Pat
 
     versions = client.get(f"/api/v1/documents/{document_id}/versions").json()
     assert [item["version_number"] for item in versions["items"]] == [2, 1]
-    comparison = client.get(
-        f"/api/v1/documents/{document_id}/diff?from_version=1&to_version=2"
-    )
+    comparison = client.get(f"/api/v1/documents/{document_id}/diff?from_version=1&to_version=2")
     assert comparison.status_code == 200
     assert comparison.json()["changed_sections"]["pauta"]["before"] == "A pauta inicial"
     assert comparison.json()["changed_sections"]["deliberacoes"]["after"] == "Uma decisão"
@@ -185,7 +194,7 @@ def test_editing_an_approved_document_creates_a_new_draft_snapshot(tmp_path: Pat
         assert versions[0].sections == {"pauta": "Conteúdo aprovado"}
 
 
-def test_document_in_validation_is_locked_and_other_authors_cannot_read(
+def test_document_in_validation_is_locked_and_available_to_reviewers(
     tmp_path: Path,
 ) -> None:
     client, user, factory, institution_id, _ = _client(tmp_path)
@@ -234,7 +243,8 @@ def test_document_in_validation_is_locked_and_other_authors_cannot_read(
     assert update.status_code == 409
 
     client.app.dependency_overrides[get_current_user] = lambda: other_user
-    assert client.get(f"/api/v1/documents/{document_id}").status_code == 404
+    assert client.get(f"/api/v1/documents/{document_id}").status_code == 200
+    assert client.get("/api/v1/documents/pending-validation").json()["total"] == 1
     assert client.get("/api/v1/documents").json()["total"] == 0
 
 
@@ -264,9 +274,7 @@ def test_section_regeneration_requires_consent_and_creates_a_new_version(
     )
     assert consent.status_code == 200
     assert consent.json()["enabled"] is True
-    provider.responses.append(
-        RegeneratedSection(content="A pauta foi aprovada por unanimidade.")
-    )
+    provider.responses.append(RegeneratedSection(content="A pauta foi aprovada por unanimidade."))
 
     response = client.post(
         f"/api/v1/documents/{document_id}/sections/pauta/regenerate",
@@ -297,13 +305,293 @@ def test_section_regeneration_requires_consent_and_creates_a_new_version(
         assert audit.details["input_tokens"] == 11
 
 
-def test_only_administrators_can_change_ai_consent(tmp_path: Path) -> None:
+def test_only_administrators_can_change_institution_policies(tmp_path: Path) -> None:
     client, _, _, _, _ = _client(tmp_path, role="EMPLOYEE")
 
-    response = client.patch(
+    consent_response = client.patch(
         "/api/v1/institutions/ai-processing-consent",
         json={"enabled": True},
     )
+    approval_policy_response = client.patch(
+        "/api/v1/institutions/document-approval-policy",
+        json={"allow_author_self_approval": True},
+    )
 
-    assert response.status_code == 403
+    assert consent_response.status_code == 403
+    assert approval_policy_response.status_code == 403
 
+
+def test_document_submission_approval_versions_and_email_notifications(
+    tmp_path: Path,
+) -> None:
+    client, author, factory, institution_id, _ = _client(tmp_path)
+    reviewer = UserModel(
+        id=str(uuid4()),
+        institution_id=institution_id,
+        name="Revisora",
+        email="reviewer@example.com",
+        password_hash="test",
+        role="EMPLOYEE",
+        status="ACTIVE",
+    )
+    with factory() as db:
+        db.add(reviewer)
+        db.commit()
+
+    created = _create_document(client)
+    document_id = created["id"]
+    submitted = client.post(
+        f"/api/v1/documents/{document_id}/submit-validation",
+        json={"expected_version_number": 1},
+    )
+    assert submitted.status_code == 200
+    assert submitted.json()["status"] == "IN_VALIDATION"
+    assert submitted.json()["current_version_number"] == 2
+    assert submitted.json()["current_version"]["change_type"] == "STATUS_CHANGED"
+    assert client.app.state.test_email_sender.has_sent_to(reviewer.email)
+    assert client.get("/api/v1/documents/pending-validation").json()["total"] == 1
+
+    author_approval = client.post(
+        f"/api/v1/documents/{document_id}/approve",
+        json={"expected_version_number": 2},
+    )
+    assert author_approval.status_code == 403
+    author_return = client.post(
+        f"/api/v1/documents/{document_id}/return",
+        json={
+            "expected_version_number": 2,
+            "justification": "Alteração solicitada pelo próprio autor",
+        },
+    )
+    assert author_return.status_code == 403
+
+    client.app.dependency_overrides[get_current_user] = lambda: reviewer
+    approved = client.post(
+        f"/api/v1/documents/{document_id}/approve",
+        json={"expected_version_number": 2},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "APPROVED"
+    assert approved.json()["current_version_number"] == 3
+    assert client.app.state.test_email_sender.has_sent_to(author.email)
+
+    with factory() as db:
+        actions = set(
+            db.scalars(
+                select(AuditLogModel.action).where(AuditLogModel.resource_id == document_id)
+            ).all()
+        )
+        versions = list(
+            db.scalars(
+                select(DocumentVersionModel)
+                .where(DocumentVersionModel.document_id == document_id)
+                .order_by(DocumentVersionModel.version_number)
+            ).all()
+        )
+    assert {"document.submitted_for_validation", "document.approved"} <= actions
+    assert [version.status for version in versions] == [
+        "DRAFT",
+        "IN_VALIDATION",
+        "APPROVED",
+    ]
+
+
+def test_document_return_requires_justification_and_notifies_author(
+    tmp_path: Path,
+) -> None:
+    client, author, factory, institution_id, _ = _client(tmp_path)
+    reviewer = UserModel(
+        id=str(uuid4()),
+        institution_id=institution_id,
+        name="Revisor",
+        email="reviewer@example.com",
+        password_hash="test",
+        role="EMPLOYEE",
+        status="ACTIVE",
+    )
+    with factory() as db:
+        db.add(reviewer)
+        db.commit()
+
+    document_id = _create_document(client)["id"]
+    submitted = client.post(
+        f"/api/v1/documents/{document_id}/submit-validation",
+        json={"expected_version_number": 1},
+    )
+    assert submitted.status_code == 200
+    client.app.dependency_overrides[get_current_user] = lambda: reviewer
+
+    missing_justification = client.post(
+        f"/api/v1/documents/{document_id}/return",
+        json={"expected_version_number": 2, "justification": "  "},
+    )
+    assert missing_justification.status_code == 422
+
+    returned = client.post(
+        f"/api/v1/documents/{document_id}/return",
+        json={
+            "expected_version_number": 2,
+            "justification": "Inclua a data da reunião.",
+        },
+    )
+    assert returned.status_code == 200
+    assert returned.json()["status"] == "RETURNED"
+    assert returned.json()["current_version"]["change_note"] == (
+        "Devolvido: Inclua a data da reunião."
+    )
+    assert client.app.state.test_email_sender.has_sent_to(author.email)
+
+
+def test_author_self_approval_is_configurable_and_disabled_by_default(
+    tmp_path: Path,
+) -> None:
+    client, author, factory, institution_id, _ = _client(tmp_path)
+    document_id = _create_document(client)["id"]
+    initial_policy = client.get("/api/v1/institutions/document-approval-policy")
+    assert initial_policy.status_code == 200
+    assert initial_policy.json()["allow_author_self_approval"] is False
+
+    without_reviewer = client.post(
+        f"/api/v1/documents/{document_id}/submit-validation",
+        json={"expected_version_number": 1},
+    )
+    assert without_reviewer.status_code == 409
+    assert "outro usuário ativo" in without_reviewer.json()["detail"]
+
+    policy = client.patch(
+        "/api/v1/institutions/document-approval-policy",
+        json={"allow_author_self_approval": True},
+    )
+    assert policy.status_code == 200
+    assert policy.json()["allow_author_self_approval"] is True
+    assert (
+        client.get("/api/v1/institutions/document-approval-policy").json()[
+            "allow_author_self_approval"
+        ]
+        is True
+    )
+
+    submitted = client.post(
+        f"/api/v1/documents/{document_id}/submit-validation",
+        json={"expected_version_number": 1},
+    )
+    assert submitted.status_code == 200
+    assert client.app.state.test_email_sender.has_sent_to(author.email)
+    approved = client.post(
+        f"/api/v1/documents/{document_id}/approve",
+        json={"expected_version_number": 2},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "APPROVED"
+
+    with factory() as db:
+        institution = db.get(InstitutionModel, institution_id)
+        assert institution is not None
+        assert institution.allow_author_self_approval is True
+
+
+def test_approval_is_blocked_while_required_fields_are_pending(
+    tmp_path: Path,
+) -> None:
+    client, author, factory, institution_id, _ = _client(tmp_path)
+    reviewer = UserModel(
+        id=str(uuid4()),
+        institution_id=institution_id,
+        name="Revisor",
+        email="reviewer@example.com",
+        password_hash="test",
+        role="EMPLOYEE",
+        status="ACTIVE",
+    )
+    template_id = str(uuid4())
+    template_version_id = str(uuid4())
+    with factory() as db:
+        db.add_all(
+            [
+                reviewer,
+                TemplateModel(
+                    id=template_id,
+                    institution_id=institution_id,
+                    name="Modelo de teste",
+                    category="ATA",
+                    is_system_default=False,
+                    is_active=True,
+                    current_version_number=1,
+                ),
+                TemplateVersionModel(
+                    id=template_version_id,
+                    template_id=template_id,
+                    institution_id=institution_id,
+                    published_by_id=author.id,
+                    version_number=1,
+                    fields_schema=[
+                        {"key": "data", "label": "Data", "type": "date", "required": True}
+                    ],
+                    body_format="HTML",
+                    body_content=b"<p>Documento</p>",
+                ),
+            ]
+        )
+        db.commit()
+
+    created = client.post(
+        "/api/v1/documents",
+        json={
+            "title": "Documento pendente",
+            "sections": {"conteudo": "Conteúdo"},
+            "template_version_id": template_version_id,
+            "extracted_fields": {
+                "data": {"value": None, "status": "PENDING"},
+            },
+        },
+    )
+    assert created.status_code == 201
+    document_id = created.json()["id"]
+    submitted = client.post(
+        f"/api/v1/documents/{document_id}/submit-validation",
+        json={"expected_version_number": 1},
+    )
+    assert submitted.status_code == 200
+
+    client.app.dependency_overrides[get_current_user] = lambda: reviewer
+    approval = client.post(
+        f"/api/v1/documents/{document_id}/approve",
+        json={"expected_version_number": 2},
+    )
+    assert approval.status_code == 409
+    assert "data" in approval.json()["detail"]
+    assert client.get(f"/api/v1/documents/{document_id}").json()["status"] == "IN_VALIDATION"
+
+
+def test_submission_surfaces_email_failure_without_rolling_back_status(
+    tmp_path: Path,
+) -> None:
+    client, _, factory, institution_id, _ = _client(tmp_path)
+    reviewer = UserModel(
+        id=str(uuid4()),
+        institution_id=institution_id,
+        name="Revisor",
+        email="reviewer@example.com",
+        password_hash="test",
+        role="EMPLOYEE",
+        status="ACTIVE",
+    )
+    with factory() as db:
+        db.add(reviewer)
+        db.commit()
+    failing_sender = FakeEmailSender(should_fail=True)
+    client.app.dependency_overrides[get_document_email_service] = lambda: EmailNotificationService(
+        failing_sender
+    )
+    document_id = _create_document(client)["id"]
+
+    response = client.post(
+        f"/api/v1/documents/{document_id}/submit-validation",
+        json={"expected_version_number": 1},
+    )
+
+    assert response.status_code == 503
+    assert "foi salva" in response.json()["detail"]
+    current_document = client.get(f"/api/v1/documents/{document_id}").json()
+    assert current_document["status"] == "IN_VALIDATION"
+    assert current_document["current_version_number"] == 2

@@ -330,12 +330,12 @@ Cobre RF-21, RF-26, RN-09.
 
 ### BE-16 · Fluxo de validação e aprovação `[M3][backend][feature][M]`
 Cobre RF-24, RF-25, RN-06, RN-07, RN-08, RN-10.
-- [ ] Máquina de estados: Rascunho → Em validação → Aprovado/Devolvido
-- [ ] A pessoa que solicitou a geração do documento atua como validadora (seja Administrador ou Funcionário, conforme RN-07)
-- [ ] Devolução exige justificativa
-- [ ] Bloquear aprovação com campos obrigatórios pendentes
-- [ ] Notificações (e-mail) ao validador/solicitante
-- [ ] Suíte extensa de testes de domínio (TDD)
+- [x] Máquina de estados: Rascunho → Em validação → Aprovado/Devolvido, com snapshots imutáveis e auditoria
+- [x] Administradores e Funcionários ativos validam documentos; autoaprovação é bloqueada por padrão e configurável por instituição
+- [x] Devolução exige justificativa
+- [x] Bloquear aprovação com campos obrigatórios pendentes ou ambíguos
+- [x] Notificações por e-mail aos validadores e ao autor
+- [x] Suíte de testes de domínio e API para transições, permissões, campos obrigatórios e notificações
 
 ### BE-17 · Revisão automática do documento `[M3][backend][feature][M]`
 Cobre RF-22. Depende de WK-06.
@@ -523,7 +523,7 @@ Cobre RF-21, RF-22, RF-26. Depende de BE-15, BE-17.
 
 ### FE-14 · Fluxo de validação e exportação `[M3][frontend][feature][M]`
 Cobre RF-23, RF-24, RF-25. Depende de BE-16, BE-18.
-- [ ] Enviar para validação, aprovar, devolver com justificativa (validação realizada pelo solicitante, seja Administrador ou Funcionário)
+- [ ] Enviar para validação, aprovar, devolver com justificativa (validação por usuário ativo; autoaprovação segue a política institucional)
 - [ ] Mensagens claras de bloqueio (campos obrigatórios pendentes)
 - [ ] Exportar DOCX/PDF
 

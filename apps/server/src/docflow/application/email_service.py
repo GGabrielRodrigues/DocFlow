@@ -181,6 +181,60 @@ class EmailNotificationService:
         self.sender.send_sync(message)
         return message
 
+    async def send_document_review_result(
+        self,
+        *,
+        recipient_email: str,
+        recipient_name: str,
+        document_title: str,
+        outcome: str,
+        document_url: str,
+        justification: str | None = None,
+    ) -> EmailMessage:
+        """Notifica o autor sobre a decisão de validação de forma assíncrona."""
+        subject, text_body, html_body = self.renderer.render_document_review_result(
+            recipient_name=recipient_name,
+            document_title=document_title,
+            outcome=outcome,
+            document_url=document_url,
+            justification=justification,
+        )
+        message = EmailMessage(
+            recipients=recipient_email,
+            subject=subject,
+            body_text=text_body,
+            body_html=html_body,
+        )
+        await self.sender.send(message)
+        return message
+
+    def send_document_review_result_sync(
+        self,
+        *,
+        recipient_email: str,
+        recipient_name: str,
+        document_title: str,
+        outcome: str,
+        document_url: str,
+        justification: str | None = None,
+    ) -> EmailMessage:
+        """Notifica o autor sobre a decisão de validação de forma síncrona."""
+        subject, text_body, html_body = self.renderer.render_document_review_result(
+            recipient_name=recipient_name,
+            document_title=document_title,
+            outcome=outcome,
+            document_url=document_url,
+            justification=justification,
+        )
+        message = EmailMessage(
+            recipients=recipient_email,
+            subject=subject,
+            body_text=text_body,
+            body_html=html_body,
+        )
+        self.sender.send_sync(message)
+        return message
+
     async def send_job_completed(
         self,
         *,

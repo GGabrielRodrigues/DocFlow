@@ -46,6 +46,7 @@ class InstitutionModel(Base):
     phone: Mapped[str | None] = mapped_column(String(50))
     address: Mapped[str | None] = mapped_column(String(500))
     ai_processing_enabled: Mapped[bool] = mapped_column(default=False, nullable=False)
+    allow_author_self_approval: Mapped[bool] = mapped_column(default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -426,7 +427,8 @@ class DocumentVersionModel(TenantScopedMixin, Base):
     __table_args__ = (
         CheckConstraint("version_number > 0", name="ck_document_versions_number_positive"),
         CheckConstraint(
-            "change_type IN ('CREATED', 'EDITED', 'SECTION_REGENERATED', 'RESTORED')",
+            "change_type IN "
+            "('CREATED', 'EDITED', 'SECTION_REGENERATED', 'RESTORED', 'STATUS_CHANGED')",
             name="ck_document_versions_change_type",
         ),
         CheckConstraint(

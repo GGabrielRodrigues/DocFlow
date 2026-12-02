@@ -1,0 +1,15 @@
+{% extends "base.txt" %}
+
+{% block content %}
+Olá, {{ recipient_name }}!
+
+O documento "{{ document_title }}" foi {{ outcome }} no DocFlow.
+{% if justification %}
+
+Justificativa:
+{{ justification }}
+{% endif %}
+
+Acesse o documento:
+{{ document_url }}
+{% endblock %}
