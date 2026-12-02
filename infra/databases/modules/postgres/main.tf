@@ -41,6 +41,8 @@ resource "docker_container" "postgres" {
   }
 
   must_run = true
+  # Sem isso o container não volta sozinho após reboot da VM.
+  restart = "unless-stopped"
 
   lifecycle {
     ignore_changes = [

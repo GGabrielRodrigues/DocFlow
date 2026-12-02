@@ -31,6 +31,8 @@ resource "docker_container" "redis" {
   cpu_shares = var.redis_cpu_limit
 
   must_run = true
+  # Sem isso o container não volta sozinho após reboot da VM.
+  restart = "unless-stopped"
 
   lifecycle {
     ignore_changes = [
