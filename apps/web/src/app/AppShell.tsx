@@ -32,6 +32,7 @@ import type {
   Store,
   User,
 } from "@/lib/types"
+import { ApiAuditPage } from "@/modules/admin/ApiAuditPage"
 import { AuditPage } from "@/modules/admin/AuditPage"
 import { DashboardPage } from "@/modules/admin/DashboardPage"
 import { GlobalSearchModal } from "@/modules/admin/GlobalSearchModal"
@@ -1132,7 +1133,11 @@ export function AppShell() {
                   user={currentUser}
                   allowedRoles={["Administrador da instituição"]}
                 >
-                  <AuditPage audits={scopedAudits} users={knownUsers} />
+                  {API_MODE ? (
+                    <ApiAuditPage />
+                  ) : (
+                    <AuditPage audits={scopedAudits} users={knownUsers} />
+                  )}
                 </ProtectedRoute>
               }
             />
