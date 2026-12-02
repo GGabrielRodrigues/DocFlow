@@ -190,10 +190,11 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 ### 5.7. Documentos, Geração por IA e Validação (`documents`)
 | Método | Rota | Acesso | Descrição |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/documents/generate` | Autenticado | Dispara geração assíncrona por IA a partir de `template_id` + `transcript_ids` + `extra_context` (`202 Accepted`, `RF-18`). |
+| `POST` | `/api/v1/documents/generate` | Autenticado, consentimento institucional de IA habilitado | Enfileira geração a partir de `template_id`, `transcript_ids` acessíveis ao usuário e `extra_context`; aceita `Idempotency-Key` e retorna o job em `202 Accepted` (`RF-18`). O `resource_id` do job identifica o documento criado ao concluir. |
 | `POST` | `/api/v1/documents` | Autenticado | Cria documento manualmente em `DRAFT` a partir de um modelo. |
 | `GET` | `/api/v1/documents` | Autenticado | Lista documentos da instituição (filtros por `status`, `category`, `search`). |
 | `GET` | `/api/v1/documents/{document_id}` | Autenticado | Retorna o documento e sua versão atual (`extracted_fields` com evidências, `rendered_content` e sugestões de revisão). |
+| `PATCH` | `/api/v1/documents/{document_id}/fields/{field_key}` | Autor ou administrador | Completa um campo `PENDING` ou `AMBIGUOUS`, validando o tipo/regras do modelo e criando uma nova versão `DRAFT` com origem manual (`RF-19`). |
 | `PUT` | `/api/v1/documents/{document_id}/content` | Autenticado | Atualiza campos pendentes/ambíguos (`RF-19`) ou texto do documento, criando nova `DocumentVersion` (se estava `APPROVED`, volta para `DRAFT`, `RN-09`). |
 | `POST` | `/api/v1/documents/{document_id}/regenerate-section` | Autenticado | Solicita à IA a regeneração de uma seção específica (`202 Accepted`, `RF-21`). |
 | `POST` | `/api/v1/documents/{document_id}/review` | Autenticado | Executa revisão automática de inconsistências, ortografia e aderência ao modelo (`202 Accepted`, `RF-22`). |

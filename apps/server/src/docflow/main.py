@@ -53,7 +53,13 @@ def create_app(
         allow_origins=app_settings.cors_allowed_origins,
         allow_credentials=False,  # tokens vão no cabeçalho Authorization, não em cookies
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "Last-Event-ID"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Idempotency-Key",
+            "X-Request-ID",
+            "Last-Event-ID",
+        ],
         expose_headers=["X-Request-ID", "Retry-After", "Content-Disposition"],
         max_age=600,
     )

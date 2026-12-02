@@ -8,29 +8,39 @@ from math import ceil
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from celery import Celery
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.routers.auth import get_current_user
+from docflow.api.routers.jobs import JobResponse, job_response
+from docflow.application.media_access import can_access_media
 from docflow.domain.documents import (
     DocumentNotEditableError,
     DocumentStatus,
     status_for_new_version,
 )
+from docflow.domain.jobs import JobState, JobType
 from docflow.domain.llm import (
     LLMProviderResponseError,
     LLMProviderUnavailableError,
 )
 from docflow.domain.ports.llm import LLMProvider
+from docflow.domain.templates import TemplateValidationError, validate_field_value
 from docflow.infra.database.models import (
     AuditLogModel,
     DocumentModel,
     DocumentVersionModel,
     InstitutionModel,
+    JobModel,
+    MediaModel,
+    TemplateModel,
     TemplateVersionModel,
+    TranscriptModel,
+    TranscriptSegmentModel,
     UserModel,
 )
 
@@ -109,6 +119,40 @@ class SectionRegenerationRequest(BaseModel):
     expected_version_number: int = Field(ge=1)
     instruction: str | None = Field(default=None, max_length=2000)
     source_material: str | None = Field(default=None, max_length=_MAX_SOURCE_LENGTH)
+
+
+class DocumentGenerationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    template_id: UUID
+    transcript_ids: list[UUID] = Field(min_length=1, max_length=20)
+    extra_context: str | None = Field(default=None, max_length=_MAX_SOURCE_LENGTH)
+
+    @field_validator("transcript_ids")
+    @classmethod
+    def require_unique_transcripts(cls, value: list[UUID]) -> list[UUID]:
+        if len(set(value)) != len(value):
+            raise ValueError("Cada transcrição deve ser selecionada apenas uma vez")
+        return value
+
+
+class CompleteDocumentFieldRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version_number: int = Field(ge=1)
+    value: Any
+
+    @model_validator(mode="after")
+    def validate_value(self) -> CompleteDocumentFieldRequest:
+        if self.value is None:
+            raise ValueError("O valor do campo não pode ser nulo")
+        try:
+            encoded = json.dumps(self.value, ensure_ascii=False)
+        except (TypeError, ValueError) as error:
+            raise ValueError("O valor do campo deve ser JSON serializável") from error
+        if len(encoded) > _MAX_EXTRACTED_FIELDS_LENGTH:
+            raise ValueError("O valor do campo excede o limite de tamanho")
+        return self
 
 
 class DocumentRestoreRequest(BaseModel):
@@ -235,9 +279,14 @@ def _validate_sections(value: dict[str, str]) -> dict[str, str]:
     return value
 
 
+def _format_field_value(value: str | list[str]) -> str:
+    return "\n".join(value) if isinstance(value, list) else value
+
+
 def create_documents_router(
     session_factory: sessionmaker[Session],
     llm_provider: LLMProvider,
+    celery_app: Celery | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -339,7 +388,7 @@ def create_documents_router(
         if not institution.ai_processing_enabled:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="A instituição deve habilitar o processamento por IA antes de regenerar seções",
+                detail="A instituição deve habilitar o processamento por IA antes de usar este recurso",
             )
 
     def version_response(version: DocumentVersionModel) -> DocumentVersionResponse:
@@ -442,6 +491,179 @@ def create_documents_router(
         document.status = version_status.value
         document.current_version_number = version_number
         return version
+
+    @router.post(
+        "/generate",
+        response_model=JobResponse,
+        status_code=status.HTTP_202_ACCEPTED,
+    )
+    def generate_document(
+        payload: DocumentGenerationRequest,
+        current_user: UserModel = Depends(get_current_user),
+        idempotency_key: str | None = Header(None, alias="Idempotency-Key", max_length=255),
+    ) -> JobResponse:
+        if celery_app is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="A fila de geração de documentos não está disponível",
+            )
+
+        institution_id = current_user.institution_id
+        job_payload: dict[str, Any]
+        with session_factory() as db:
+            set_tenant_context(db, institution_id)
+            ensure_ai_consent(db, current_user)
+
+            template = db.scalar(
+                select(TemplateModel).where(
+                    TemplateModel.id == str(payload.template_id),
+                    (TemplateModel.institution_id == institution_id)
+                    | (TemplateModel.institution_id.is_(None)),
+                )
+            )
+            if template is None or not template.is_active:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Modelo não encontrado",
+                )
+            template_version = db.scalar(
+                select(TemplateVersionModel).where(
+                    TemplateVersionModel.template_id == template.id,
+                    TemplateVersionModel.institution_id == template.institution_id,
+                    TemplateVersionModel.version_number == template.current_version_number,
+                )
+            )
+            if template_version is None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="O modelo não possui uma versão publicada",
+                )
+
+            transcripts = list(
+                db.scalars(
+                    select(TranscriptModel).where(
+                        TranscriptModel.id.in_([str(item) for item in payload.transcript_ids]),
+                        TranscriptModel.institution_id == institution_id,
+                    )
+                ).all()
+            )
+            if len(transcripts) != len(payload.transcript_ids):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Uma ou mais transcrições não foram encontradas",
+                )
+            for transcript in transcripts:
+                media = db.get(MediaModel, transcript.media_id)
+                if media is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Uma ou mais transcrições não foram encontradas",
+                    )
+                if not can_access_media(
+                    db,
+                    media,
+                    UUID(institution_id),
+                    current_user.id,
+                    current_user.role,
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Acesso a uma ou mais transcrições negado",
+                    )
+
+            segment_transcript_ids = set(
+                db.scalars(
+                    select(TranscriptSegmentModel.transcript_id)
+                    .where(
+                        TranscriptSegmentModel.transcript_id.in_(
+                            [transcript.id for transcript in transcripts]
+                        ),
+                        TranscriptSegmentModel.institution_id == institution_id,
+                    )
+                    .distinct()
+                ).all()
+            )
+            if segment_transcript_ids != {transcript.id for transcript in transcripts}:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Todas as transcrições selecionadas precisam conter trechos",
+                )
+
+            job_payload = {
+                "template_id": template.id,
+                "template_version_id": template_version.id,
+                "transcript_ids": [str(item) for item in payload.transcript_ids],
+                "extra_context": payload.extra_context,
+            }
+            normalized_key = idempotency_key.strip() if idempotency_key else None
+            if normalized_key == "":
+                normalized_key = None
+            existing: JobModel | None = None
+            if normalized_key is not None:
+                existing = db.scalar(
+                    select(JobModel).where(
+                        JobModel.institution_id == institution_id,
+                        JobModel.idempotency_key == normalized_key,
+                    )
+                )
+                if existing is not None:
+                    if (
+                        existing.type != JobType.DOCUMENT_GENERATION.value
+                        or existing.payload != job_payload
+                    ):
+                        raise HTTPException(
+                            status_code=status.HTTP_409_CONFLICT,
+                            detail="Chave de idempotência já utilizada para outra solicitação",
+                        )
+                    return job_response(existing)
+
+            document_id = str(uuid4())
+            job = JobModel(
+                id=str(uuid4()),
+                institution_id=institution_id,
+                requested_by_id=current_user.id,
+                type=JobType.DOCUMENT_GENERATION.value,
+                state=JobState.QUEUED.value,
+                progress=0,
+                error=None,
+                attempts=1,
+                resource_type="DOCUMENT",
+                resource_id=document_id,
+                payload=job_payload,
+                idempotency_key=normalized_key,
+            )
+            db.add(job)
+            try:
+                db.commit()
+            except IntegrityError as conflict:
+                db.rollback()
+                set_tenant_context(db, institution_id)
+                if normalized_key is not None:
+                    existing = db.scalar(
+                        select(JobModel).where(
+                            JobModel.institution_id == institution_id,
+                            JobModel.idempotency_key == normalized_key,
+                        )
+                    )
+                    if (
+                        existing is not None
+                        and existing.type == JobType.DOCUMENT_GENERATION.value
+                        and existing.payload == job_payload
+                    ):
+                        return job_response(existing)
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Não foi possível criar o job por conflito de idempotência",
+                ) from conflict
+
+            set_tenant_context(db, institution_id)
+            db.refresh(job)
+            task = celery_app.tasks["docflow.tasks.jobs.run"]
+            result = task.apply_async(args=[job.id, institution_id])
+            job.celery_task_id = result.id
+            db.commit()
+            db.refresh(job)
+            return job_response(job)
 
     @router.get("", response_model=DocumentListResponse)
     def list_documents(
@@ -586,6 +808,134 @@ def create_documents_router(
                     "version": version.version_number,
                     "previous_version": current_version.version_number,
                 },
+            )
+            try:
+                db.commit()
+            except IntegrityError as error:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="O documento foi alterado; atualize-o antes de salvar",
+                ) from error
+            set_tenant_context(db, current_user.institution_id)
+            return detail_response(db, document)
+
+    @router.patch(
+        "/{document_id}/fields/{field_key}",
+        response_model=DocumentDetail,
+    )
+    def complete_document_field(
+        document_id: UUID,
+        field_key: str,
+        payload: CompleteDocumentFieldRequest,
+        request: Request,
+        current_user: UserModel = Depends(get_current_user),
+    ) -> DocumentDetail:
+        if not _SECTION_KEY.fullmatch(field_key):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="A chave do campo é inválida",
+            )
+        with session_factory() as db:
+            set_tenant_context(db, current_user.institution_id)
+            document = get_document(db, document_id, current_user, lock=True)
+            ensure_expected_version(document, payload.expected_version_number)
+            next_status = ensure_can_edit(document)
+            current_version = get_version(db, document, document.current_version_number)
+            if document.template_version_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="O documento não está vinculado a um modelo de campos",
+                )
+            template_version = db.scalar(
+                select(TemplateVersionModel).where(
+                    TemplateVersionModel.id == document.template_version_id,
+                    (TemplateVersionModel.institution_id == current_user.institution_id)
+                    | (TemplateVersionModel.institution_id.is_(None)),
+                )
+            )
+            if template_version is None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="A versão do modelo do documento não foi encontrada",
+                )
+            template_field = next(
+                (
+                    field
+                    for field in template_version.fields_schema
+                    if field.get("key") == field_key
+                ),
+                None,
+            )
+            if template_field is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Campo não encontrado no modelo do documento",
+                )
+
+            existing_field = current_version.extracted_fields.get(field_key)
+            if not isinstance(existing_field, dict):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="O campo não possui um resultado gerado que possa ser completado",
+                )
+            if existing_field.get("status") not in {"PENDING", "AMBIGUOUS"}:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Somente campos pendentes ou ambíguos podem ser completados",
+                )
+            try:
+                validate_field_value(template_field, payload.value)
+            except TemplateValidationError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=str(error),
+                ) from error
+
+            extracted_fields = dict(current_version.extracted_fields)
+            completed_field = dict(existing_field)
+            completed_field.update(
+                {
+                    "value": payload.value,
+                    "status": "FILLED",
+                    "confidence": 1.0,
+                    "source": "USER",
+                    "filled_by_id": current_user.id,
+                }
+            )
+            completed_field.pop("missing_reason", None)
+            completed_field.pop("ambiguity_reason", None)
+            extracted_fields[field_key] = completed_field
+            sections = dict(current_version.sections)
+            sections[field_key] = _format_field_value(payload.value)
+            try:
+                _validate_sections(sections)
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=str(error),
+                ) from error
+
+            next_number = document.current_version_number + 1
+            version = create_version(
+                db,
+                document,
+                current_user,
+                version_number=next_number,
+                title=current_version.title,
+                sections=sections,
+                extracted_fields=extracted_fields,
+                version_status=next_status,
+                change_type="EDITED",
+                change_note=f"Campo '{field_key}' completado manualmente",
+            )
+            add_audit(
+                db,
+                document,
+                current_user,
+                request,
+                "document.field_completed",
+                {"version": version.version_number, "field_key": field_key},
             )
             try:
                 db.commit()

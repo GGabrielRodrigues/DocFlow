@@ -156,6 +156,59 @@ def _validate_pattern(key: str, rules: dict[str, Any], rule: str) -> None:
         raise TemplateValidationError(f"Campo {key}: {rule} é inválido") from error
 
 
+def validate_field_value(field: dict[str, Any], value: Any) -> None:
+    key = field["key"]
+    field_type = TemplateFieldType(field["type"])
+    validation = field.get("validation", {})
+
+    if field_type == TemplateFieldType.TEXT:
+        if not isinstance(value, str) or not value.strip():
+            raise TemplateValidationError(f"Campo {key}: informe um texto não vazio")
+        if "min_length" in validation and len(value) < validation["min_length"]:
+            raise TemplateValidationError(f"Campo {key}: texto menor que o mínimo permitido")
+        if "max_length" in validation and len(value) > validation["max_length"]:
+            raise TemplateValidationError(f"Campo {key}: texto maior que o máximo permitido")
+        pattern = validation.get("pattern")
+        if pattern is not None and re.fullmatch(pattern, value) is None:
+            raise TemplateValidationError(f"Campo {key}: texto não corresponde ao formato esperado")
+        return
+
+    if field_type == TemplateFieldType.DATE:
+        if (
+            not isinstance(value, str)
+            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value)
+            or _is_invalid_iso_date(value)
+        ):
+            raise TemplateValidationError(f"Campo {key}: informe uma data válida em YYYY-MM-DD")
+        if "min_date" in validation and value < validation["min_date"]:
+            raise TemplateValidationError(f"Campo {key}: data anterior ao mínimo permitido")
+        if "max_date" in validation and value > validation["max_date"]:
+            raise TemplateValidationError(f"Campo {key}: data posterior ao máximo permitido")
+        return
+
+    if not isinstance(value, list) or not all(
+        isinstance(item, str) and item.strip() for item in value
+    ):
+        raise TemplateValidationError(f"Campo {key}: informe uma lista de textos não vazios")
+    if field.get("required") and not value:
+        raise TemplateValidationError(f"Campo {key}: a lista não pode ficar vazia")
+    if "min_items" in validation and len(value) < validation["min_items"]:
+        raise TemplateValidationError(f"Campo {key}: lista menor que o mínimo permitido")
+    if "max_items" in validation and len(value) > validation["max_items"]:
+        raise TemplateValidationError(f"Campo {key}: lista maior que o máximo permitido")
+    pattern = validation.get("item_pattern")
+    if pattern is not None and any(re.fullmatch(pattern, item) is None for item in value):
+        raise TemplateValidationError(f"Campo {key}: um item não corresponde ao formato esperado")
+
+
+def _is_invalid_iso_date(value: str) -> bool:
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return True
+    return False
+
+
 SYSTEM_DEFAULT_TEMPLATES: tuple[dict[str, Any], ...] = (
     {
         "system_key": "ATA",

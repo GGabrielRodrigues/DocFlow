@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.routers.auth import get_current_user
 from docflow.api.routers.jobs import JobResponse, job_response
-from docflow.api.routers.media import can_access_media
+from docflow.application.media_access import can_access_media
 from docflow.domain.jobs import JobState, JobType
 from docflow.infra.database.models import (
     AuditLogModel,

@@ -54,7 +54,9 @@ def create_api_router(
             create_transcription_requests_router(session_factory, celery_app)
         )
     v1_router.include_router(create_templates_router(session_factory))
-    v1_router.include_router(create_documents_router(session_factory, llm_provider))
+    v1_router.include_router(
+        create_documents_router(session_factory, llm_provider, celery_app)
+    )
     v1_router.include_router(users_router)
     router.include_router(v1_router)
     return router

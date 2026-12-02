@@ -34,6 +34,10 @@ export interface components {
       ip_address?: string | null
       created_at: string
     }
+    CompleteDocumentFieldRequest: {
+      expected_version_number: number
+      value: unknown
+    }
     CompleteUploadRequest: {
       parts: Record<string, unknown>[]
     }
@@ -81,6 +85,11 @@ export interface components {
       title_after: string
       title_diff: components["schemas"]["SectionDiff"] | null
       changed_sections: Record<string, components["schemas"]["SectionDiff"]>
+    }
+    DocumentGenerationRequest: {
+      template_id: string
+      transcript_ids: string[]
+      extra_context?: string | null
     }
     DocumentListItem: {
       id: string
@@ -1626,6 +1635,31 @@ export interface operations {
       }
     }
   }
+  generate_document_api_v1_documents_generate_post: {
+    parameters: {
+      header?: {
+        "Idempotency-Key"?: string | null
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentGenerationRequest"]
+      }
+    }
+    responses: {
+      "202": {
+        content: {
+          "application/json": components["schemas"]["JobResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
   list_documents_api_v1_documents_get: {
     parameters: {
       query?: {
@@ -1709,6 +1743,34 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["DocumentPatchRequest"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentDetail"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  complete_document_field_api_v1_documents__document_id__fields__field_key__patch: {
+    parameters: {
+      path: {
+        document_id: string
+        field_key: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CompleteDocumentFieldRequest"]
       }
     }
     responses: {
@@ -2062,6 +2124,9 @@ export interface paths {
   "/api/v1/templates/{template_id}/versions/{version_number}": {
     get: operations["get_version_endpoint_api_v1_templates__template_id__versions__version_number__get"]
   }
+  "/api/v1/documents/generate": {
+    post: operations["generate_document_api_v1_documents_generate_post"]
+  }
   "/api/v1/documents": {
     get: operations["list_documents_api_v1_documents_get"]
     post: operations["create_document_api_v1_documents_post"]
@@ -2069,6 +2134,9 @@ export interface paths {
   "/api/v1/documents/{document_id}": {
     get: operations["get_document_endpoint_api_v1_documents__document_id__get"]
     patch: operations["update_document_api_v1_documents__document_id__patch"]
+  }
+  "/api/v1/documents/{document_id}/fields/{field_key}": {
+    patch: operations["complete_document_field_api_v1_documents__document_id__fields__field_key__patch"]
   }
   "/api/v1/documents/{document_id}/sections/{section_key}/regenerate": {
     post: operations["regenerate_document_section_api_v1_documents__document_id__sections__section_key__regenerate_post"]
@@ -2099,6 +2167,7 @@ export type AIProcessingConsentUpdate = components["schemas"]["AIProcessingConse
 export type AdministratorRegistrationData = components["schemas"]["AdministratorRegistrationData"]
 export type AdministratorResponse = components["schemas"]["AdministratorResponse"]
 export type AuditLogItemResponse = components["schemas"]["AuditLogItemResponse"]
+export type CompleteDocumentFieldRequest = components["schemas"]["CompleteDocumentFieldRequest"]
 export type CompleteUploadRequest = components["schemas"]["CompleteUploadRequest"]
 export type CreateJobRequest = components["schemas"]["CreateJobRequest"]
 export type CreateTemplateRequest = components["schemas"]["CreateTemplateRequest"]
@@ -2106,6 +2175,7 @@ export type CreateUserRequest = components["schemas"]["CreateUserRequest"]
 export type DocumentCreateRequest = components["schemas"]["DocumentCreateRequest"]
 export type DocumentDetail = components["schemas"]["DocumentDetail"]
 export type DocumentDiffResponse = components["schemas"]["DocumentDiffResponse"]
+export type DocumentGenerationRequest = components["schemas"]["DocumentGenerationRequest"]
 export type DocumentListItem = components["schemas"]["DocumentListItem"]
 export type DocumentListResponse = components["schemas"]["DocumentListResponse"]
 export type DocumentPatchRequest = components["schemas"]["DocumentPatchRequest"]

@@ -317,10 +317,10 @@ Cobre RF-15, RF-16, RN-12.
 
 ### BE-14 · Geração de documento por IA (orquestração) `[M3][backend][feature][L]`
 Cobre RF-18, RF-19, RF-20, RN-06, RN-08. Depende de BE-13, WK-05.
-- [ ] Caso de uso: selecionar modelo + transcrições + informações extras, disparar geração assíncrona
-- [ ] Resultado em campos estruturados: valor, evidência (trecho/timestamp), confiança, status `preenchido`/`pendente`/`ambíguo`
-- [ ] Documento nasce como Rascunho
-- [ ] Endpoint para o usuário completar campos pendentes
+- [x] Caso de uso: selecionar modelo + transcrições + informações extras, disparar geração assíncrona
+- [x] Resultado em campos estruturados: valor, evidência (trecho/timestamp), confiança, status `preenchido`/`pendente`/`ambíguo`
+- [x] Documento nasce como Rascunho
+- [x] Endpoint para o usuário completar campos pendentes
 
 ### BE-15 · Documento: edição, regeneração de seções e versões `[M3][backend][feature][L]`
 Cobre RF-21, RF-26, RN-09.
