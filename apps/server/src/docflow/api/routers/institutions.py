@@ -26,7 +26,12 @@ from docflow.domain.lgpd import (
     RetentionPolicyError,
     validate_retention_days,
 )
-from docflow.domain.usage import UsageMetric
+from docflow.domain.usage import (
+    MAX_QUOTA_LLM_TOKENS,
+    MAX_QUOTA_STORAGE_BYTES,
+    MAX_QUOTA_TRANSCRIPTION_MINUTES,
+    UsageMetric,
+)
 from docflow.infra.database.models import AuditLogModel, InstitutionModel, UserModel
 from docflow.infra.identity import SqlAlchemyRegistrationRepository
 
@@ -102,7 +107,10 @@ class QuotaMetricResponse(BaseModel):
     """Consumo de uma métrica e a cota efetiva da instituição."""
 
     used: float = Field(description="Consumo na unidade indicada")
-    limit: float = Field(description="Cota na unidade indicada")
+    limit: float = Field(description="Cota efetiva na unidade indicada")
+    default_limit: float = Field(
+        description="Cota padrão da plataforma na unidade indicada (vale quando não há cota própria)"
+    )
     unit: Literal["minutes", "tokens", "bytes"]
     percent_used: float = Field(description="Percentual da cota já consumido (pode passar de 100)")
     exceeded: bool = Field(description="Cota esgotada: novas solicitações são bloqueadas")
@@ -133,6 +141,7 @@ def _metric_response(usage: MetricUsage) -> QuotaMetricResponse:
     return QuotaMetricResponse(
         used=round(usage.used / divisor, 1),
         limit=usage.limit / divisor,
+        default_limit=usage.default_limit / divisor,
         unit=unit,
         percent_used=percent,
         exceeded=usage.used >= usage.limit,
@@ -173,6 +182,17 @@ class InstitutionDetailResponse(BaseModel):
             "e seus dados derivados são excluídos e os documentos permanecem (RN-14)"
         )
     )
+    quota_transcription_minutes: int | None = Field(
+        default=None,
+        description="Cota mensal própria de transcrição, em minutos; `null` usa o padrão",
+    )
+    quota_llm_tokens: int | None = Field(
+        default=None, description="Cota mensal própria de tokens do LLM; `null` usa o padrão"
+    )
+    quota_storage_bytes: int | None = Field(
+        default=None,
+        description="Cota própria de armazenamento, em bytes; `null` usa o padrão",
+    )
     created_at: datetime
     usage: InstitutionUsageResponse | None = Field(
         default=None, description="Consumo e cotas da instituição (RN-16)"
@@ -206,6 +226,46 @@ class InstitutionProfileUpdate(BaseModel):
             f"{MAX_RETENTION_DAYS} dias (RN-14); não aceita `null`"
         ),
     )
+    quota_transcription_minutes: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_QUOTA_TRANSCRIPTION_MINUTES,
+        strict=True,
+        description=(
+            "Cota mensal de transcrição, em minutos (mesma unidade de "
+            f"`usage.transcription_minutes`), entre 1 e {MAX_QUOTA_TRANSCRIPTION_MINUTES}; "
+            "`null` volta ao padrão da plataforma (RN-16)"
+        ),
+    )
+    quota_llm_tokens: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_QUOTA_LLM_TOKENS,
+        strict=True,
+        description=(
+            f"Cota mensal de tokens do LLM, entre 1 e {MAX_QUOTA_LLM_TOKENS}; "
+            "`null` volta ao padrão da plataforma (RN-16)"
+        ),
+    )
+    quota_storage_bytes: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_QUOTA_STORAGE_BYTES,
+        strict=True,
+        description=(
+            "Cota de armazenamento, em bytes (mesma unidade de `usage.storage_bytes`), "
+            f"entre 1 e {MAX_QUOTA_STORAGE_BYTES} (100 TiB); `null` volta ao padrão da "
+            "plataforma (RN-16)"
+        ),
+    )
+
+
+# Campos de cota do PATCH e a métrica que cada um limita (BE-20).
+_QUOTA_FIELDS: dict[str, UsageMetric] = {
+    "quota_transcription_minutes": UsageMetric.TRANSCRIPTION_SECONDS,
+    "quota_llm_tokens": UsageMetric.LLM_TOKENS,
+    "quota_storage_bytes": UsageMetric.STORAGE_BYTES,
+}
 
 
 def _scoped_institution(session: Session, institution_id: str) -> InstitutionModel:
@@ -244,8 +304,8 @@ def create_institution_profile_router(session_factory: sessionmaker[Session]) ->
         "",
         response_model=InstitutionDetailResponse,
         summary=(
-            "Atualiza nome, e-mail, telefone, endereço e prazo de retenção da instituição "
-            "(CNPJ e tipo imutáveis)"
+            "Atualiza nome, e-mail, telefone, endereço, prazo de retenção e cotas da "
+            "instituição (CNPJ e tipo imutáveis)"
         ),
     )
     def update_institution(
@@ -262,6 +322,10 @@ def create_institution_profile_router(session_factory: sessionmaker[Session]) ->
         fields = payload.model_dump(exclude_unset=True)
         retention_requested = "retention_days" in fields
         retention_days = fields.pop("retention_days", None)
+        # `null` numa cota é permitido: volta ao padrão global (DOCFLOW_QUOTA_*).
+        quotas_requested = {
+            field: fields.pop(field) for field in list(fields) if field in _QUOTA_FIELDS
+        }
         try:
             changes = InstitutionProfileChanges.create(fields)
             if retention_requested:
@@ -280,9 +344,15 @@ def create_institution_profile_router(session_factory: sessionmaker[Session]) ->
             diff: dict[str, dict[str, Any]] = dict(changes.diff(current))
             if retention_requested and institution.retention_days != retention_days:
                 diff["retention_days"] = {"from": institution.retention_days, "to": retention_days}
+            for field, value in quotas_requested.items():
+                if getattr(institution, field) != value:
+                    diff[field] = {"from": getattr(institution, field), "to": value}
             if diff:
                 for field, change in diff.items():
                     setattr(institution, field, change["to"])
+                changed_metrics = [_QUOTA_FIELDS[field] for field in diff if field in _QUOTA_FIELDS]
+                if changed_metrics:
+                    quotas.release_alerts_for_new_limits(session, institution, changed_metrics)
                 session.add(
                     AuditLogModel(
                         institution_id=current_user.institution_id,

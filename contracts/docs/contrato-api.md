@@ -133,8 +133,8 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 | `POST` | `/api/v1/auth/forgot-password` | Pública | Envia link com token de uso único por e-mail para redefinir senha. |
 | `POST` | `/api/v1/auth/reset-password` | Pública | Redefine a senha usando o token recebido por e-mail. |
 | `GET` | `/api/v1/auth/me` | Autenticado | Retorna os dados do usuário logado e da sua instituição. |
-| `GET` | `/api/v1/institution` | Autenticado | Consulta os dados cadastrais da instituição do usuário (`id`, `name`, `institution_type`, `cnpj`, `email`, `phone`, `address`, `created_at`), o consentimento de IA em nuvem (`ai_processing_enabled`, `RN-15`) a política de autoaprovação (`allow_author_self_approval`, `RN-07`), o prazo de retenção de mídias e transcrições (`retention_days`, padrão `90`, `RN-14`) e o consumo/cotas em `usage` (`RN-16`, ver seção 6). |
-| `PATCH` | `/api/v1/institution` | `ADMIN` | Atualiza parcialmente `name`, `email`, `phone`, `address` (`RF-01`) e `retention_days` (inteiro entre `7` e `3650`; `null`, texto ou fora do intervalo retornam `422`, `RN-14`/`RF-30`); `phone`/`address` vazios ou `null` limpam o valor. `cnpj` e `institution_type` são imutáveis: qualquer campo fora da lista retorna `422`. Registra `institution_update` na auditoria com o diff. Consentimento de IA e autoaprovação têm rotas próprias. |
+| `GET` | `/api/v1/institution` | Autenticado | Consulta os dados cadastrais da instituição do usuário (`id`, `name`, `institution_type`, `cnpj`, `email`, `phone`, `address`, `created_at`), o consentimento de IA em nuvem (`ai_processing_enabled`, `RN-15`) a política de autoaprovação (`allow_author_self_approval`, `RN-07`), o prazo de retenção de mídias e transcrições (`retention_days`, padrão `90`, `RN-14`), as cotas próprias (`quota_transcription_minutes`, `quota_llm_tokens`, `quota_storage_bytes`; `null` = padrão da plataforma) e o consumo/cotas efetivas em `usage` (`RN-16`, ver seção 6). |
+| `PATCH` | `/api/v1/institution` | `ADMIN` | Atualiza parcialmente `name`, `email`, `phone`, `address` (`RF-01`) `retention_days` (inteiro entre `7` e `3650`; `null`, texto ou fora do intervalo retornam `422`, `RN-14`/`RF-30`) e as cotas `quota_transcription_minutes`, `quota_llm_tokens` e `quota_storage_bytes` (inteiro positivo ou `null` para voltar ao padrão; ver seção 6, `RN-16`); `phone`/`address` vazios ou `null` limpam o valor. `cnpj` e `institution_type` são imutáveis: qualquer campo fora da lista retorna `422`. Registra `institution_update` na auditoria com o diff. Consentimento de IA e autoaprovação têm rotas próprias. |
 | `PATCH` | `/api/v1/institutions/ai-processing-consent` | `ADMIN` | Liga/desliga o consentimento institucional para processamento por IA em nuvem (`{"enabled": bool}`, `RN-15`); auditado. O estado atual é lido em `GET /api/v1/institution`. Desligado por padrão: enquanto estiver desligado, transcrição (`POST /api/v1/media/{media_id}/transcribe`, `POST /api/v1/jobs` com `type` `TRANSCRIPTION`/`DOCUMENT_GENERATION`/`DOCUMENT_REVIEW` e o reprocessamento desses jobs), geração e regeneração de seção retornam `403`, e o worker falha o job sem chamar o provedor se o consentimento for revogado depois do enfileiramento. |
 | `GET` | `/api/v1/users` | `ADMIN` | Lista usuários da instituição (paginado, filtro por `role` e `status`). |
 | `POST` | `/api/v1/users` | `ADMIN` | Cria/convida novo usuário na instituição (`RF-03`). |
@@ -232,7 +232,7 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 
 ## 6. Cotas e Consumo (`RN-16`, `RNF-16`)
 
-Cada instituição tem três cotas. Os padrões vêm das configurações da API e podem ser trocados por instituição (colunas `quota_*` em `institutions`, preenchidas pela operação da plataforma; ainda não há rota para o administrador alterá-las).
+Cada instituição tem três cotas. Os padrões vêm das configurações da API e podem ser trocados por instituição pelo `ADMIN` da própria instituição em `PATCH /api/v1/institution` (colunas `quota_*` em `institutions`).
 
 | Métrica (`metric`) | Unidade em `usage` | Período | Padrão | Variável |
 | :--- | :--- | :--- | :--- | :--- |
@@ -243,7 +243,17 @@ Cada instituição tem três cotas. Os padrões vêm das configurações da API 
 - **Registro**: minutos ao concluir o job de transcrição (duração do áudio, arredondada para cima em segundos); tokens a cada chamada ao LLM (geração, revisão e regeneração de seção); bytes ao concluir o upload e ao gravar mídia derivada (ex.: compressão), descontados ao excluir a mídia. A compressão em si não tem cota.
 - **Bloqueio**: só novas solicitações são bloqueadas (jobs já enfileirados terminam). Transcrição e upload também são bloqueados quando a solicitação não cabe no que resta da cota. Cota `0` bloqueia o recurso.
 - **Aviso**: os administradores ativos recebem e-mail ao atingir 80% e 100% de cada cota, uma única vez por métrica, limite e mês.
-- **Leitura**: `GET /api/v1/institution` devolve `usage` com `period_start`, `period_end` (renovação) e, por métrica, `used`, `limit`, `unit`, `percent_used` e `exceeded`.
+- **Leitura**: `GET /api/v1/institution` devolve `usage` com `period_start`, `period_end` (renovação) e, por métrica, `used`, `limit` (cota efetiva), `default_limit` (padrão da plataforma), `unit`, `percent_used` e `exceeded`; e as cotas próprias em `quota_transcription_minutes`, `quota_llm_tokens` e `quota_storage_bytes` (`null` = usa o padrão).
+- **Alteração** (`ADMIN`, `PATCH /api/v1/institution`): cada campo aceita um inteiro positivo, na mesma unidade de `usage`, ou `null` para voltar ao padrão; campo omitido não muda. Fora do intervalo, `0`, decimal, texto ou booleano retornam `422`. A alteração entra no diff do evento de auditoria `institution_update` (`{"from": …, "to": …}`).
+
+| Campo | Unidade | Intervalo |
+| :--- | :--- | :--- |
+| `quota_transcription_minutes` | minutos por mês | `1` a `1000000` |
+| `quota_llm_tokens` | tokens por mês | `1` a `10000000000` |
+| `quota_storage_bytes` | bytes | `1` a `109951162777600` (100 TiB) |
+
+- **Cota abaixo do consumo**: é permitida; a cota passa a constar como esgotada (`exceeded`) e novas solicitações são bloqueadas. A alteração em si não envia e-mail.
+- **Avisos após alterar a cota**: ao salvar, os avisos do mês já enviados para percentuais que o consumo deixou de atingir com o novo limite são liberados. Ex.: aviso de 100% enviado com cota de 1.000 tokens; com a cota aumentada para 2.000 (50% usados), os avisos de 80% e 100% voltam a ser enviados quando o consumo atingir 1.600 e 2.000 tokens no mesmo mês. Percentuais que o consumo continua atingindo não geram novo aviso.
 
 Erro de cota esgotada (`422`, `application/problem+json`):
 

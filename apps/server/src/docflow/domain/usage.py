@@ -21,6 +21,12 @@ ALERT_THRESHOLDS: tuple[int, ...] = (80, 100)
 
 GIB = 1024**3
 
+# Limites aceitos ao alterar a cota de uma instituição (nas unidades expostas em ``usage``).
+# Servem só para barrar valores absurdos digitados por engano.
+MAX_QUOTA_TRANSCRIPTION_MINUTES = 1_000_000  # ~16,6 mil horas por mês
+MAX_QUOTA_LLM_TOKENS = 10_000_000_000  # 10 bilhões de tokens por mês
+MAX_QUOTA_STORAGE_BYTES = 100 * 1024**4  # 100 TiB
+
 
 class UsageMetric(StrEnum):
     TRANSCRIPTION_SECONDS = "TRANSCRIPTION_SECONDS"
@@ -91,6 +97,13 @@ class QuotaAlert:
     used: int
     limit: int
     period_key: str
+
+
+def unreached_thresholds(used: int, limit: int) -> list[int]:
+    """Percentuais de alerta que ``used`` ainda não atingiu com o limite ``limit``."""
+    if limit <= 0:
+        return []
+    return [threshold for threshold in ALERT_THRESHOLDS if used * 100 < threshold * limit]
 
 
 def crossed_thresholds(before: int, after: int, limit: int) -> list[int]:

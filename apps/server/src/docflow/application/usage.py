@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -38,6 +38,7 @@ from docflow.domain.usage import (
     UsagePeriod,
     crossed_thresholds,
     format_quantity,
+    unreached_thresholds,
 )
 from docflow.infra.database.models import (
     InstitutionModel,
@@ -55,6 +56,7 @@ class MetricUsage:
     metric: UsageMetric
     used: int
     limit: int
+    default_limit: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,19 +89,25 @@ class QuotaService:
 
     # Limites e consumo -----------------------------------------------------------------
 
+    def default_limits(self) -> QuotaLimits:
+        """Cotas padrão das configurações (``DOCFLOW_QUOTA_*``)."""
+        return QuotaLimits(
+            transcription_seconds=self.settings.quota_transcription_minutes * 60,
+            llm_tokens=self.settings.quota_llm_tokens,
+            storage_bytes=self.settings.quota_storage_gb * GIB,
+        )
+
     def limits(self, institution: InstitutionModel) -> QuotaLimits:
+        defaults = self.default_limits()
         minutes = institution.quota_transcription_minutes
         tokens = institution.quota_llm_tokens
         storage = institution.quota_storage_bytes
         return QuotaLimits(
             transcription_seconds=(
-                minutes if minutes is not None else self.settings.quota_transcription_minutes
-            )
-            * 60,
-            llm_tokens=tokens if tokens is not None else self.settings.quota_llm_tokens,
-            storage_bytes=(
-                storage if storage is not None else self.settings.quota_storage_gb * GIB
+                minutes * 60 if minutes is not None else defaults.transcription_seconds
             ),
+            llm_tokens=tokens if tokens is not None else defaults.llm_tokens,
+            storage_bytes=storage if storage is not None else defaults.storage_bytes,
         )
 
     def current_period(self) -> UsagePeriod:
@@ -120,6 +128,7 @@ class QuotaService:
 
     def snapshot(self, db: Session, institution: InstitutionModel) -> UsageSnapshot:
         limits = self.limits(institution)
+        defaults = self.default_limits()
         return UsageSnapshot(
             period=self.current_period(),
             metrics={
@@ -127,6 +136,7 @@ class QuotaService:
                     metric=metric,
                     used=self.used(db, institution.id, metric),
                     limit=limits.for_metric(metric),
+                    default_limit=defaults.for_metric(metric),
                 )
                 for metric in UsageMetric
             },
@@ -304,6 +314,34 @@ class QuotaService:
             )
 
     # Avisos ----------------------------------------------------------------------------
+
+    def release_alerts_for_new_limits(
+        self, db: Session, institution: InstitutionModel, metrics: Iterable[UsageMetric]
+    ) -> None:
+        """Libera os avisos do período que o novo limite deixou de atingir.
+
+        Os avisos valem uma vez por métrica, percentual e mês (``quota_alerts``). Se o
+        administrador aumenta a cota depois de um aviso, o consumo volta a ficar abaixo do
+        percentual avisado; apagar esse registro permite avisar de novo quando o consumo
+        atingir o percentual do novo limite no mesmo mês. Avisos de percentuais que o
+        consumo continua atingindo são mantidos (não há novo e-mail). Roda na sessão do
+        chamador, antes do commit da alteração da cota.
+        """
+        limits = self.limits(institution)
+        period_key = self.current_period().key
+        for metric in metrics:
+            stale = unreached_thresholds(
+                self.used(db, institution.id, metric), limits.for_metric(metric)
+            )
+            if stale:
+                db.execute(
+                    delete(QuotaAlertModel).where(
+                        QuotaAlertModel.institution_id == institution.id,
+                        QuotaAlertModel.metric == metric.value,
+                        QuotaAlertModel.period == period_key,
+                        QuotaAlertModel.threshold.in_(stale),
+                    )
+                )
 
     def exceeded_alert(self, error: QuotaExceededError) -> QuotaAlert:
         return QuotaAlert(

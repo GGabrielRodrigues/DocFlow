@@ -460,6 +460,7 @@ def test_institution_exposes_usage_and_effective_quotas(api: ApiContext) -> None
     assert usage["transcription_minutes"] == {
         "used": 0.1,
         "limit": 600,
+        "default_limit": 600,
         "unit": "minutes",
         "percent_used": 0.0,
         "exceeded": False,
@@ -469,6 +470,7 @@ def test_institution_exposes_usage_and_effective_quotas(api: ApiContext) -> None
     assert usage["storage_bytes"] == {
         "used": GIB // 2,
         "limit": GIB,
+        "default_limit": 100 * GIB,
         "unit": "bytes",
         "percent_used": 50.0,
         "exceeded": False,
@@ -593,3 +595,61 @@ def test_document_generation_is_blocked_when_token_quota_is_exhausted(
         assert (
             db.scalars(select(JobModel).where(JobModel.type == "DOCUMENT_GENERATION")).all() == []
         )
+
+
+def test_changing_the_quota_keeps_alerts_consistent(api: ApiContext) -> None:
+    service = QuotaService(Settings(), api.factory, api.sender)
+
+    def consume(tokens: int) -> list[int]:
+        with api.factory() as db:
+            alerts = service.record_llm_tokens(
+                db, INSTITUTION, input_tokens=tokens, output_tokens=0, source_type="test"
+            )
+            db.commit()
+        service.notify(alerts)
+        return [alert.threshold for alert in alerts]
+
+    def claimed() -> list[tuple[str, int]]:
+        with api.factory() as db:
+            return sorted(
+                (claim.metric, claim.threshold) for claim in db.scalars(select(QuotaAlertModel))
+            )
+
+    def set_tokens(limit: int) -> None:
+        response = api.client.patch("/api/v1/institution", json={"quota_llm_tokens": limit})
+        assert response.status_code == 200, response.text
+
+    api.act_as(ADMIN)
+    with api.factory() as db:
+        # Aviso de outra métrica: não pode ser afetado pela alteração da cota de tokens.
+        db.add(
+            QuotaAlertModel(
+                institution_id=INSTITUTION,
+                metric=UsageMetric.STORAGE_BYTES.value,
+                period=service.current_period().key,
+                threshold=80,
+            )
+        )
+        db.commit()
+    set_tokens(1000)
+    assert consume(1000) == [80, 100]
+    assert len(api.sender.sent_messages) == 2
+
+    # Aumentar a cota libera os avisos que o consumo deixou de atingir (50% de 2000)...
+    set_tokens(2000)
+    assert claimed() == [("STORAGE_BYTES", 80)]
+    # ... e o aviso volta a ser enviado ao atingir 80% do novo limite no mesmo mês.
+    assert consume(700) == [80]
+    assert len(api.sender.sent_messages) == 3
+
+    # Reduzir abaixo do consumo só esgota a cota: nenhum e-mail na alteração.
+    set_tokens(1500)
+    usage = api.client.get("/api/v1/institution").json()["usage"]["llm_tokens"]
+    assert usage["exceeded"] is True
+    assert len(api.sender.sent_messages) == 3
+    # Percentual que o consumo continua atingindo mantém o registro (não reenvia).
+    set_tokens(1800)
+    assert claimed() == [("LLM_TOKENS", 80), ("STORAGE_BYTES", 80)]
+    assert consume(100) == [100]
+    assert consume(100) == []
+    assert len(api.sender.sent_messages) == 4

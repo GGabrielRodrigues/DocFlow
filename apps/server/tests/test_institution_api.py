@@ -263,3 +263,118 @@ def test_requires_authentication(tmp_path: Path) -> None:
 
     assert client.get("/api/v1/institution").status_code == 401
     assert client.patch("/api/v1/institution", json={"name": "X"}).status_code == 401
+
+
+# Cotas (BE-20) -------------------------------------------------------------------------
+
+GIB = 1024**3
+
+
+def test_admin_sets_quotas_in_usage_units_and_audits(ctx: InstitutionFixture) -> None:
+    response = ctx.client.patch(
+        "/api/v1/institution",
+        json={
+            "quota_transcription_minutes": 1200,
+            "quota_llm_tokens": 2_000_000,
+            "quota_storage_bytes": 5 * GIB,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["quota_transcription_minutes"] == 1200
+    assert body["quota_llm_tokens"] == 2_000_000
+    assert body["quota_storage_bytes"] == 5 * GIB
+    usage = body["usage"]
+    assert usage["transcription_minutes"]["limit"] == 1200
+    assert usage["transcription_minutes"]["default_limit"] == 600
+    assert usage["llm_tokens"]["limit"] == 2_000_000
+    assert usage["llm_tokens"]["default_limit"] == 5_000_000
+    assert usage["storage_bytes"]["limit"] == 5 * GIB
+    assert usage["storage_bytes"]["default_limit"] == 100 * GIB
+
+    stored = ctx.institution(ALPHA)
+    assert stored.quota_transcription_minutes == 1200
+    assert stored.quota_storage_bytes == 5 * GIB
+    [event] = ctx.audit_events(ALPHA)
+    assert event.user_id == ALPHA_ADMIN
+    assert event.details["changes"] == {
+        "quota_transcription_minutes": {"from": None, "to": 1200},
+        "quota_llm_tokens": {"from": None, "to": 2_000_000},
+        "quota_storage_bytes": {"from": None, "to": 5 * GIB},
+    }
+
+
+def test_null_quota_resets_to_global_default(ctx: InstitutionFixture) -> None:
+    ctx.client.patch(
+        "/api/v1/institution",
+        json={"quota_llm_tokens": 1000, "quota_storage_bytes": GIB},
+    )
+
+    response = ctx.client.patch("/api/v1/institution", json={"quota_llm_tokens": None})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["quota_llm_tokens"] is None
+    assert body["usage"]["llm_tokens"]["limit"] == 5_000_000
+    # Campo omitido não é alterado.
+    assert body["quota_storage_bytes"] == GIB
+    assert ctx.audit_events(ALPHA)[-1].details["changes"] == {
+        "quota_llm_tokens": {"from": 1000, "to": None}
+    }
+    # Voltar ao padrão quando já está no padrão não gera auditoria.
+    ctx.client.patch("/api/v1/institution", json={"quota_llm_tokens": None})
+    assert len(ctx.audit_events(ALPHA)) == 2
+
+
+def test_employee_cannot_change_quotas(ctx: InstitutionFixture) -> None:
+    ctx.act_as(ALPHA_EMPLOYEE)
+
+    response = ctx.client.patch("/api/v1/institution", json={"quota_llm_tokens": 10})
+
+    assert response.status_code == 403
+    assert ctx.institution(ALPHA).quota_llm_tokens is None
+    assert ctx.audit_events(ALPHA) == []
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"quota_transcription_minutes": 0},
+        {"quota_transcription_minutes": -5},
+        {"quota_transcription_minutes": 1_000_001},
+        {"quota_transcription_minutes": 12.5},
+        {"quota_transcription_minutes": "600"},
+        {"quota_llm_tokens": 0},
+        {"quota_llm_tokens": 10_000_000_001},
+        {"quota_llm_tokens": True},
+        {"quota_storage_bytes": 0},
+        {"quota_storage_bytes": 100 * 1024**4 + 1},
+        {"quota_storage_gb": 10},
+    ],
+)
+def test_rejects_invalid_quotas(ctx: InstitutionFixture, payload: dict[str, object]) -> None:
+    response = ctx.client.patch("/api/v1/institution", json=payload)
+
+    assert response.status_code == 422
+    stored = ctx.institution(ALPHA)
+    assert stored.quota_transcription_minutes is None
+    assert stored.quota_llm_tokens is None
+    assert stored.quota_storage_bytes is None
+    assert ctx.audit_events(ALPHA) == []
+
+
+def test_quotas_are_isolated_between_institutions(ctx: InstitutionFixture) -> None:
+    ctx.act_as(BETA_ADMIN)
+
+    response = ctx.client.patch("/api/v1/institution", json={"quota_llm_tokens": 42})
+
+    assert response.status_code == 200
+    assert response.json()["id"] == BETA
+    assert ctx.institution(BETA).quota_llm_tokens == 42
+    assert ctx.institution(ALPHA).quota_llm_tokens is None
+    ctx.act_as(ALPHA_ADMIN)
+    alpha = ctx.client.get("/api/v1/institution").json()
+    assert alpha["quota_llm_tokens"] is None
+    assert alpha["usage"]["llm_tokens"]["limit"] == 5_000_000
+    assert ctx.audit_events(ALPHA) == []

@@ -306,7 +306,7 @@
         "tags": [
           "identity"
         ],
-        "summary": "Atualiza nome, e-mail, telefone, endereço e prazo de retenção da instituição (CNPJ e tipo imutáveis)",
+        "summary": "Atualiza nome, e-mail, telefone, endereço, prazo de retenção e cotas da instituição (CNPJ e tipo imutáveis)",
         "operationId": "update_institution_api_v1_institution_patch",
         "parameters": [
           {
@@ -7028,6 +7028,42 @@
             "title": "Retention Days",
             "description": "Prazo de retenção, em dias, de mídias e transcrições; ao expirar, a mídia original e seus dados derivados são excluídos e os documentos permanecem (RN-14)"
           },
+          "quota_transcription_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Transcription Minutes",
+            "description": "Cota mensal própria de transcrição, em minutos; `null` usa o padrão"
+          },
+          "quota_llm_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Llm Tokens",
+            "description": "Cota mensal própria de tokens do LLM; `null` usa o padrão"
+          },
+          "quota_storage_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Storage Bytes",
+            "description": "Cota própria de armazenamento, em bytes; `null` usa o padrão"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -7188,6 +7224,48 @@
             ],
             "title": "Retention Days",
             "description": "Prazo de retenção de mídias e transcrições, entre 7 e 3650 dias (RN-14); não aceita `null`"
+          },
+          "quota_transcription_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Transcription Minutes",
+            "description": "Cota mensal de transcrição, em minutos (mesma unidade de `usage.transcription_minutes`), entre 1 e 1000000; `null` volta ao padrão da plataforma (RN-16)"
+          },
+          "quota_llm_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Llm Tokens",
+            "description": "Cota mensal de tokens do LLM, entre 1 e 10000000000; `null` volta ao padrão da plataforma (RN-16)"
+          },
+          "quota_storage_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 109951162777600.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Storage Bytes",
+            "description": "Cota de armazenamento, em bytes (mesma unidade de `usage.storage_bytes`), entre 1 e 109951162777600 (100 TiB); `null` volta ao padrão da plataforma (RN-16)"
           }
         },
         "additionalProperties": false,
@@ -8155,7 +8233,12 @@
           "limit": {
             "type": "number",
             "title": "Limit",
-            "description": "Cota na unidade indicada"
+            "description": "Cota efetiva na unidade indicada"
+          },
+          "default_limit": {
+            "type": "number",
+            "title": "Default Limit",
+            "description": "Cota padrão da plataforma na unidade indicada (vale quando não há cota própria)"
           },
           "unit": {
             "type": "string",
@@ -8181,6 +8264,7 @@
         "required": [
           "used",
           "limit",
+          "default_limit",
           "unit",
           "percent_used",
           "exceeded"
