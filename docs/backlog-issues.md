@@ -407,6 +407,7 @@ Cobre RF-05, RNF-03. As sessões de upload multipart ficam num dicionário em me
 ---
 
 # 🔧 WORKERS (processamento assíncrono e IA)
+- [x] `media.size_bytes` como `BIGINT` (migração `0013`): era `INTEGER` e estourava acima de ~2,1 GB no Postgres, abaixo do limite de 10 GB
 
 ### WK-01 · Infraestrutura de workers (Celery + Redis) `[M1][workers][chore][M]`
 - [x] Celery configurado no mesmo código-base do backend (`docflow.core.celery` e `docflow.worker`), com 3 filas separadas: `io`, `cpu`, `ai`

@@ -97,7 +97,7 @@ class MediaModel(TenantScopedMixin, Base):
     )
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     content_type: Mapped[str] = mapped_column(String(100), nullable=False)
-    size_bytes: Mapped[int] = mapped_column(nullable=False)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     declared_duration_seconds: Mapped[int] = mapped_column(nullable=False)
     duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
     audio_codec: Mapped[str | None] = mapped_column(String(100), nullable=True)
