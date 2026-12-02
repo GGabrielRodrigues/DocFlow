@@ -130,6 +130,23 @@ export interface components {
       expected_version_number: number
       justification: string
     }
+    DocumentReviewFinding: {
+      category: "INCONSISTENCY" | "ORTHOGRAPHY" | "TEMPLATE_DIVERGENCE"
+      severity: "LOW" | "MEDIUM" | "HIGH"
+      location: string
+      issue: string
+      suggestion: string
+      evidence: string
+    }
+    DocumentReviewRequest: {
+      expected_version_number: number
+    }
+    DocumentReviewResponse: {
+      summary: string
+      findings: components["schemas"]["DocumentReviewFinding"][]
+      document_id: string
+      version_number: number
+    }
     DocumentStateChangeRequest: {
       expected_version_number: number
     }
@@ -1922,6 +1939,33 @@ export interface operations {
       }
     }
   }
+  review_document_api_v1_documents__document_id__review_post: {
+    parameters: {
+      path: {
+        document_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentReviewRequest"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentReviewResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
   complete_document_field_api_v1_documents__document_id__fields__field_key__patch: {
     parameters: {
       path: {
@@ -2315,6 +2359,9 @@ export interface paths {
     get: operations["get_document_endpoint_api_v1_documents__document_id__get"]
     patch: operations["update_document_api_v1_documents__document_id__patch"]
   }
+  "/api/v1/documents/{document_id}/review": {
+    post: operations["review_document_api_v1_documents__document_id__review_post"]
+  }
   "/api/v1/documents/{document_id}/fields/{field_key}": {
     patch: operations["complete_document_field_api_v1_documents__document_id__fields__field_key__patch"]
   }
@@ -2363,6 +2410,9 @@ export type DocumentListResponse = components["schemas"]["DocumentListResponse"]
 export type DocumentPatchRequest = components["schemas"]["DocumentPatchRequest"]
 export type DocumentRestoreRequest = components["schemas"]["DocumentRestoreRequest"]
 export type DocumentReturnRequest = components["schemas"]["DocumentReturnRequest"]
+export type DocumentReviewFinding = components["schemas"]["DocumentReviewFinding"]
+export type DocumentReviewRequest = components["schemas"]["DocumentReviewRequest"]
+export type DocumentReviewResponse = components["schemas"]["DocumentReviewResponse"]
 export type DocumentStateChangeRequest = components["schemas"]["DocumentStateChangeRequest"]
 export type DocumentStatus = components["schemas"]["DocumentStatus"]
 export type DocumentVersionListResponse = components["schemas"]["DocumentVersionListResponse"]
