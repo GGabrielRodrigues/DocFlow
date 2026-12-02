@@ -1,10 +1,16 @@
 import type {
+  AIProcessingConsentResponse,
+  AIProcessingConsentUpdate,
   AuditLogItemResponse,
   CompleteUploadRequest,
   CreateJobRequest,
   CreateTemplateRequest,
   CreateUserRequest,
+  DocumentApprovalPolicyResponse,
+  DocumentApprovalPolicyUpdate,
   ForgotPasswordRequest,
+  InstitutionDetailResponse,
+  InstitutionProfileUpdate,
   JobListResponse,
   JobResponse,
   LivenessResponse,
@@ -189,6 +195,26 @@ export const docflowTypedApi = {
       body: RegistrationRequest,
     ): Promise<RegistrationResponse> =>
       openapiRequest("/api/v1/institutions/register", "post", { body }),
+    getInstitution: (): Promise<InstitutionDetailResponse> =>
+      openapiRequest("/api/v1/institution", "get"),
+    updateInstitution: (
+      body: InstitutionProfileUpdate,
+    ): Promise<InstitutionDetailResponse> =>
+      openapiRequest("/api/v1/institution", "patch", { body }),
+    getDocumentApprovalPolicy: (): Promise<DocumentApprovalPolicyResponse> =>
+      openapiRequest("/api/v1/institutions/document-approval-policy", "get"),
+    updateDocumentApprovalPolicy: (
+      body: DocumentApprovalPolicyUpdate,
+    ): Promise<DocumentApprovalPolicyResponse> =>
+      openapiRequest("/api/v1/institutions/document-approval-policy", "patch", {
+        body,
+      }),
+    updateAiProcessingConsent: (
+      body: AIProcessingConsentUpdate,
+    ): Promise<AIProcessingConsentResponse> =>
+      openapiRequest("/api/v1/institutions/ai-processing-consent", "patch", {
+        body,
+      }),
   },
   auth: {
     login: (body: LoginRequest): Promise<TokenResponse> =>

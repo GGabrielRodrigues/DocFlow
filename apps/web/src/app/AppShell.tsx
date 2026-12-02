@@ -37,6 +37,7 @@ import { ApiAuditPage } from "@/modules/admin/ApiAuditPage"
 import { AuditPage } from "@/modules/admin/AuditPage"
 import { DashboardPage } from "@/modules/admin/DashboardPage"
 import { GlobalSearchModal } from "@/modules/admin/GlobalSearchModal"
+import { ApiInstitutionPage, ApiUsersPage } from "@/modules/admin/ApiAdminPages"
 import { InstitutionPage } from "@/modules/admin/InstitutionPage"
 import { UsersPage } from "@/modules/admin/UsersPage"
 import { AuthFlow, type LoginAttemptOutcome } from "@/modules/auth/AuthFlow"
@@ -842,8 +843,8 @@ export function AppShell() {
   const scopedDocuments = store.documents.filter(
     (item) => item.institutionId === institution.id,
   )
-  // Com a API, o usuário logado entra na lista para resolver autor/uploader; a gestão
-  // de usuários (FE-05) ainda não está integrada.
+  // Com a API, o usuário logado entra na lista para resolver autor/uploader; a tela de
+  // equipe (FE-20) busca a própria lista em `GET /users`.
   const knownUsers = API_MODE ? [currentUser, ...store.users] : store.users
   const scopedUsers = knownUsers.filter(
     (item) => item.institutionId === institution.id,
@@ -1199,11 +1200,28 @@ export function AppShell() {
             <Route
               path="/institution"
               element={
-                <InstitutionPage
-                  institution={institution}
-                  isAdmin={isAdmin}
-                  save={(updated) => updateInstitutionMutation.mutate(updated)}
-                />
+                API_MODE ? (
+                  <ApiInstitutionPage
+                    institution={institution}
+                    isAdmin={isAdmin}
+                    notify={notify}
+                    onInstitutionSaved={(updated) =>
+                      setApiSession((session) =>
+                        session
+                          ? { ...session, institution: updated }
+                          : session,
+                      )
+                    }
+                  />
+                ) : (
+                  <InstitutionPage
+                    institution={institution}
+                    isAdmin={isAdmin}
+                    save={(updated) =>
+                      updateInstitutionMutation.mutate(updated)
+                    }
+                  />
+                )
               }
             />
             <Route
@@ -1213,11 +1231,17 @@ export function AppShell() {
                   user={currentUser}
                   allowedRoles={["Administrador da instituição"]}
                 >
-                  <UsersPage
-                    users={scopedUsers}
-                    currentUser={currentUser}
-                    save={(userInput) => saveEmployeeMutation.mutate(userInput)}
-                  />
+                  {API_MODE ? (
+                    <ApiUsersPage currentUser={currentUser} notify={notify} />
+                  ) : (
+                    <UsersPage
+                      users={scopedUsers}
+                      currentUser={currentUser}
+                      save={(userInput) =>
+                        saveEmployeeMutation.mutate(userInput)
+                      }
+                    />
+                  )}
                 </ProtectedRoute>
               }
             />
