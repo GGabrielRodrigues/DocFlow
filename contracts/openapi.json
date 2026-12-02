@@ -2792,6 +2792,92 @@
         }
       }
     },
+    "/api/v1/media/{media_id}/compress": {
+      "post": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Request Compression",
+        "description": "Enfileira a compressão na fila `cpu`; a saída é sempre uma nova mídia.\n\nA mesma mídia com o mesmo perfil devolve o job em andamento ou já concluído\n(perfis diferentes geram jobs diferentes). `Idempotency-Key` reaproveitada para\noutra mídia ou outro perfil retorna `409`.",
+        "operationId": "request_compression_api_v1_media__media_id__compress_post",
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Media Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompressionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/templates": {
       "get": {
         "tags": [
@@ -5278,6 +5364,27 @@
         ],
         "title": "CompleteUploadRequest"
       },
+      "CompressionProfile": {
+        "type": "string",
+        "enum": [
+          "LIGHT",
+          "HIGH_QUALITY",
+          "AUDIO_ONLY"
+        ],
+        "title": "CompressionProfile"
+      },
+      "CompressionRequest": {
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/CompressionProfile"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile"
+        ],
+        "title": "CompressionRequest"
+      },
       "CreateJobRequest": {
         "properties": {
           "type": {
@@ -7064,6 +7171,16 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
+          },
+          "compression": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoCompressionDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -7316,6 +7433,18 @@
             ],
             "title": "Latest Transcript Id"
           },
+          "source_media_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Media Id"
+          },
           "preview_url": {
             "anyOf": [
               {
@@ -7517,6 +7646,18 @@
               }
             ],
             "title": "Latest Transcript Id"
+          },
+          "source_media_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Media Id"
           }
         },
         "type": "object",
@@ -9324,6 +9465,58 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VideoCompressionDetails": {
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/CompressionProfile"
+          },
+          "original_size_bytes": {
+            "type": "integer",
+            "title": "Original Size Bytes"
+          },
+          "output_media_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Media Id"
+          },
+          "output_filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Filename"
+          },
+          "output_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Size Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile",
+          "original_size_bytes"
+        ],
+        "title": "VideoCompressionDetails",
+        "description": "Perfil e tamanhos antes/depois de um job `VIDEO_COMPRESSION` (WK-09, BE-27).\n\n`output_*` só aparecem quando o job conclui; a nova mídia é um recurso próprio\n(`GET /api/v1/media/{output_media_id}`) e o original não é alterado (RN-18)."
       }
     }
   }

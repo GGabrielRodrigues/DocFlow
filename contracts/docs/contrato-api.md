@@ -148,10 +148,10 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 | `POST` | `/api/v1/media/{media_id}/uploads/complete` | Autenticado | Finaliza o Multipart Upload com a lista de `{part_number, etag}` e dispara o job `ffprobe` (`WK-02`). |
 | `POST` | `/api/v1/media/{media_id}/uploads/abort` | Autenticado | Cancela o upload em andamento e remove partes órfãs no Silo. |
 | `GET` | `/api/v1/media` | Autenticado | Lista mídias da instituição (filtros por status, tipo e busca textual, `RF-07`). Cada item traz `latest_transcript_id` (transcrição mais recente da mídia ou `null`). |
-| `GET` | `/api/v1/media/{media_id}` | Autenticado | Retorna detalhes da mídia + URL pré-assinada temporária para player/download e `latest_transcript_id` (ou `null`). |
+| `GET` | `/api/v1/media/{media_id}` | Autenticado | Retorna detalhes da mídia + URL pré-assinada temporária para player/download `latest_transcript_id` (ou `null`) e `source_media_id` (mídia original quando esta foi gerada por compressão; senão `null`; também na listagem). |
 | `POST` | `/api/v1/media/{media_id}/shares` | Autor ou administrador | Compartilha a mídia com um usuário da mesma instituição. |
 | `DELETE` | `/api/v1/media/{media_id}/shares/{user_id}` | Autor ou administrador | Remove o compartilhamento da mídia. |
-| `POST` | `/api/v1/media/{media_id}/compress` | Autenticado | Enfileira job de compressão ilimitada (`LIGHT`, `HIGH_QUALITY`, `AUDIO_ONLY`), gerando nova mídia (`202 Accepted`, `RF-08`, `RN-18`). |
+| `POST` | `/api/v1/media/{media_id}/compress` | Autenticado com acesso à mídia | Enfileira na fila `cpu` a compressão ilimitada com `{"profile": "LIGHT" \| "HIGH_QUALITY" \| "AUDIO_ONLY"}` e retorna `202 Accepted` com o `Job` (`type = VIDEO_COMPRESSION`, `resource_type = MEDIA`, `resource_id` = mídia original). Aceita `Idempotency-Key`; sem ela, a mesma mídia com o mesmo perfil devolve o job em fila/execução/concluído (perfis diferentes geram jobs diferentes); chave reutilizada para outra mídia/perfil retorna `409`. Mídia fora de `READY` retorna `409`; perfil de vídeo para mídia sem vídeo ou `AUDIO_ONLY` sem áudio retorna `422`. A saída é sempre uma **nova mídia** (`READY`, autor = solicitante, `source_media_id` = original); o original nunca é alterado (`RF-08`, `RN-18`). Perfis: `LIGHT` (H.264 até 720p, CRF 28, AAC 96k, `-leve.mp4`), `HIGH_QUALITY` (H.264 até 1080p, CRF 22, AAC 160k, `-alta-qualidade.mp4`), `AUDIO_ONLY` (AAC 128k, `-somente-audio.m4a`). |
 | `DELETE` | `/api/v1/media/{media_id}` | Autenticado | Exclui a mídia do Silo e seus artefatos derivados (`RF-07`, `RF-30`). |
 
 ### 5.4. Jobs Assíncronos (`shared` / `jobs`)
@@ -164,6 +164,8 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 | `POST` | `/api/v1/jobs/{job_id}/cancel` | Autenticado | Cancela job em fila ou em execução. |
 | `POST` | `/api/v1/jobs/{job_id}/retry` | Autenticado | Reprocessa um job que falhou ou foi cancelado (`RF-09`). |
 | `POST` | `/api/v1/jobs/{job_id}/reprocess` | Autenticado | Alias explícito de reprocessamento de um job que falhou ou foi cancelado. |
+
+> **Compressão (`VIDEO_COMPRESSION`):** o `Job` traz `compression` (`null` nos demais tipos) com `profile` e `original_size_bytes` desde a criação e, ao concluir, `output_media_id`, `output_filename` e `output_size_bytes` — o comparativo antes/depois e o download da nova mídia (`GET /api/v1/media/{output_media_id}`). O job pertence à mídia original, então `GET /api/v1/jobs?media_id={original}` o encontra. O progresso vem do FFmpeg (`-progress`); cancelar interrompe o FFmpeg e descarta a saída parcial; o reprocessamento volta para a fila `cpu`. `POST /api/v1/jobs` não cria compressão (`422`): use a rota da mídia, que recebe o perfil.
 
 ### 5.5. Transcrições e Diarização (`transcription`)
 | Método | Rota | Acesso | Descrição |

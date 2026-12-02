@@ -405,8 +405,9 @@ Cobre RF-01. O contrato prevê `GET /api/v1/institution` e `PATCH /api/v1/instit
 
 ### BE-27 · Compressão: endpoint de solicitação `[M4][backend][feature][S]`
 Cobre RF-08, RN-18. Depende de WK-09. O contrato prevê `POST /api/v1/media/{media_id}/compress`, mas a rota não existe; a WK-09 cobre só o worker.
-- [ ] Enfileirar o job com perfil (`LIGHT`, `HIGH_QUALITY`, `AUDIO_ONLY`), com idempotência, devolvendo `202` com o `Job`
-- [ ] Ao concluir, o job aponta para a nova mídia gerada (original nunca sobrescrito); tamanhos antes/depois disponíveis
+- [x] Enfileirar o job com perfil (`LIGHT`, `HIGH_QUALITY`, `AUDIO_ONLY`), com idempotência (`Idempotency-Key`; sem ela, mesma mídia + mesmo perfil devolve o job ativo/concluído), exigindo acesso à mídia (`can_access_media`), devolvendo `202` com o `Job`; `409` para mídia fora de `READY`, `422` para perfil incompatível
+- [x] Ao concluir, o job aponta para a nova mídia gerada (original nunca sobrescrito); tamanhos antes/depois disponíveis — campo `compression` do `Job` (`profile`, `original_size_bytes`, `output_media_id`, `output_filename`, `output_size_bytes`); o job continua com `resource_id` = mídia original, então `GET /jobs?media_id=` não muda; `source_media_id` na resposta de mídia
+- [x] Reprocessar/retentar um job de compressão volta para a fila `cpu`; `POST /jobs` com `VIDEO_COMPRESSION` retorna `422` (o perfil só é informado pela rota da mídia)
 
 ### BE-28 · Mídia: sessões de upload persistentes `[M1][backend][feature][S]`
 Cobre RF-05, RNF-03. As sessões de upload multipart ficam num dicionário em memória do processo da API: um deploy ou reinício no meio do envio perde a sessão e a retomada da FE-06 deixa de funcionar; também impede mais de uma réplica.

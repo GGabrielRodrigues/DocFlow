@@ -78,6 +78,8 @@ class MediaResponse(BaseModel):
     status: str
     created_at: datetime
     latest_transcript_id: UUID | None = None
+    # Mídia gerada por compressão (WK-09): aponta para a original, preservada (RN-18).
+    source_media_id: UUID | None = None
 
 
 class MediaDetailResponse(MediaResponse):
@@ -423,6 +425,7 @@ def create_media_router(
                 status=media.status,
                 created_at=media.created_at,
                 latest_transcript_id=_optional_uuid(latest.get(media.id)),
+                source_media_id=_optional_uuid(media.source_media_id),
                 preview_url=preview_url,
                 download_url=download_url,
                 expires_in=expires_in,
