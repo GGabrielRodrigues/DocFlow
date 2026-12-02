@@ -339,7 +339,7 @@ Cobre RF-24, RF-25, RN-06, RN-07, RN-08, RN-10.
 
 ### BE-17 · Revisão automática do documento `[M3][backend][feature][M]`
 Cobre RF-22. Depende de WK-06.
-- [ ] Endpoint que solicita revisão (inconsistências, ortografia, divergências com o modelo) e devolve sugestões acionáveis
+- [x] Endpoint que solicita revisão (inconsistências, ortografia, divergências com o modelo) e devolve sugestões acionáveis
 
 ### BE-18 · Exportação de documento (DOCX/PDF) `[M3][backend][feature][M]`
 Cobre RF-23.

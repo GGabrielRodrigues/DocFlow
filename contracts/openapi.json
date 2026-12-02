@@ -3815,6 +3815,75 @@
         }
       }
     },
+    "/api/v1/documents/{document_id}/review": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Review Document",
+        "operationId": "review_document_api_v1_documents__document_id__review_post",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentReviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentReviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/documents/{document_id}/fields/{field_key}": {
       "patch": {
         "tags": [
@@ -5320,6 +5389,113 @@
           "justification"
         ],
         "title": "DocumentReturnRequest"
+      },
+      "DocumentReviewFinding": {
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "INCONSISTENCY",
+              "ORTHOGRAPHY",
+              "TEMPLATE_DIVERGENCE"
+            ],
+            "title": "Category"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH"
+            ],
+            "title": "Severity"
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Location"
+          },
+          "issue": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Issue"
+          },
+          "suggestion": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Suggestion"
+          },
+          "evidence": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Evidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "category",
+          "severity",
+          "location",
+          "issue",
+          "suggestion",
+          "evidence"
+        ],
+        "title": "DocumentReviewFinding"
+      },
+      "DocumentReviewRequest": {
+        "properties": {
+          "expected_version_number": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version Number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version_number"
+        ],
+        "title": "DocumentReviewRequest"
+      },
+      "DocumentReviewResponse": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Summary"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentReviewFinding"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Findings"
+          },
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "version_number": {
+            "type": "integer",
+            "title": "Version Number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "summary",
+          "findings",
+          "document_id",
+          "version_number"
+        ],
+        "title": "DocumentReviewResponse"
       },
       "DocumentStateChangeRequest": {
         "properties": {

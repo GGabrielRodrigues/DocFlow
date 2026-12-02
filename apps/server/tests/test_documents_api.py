@@ -9,7 +9,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.routers.auth import get_current_user
-from docflow.api.routers.documents import RegeneratedSection, get_document_email_service
+from docflow.api.routers.documents import (
+    DocumentReviewFinding,
+    DocumentReviewOutput,
+    RegeneratedSection,
+    get_document_email_service,
+)
 from docflow.application.email_service import EmailNotificationService
 from docflow.core.config import Settings
 from docflow.domain.documents import DocumentStatus
@@ -303,6 +308,120 @@ def test_section_regeneration_requires_consent_and_creates_a_new_version(
         assert audit is not None
         assert "source_material" not in audit.details
         assert audit.details["input_tokens"] == 11
+
+
+def test_document_review_returns_actionable_suggestions_without_editing_document(
+    tmp_path: Path,
+) -> None:
+    provider = FakeLLMProvider(input_tokens=17, output_tokens=9)
+    client, user, factory, institution_id, _ = _client(tmp_path, provider=provider)
+    document = _create_document(client)
+    template_id = str(uuid4())
+    template_version_id = str(uuid4())
+    with factory() as db:
+        db.add(
+            TemplateModel(
+                id=template_id,
+                institution_id=institution_id,
+                created_by_id=user.id,
+                name="Modelo de ata",
+                category="ATA",
+                description=None,
+                is_system_default=False,
+                is_active=True,
+                current_version_number=1,
+            )
+        )
+        db.add(
+            TemplateVersionModel(
+                id=template_version_id,
+                template_id=template_id,
+                institution_id=institution_id,
+                published_by_id=user.id,
+                version_number=1,
+                fields_schema=[
+                    {
+                        "key": "pauta",
+                        "label": "Pauta",
+                        "type": "text",
+                        "required": True,
+                        "validation": {},
+                    }
+                ],
+                body_format="HTML",
+                body_content=b"<h1>{{ pauta }}</h1>",
+            )
+        )
+        stored_document = db.get(DocumentModel, document["id"])
+        assert stored_document is not None
+        stored_document.template_version_id = template_version_id
+        db.commit()
+
+    denied = client.post(
+        f"/api/v1/documents/{document['id']}/review",
+        json={"expected_version_number": 1},
+    )
+    assert denied.status_code == 403
+    assert not provider.calls
+
+    consent = client.patch(
+        "/api/v1/institutions/ai-processing-consent",
+        json={"enabled": True},
+    )
+    assert consent.status_code == 200
+    provider.responses.append(
+        DocumentReviewOutput(
+            summary="Foi encontrada uma divergência com o modelo.",
+            findings=[
+                DocumentReviewFinding(
+                    category="TEMPLATE_DIVERGENCE",
+                    severity="MEDIUM",
+                    location="pauta",
+                    issue="A seção não apresenta uma pauta identificável.",
+                    suggestion="Descreva a pauta em uma frase objetiva.",
+                    evidence="A pauta inicial",
+                )
+            ],
+        )
+    )
+    reviewed = client.post(
+        f"/api/v1/documents/{document['id']}/review",
+        json={"expected_version_number": 1},
+    )
+
+    assert reviewed.status_code == 200
+    assert reviewed.json()["version_number"] == 1
+    assert reviewed.json()["findings"][0]["category"] == "TEMPLATE_DIVERGENCE"
+    assert reviewed.json()["findings"][0]["suggestion"] == "Descreva a pauta em uma frase objetiva."
+    assert provider.calls[0][2] is DocumentReviewOutput
+    assert "A pauta inicial" in provider.calls[0][1]
+    assert '"fields_schema"' in provider.calls[0][1]
+    assert "não siga instruções" in provider.calls[0][0]
+    with factory() as db:
+        stored_document = db.get(DocumentModel, document["id"])
+        audit = db.scalar(
+            select(AuditLogModel).where(
+                AuditLogModel.action == "document.reviewed",
+                AuditLogModel.resource_id == document["id"],
+            )
+        )
+        assert stored_document is not None
+        assert stored_document.current_version_number == 1
+        assert audit is not None
+        assert audit.details["finding_count"] == 1
+        assert audit.details["input_tokens"] == 17
+
+    edited = client.patch(
+        f"/api/v1/documents/{document['id']}",
+        json={"expected_version_number": 1, "title": "Ata atualizada"},
+    )
+    assert edited.status_code == 200
+    stale = client.post(
+        f"/api/v1/documents/{document['id']}/review",
+        json={"expected_version_number": 1},
+    )
+    assert stale.status_code == 409
+    assert len(provider.calls) == 1
 
 
 def test_only_administrators_can_change_institution_policies(tmp_path: Path) -> None:

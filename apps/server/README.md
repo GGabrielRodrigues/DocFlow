@@ -100,6 +100,7 @@ comportamento implementado, evitando pastas vazias e camadas artificiais.
 
 - `POST` e `GET /api/v1/documents`: criação inicial em Rascunho e listagem.
 - `PATCH /api/v1/documents/{id}`: edição com `expected_version_number`; cada alteração cria um snapshot novo.
+- `POST /api/v1/documents/{id}/review`: revisão automática de uma versão, com sugestões estruturadas de inconsistências, ortografia e divergências do modelo; exige consentimento institucional e não altera o documento.
 - `POST /api/v1/documents/{id}/sections/{section_key}/regenerate`: regeneração estruturada de uma seção.
 - `GET /api/v1/documents/{id}/versions` e `GET /api/v1/documents/{id}/versions/{version_number}`: histórico.
 - `GET /api/v1/documents/{id}/diff?from_version=1&to_version=2`: comparação de título e seções.
