@@ -133,7 +133,7 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 | `POST` | `/api/v1/auth/forgot-password` | Pública | Envia link com token de uso único por e-mail para redefinir senha. |
 | `POST` | `/api/v1/auth/reset-password` | Pública | Redefine a senha usando o token recebido por e-mail. |
 | `GET` | `/api/v1/auth/me` | Autenticado | Retorna os dados do usuário logado e da sua instituição. |
-| `GET` | `/api/v1/institution` | Autenticado | Consulta os dados cadastrais da instituição do usuário (`id`, `name`, `institution_type`, `cnpj`, `email`, `phone`, `address`, `created_at`), o consentimento de IA em nuvem (`ai_processing_enabled`, `RN-15`) e a política de autoaprovação (`allow_author_self_approval`, `RN-07`). Política de retenção e uso/cotas ainda não expostos. |
+| `GET` | `/api/v1/institution` | Autenticado | Consulta os dados cadastrais da instituição do usuário (`id`, `name`, `institution_type`, `cnpj`, `email`, `phone`, `address`, `created_at`), o consentimento de IA em nuvem (`ai_processing_enabled`, `RN-15`) a política de autoaprovação (`allow_author_self_approval`, `RN-07`) e o consumo/cotas em `usage` (`RN-16`, ver seção 6). Política de retenção ainda não exposta (`BE-21`). |
 | `PATCH` | `/api/v1/institution` | `ADMIN` | Atualiza parcialmente `name`, `email`, `phone` e `address` (`RF-01`); `phone`/`address` vazios ou `null` limpam o valor. `cnpj` e `institution_type` são imutáveis: qualquer campo fora da lista retorna `422`. Registra `institution_update` na auditoria com o diff. Consentimento de IA e autoaprovação têm rotas próprias. |
 | `PATCH` | `/api/v1/institutions/ai-processing-consent` | `ADMIN` | Liga/desliga o consentimento institucional para processamento por IA em nuvem (`{"enabled": bool}`, `RN-15`); auditado. O estado atual é lido em `GET /api/v1/institution`. |
 | `GET` | `/api/v1/users` | `ADMIN` | Lista usuários da instituição (paginado, filtro por `role` e `status`). |
@@ -143,7 +143,7 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 ### 5.3. Mídia e Upload Multipart de 10 GB (`media`)
 | Método | Rota | Acesso | Descrição |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/media/uploads/init` | Autenticado | Valida tamanho (`≤ 10 GB`), duração (`≤ 2h30`) e formato; cria `Media` (`UPLOADING`) e inicia Multipart Upload no Silo (`RF-05`, `RN-05`). |
+| `POST` | `/api/v1/media/uploads/init` | Autenticado | Valida tamanho (`≤ 10 GB`), duração (`≤ 2h30`) e formato; cria `Media` (`UPLOADING`) e inicia Multipart Upload no Silo (`RF-05`, `RN-05`). Bloqueado com `422 quota-exceeded` se o armazenamento usado + `size_bytes` passar da cota (`RN-16`). |
 | `POST` | `/api/v1/media/{media_id}/uploads/presign-parts` | Autenticado | Retorna URLs pré-assinadas para o navegador enviar partes de **50 MB** direto ao Silo (`https://s3.<dominio>`). |
 | `POST` | `/api/v1/media/{media_id}/uploads/complete` | Autenticado | Finaliza o Multipart Upload com a lista de `{part_number, etag}` e dispara o job `ffprobe` (`WK-02`). |
 | `POST` | `/api/v1/media/{media_id}/uploads/abort` | Autenticado | Cancela o upload em andamento e remove partes órfãs no Silo. |
@@ -168,7 +168,7 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 ### 5.5. Transcrições e Diarização (`transcription`)
 | Método | Rota | Acesso | Descrição |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/media/{media_id}/transcribe` | Autenticado | Solicita transcrição com diarização; aceita `language` (padrão `pt-BR`) e `expected_speakers` opcional e retorna `202 Accepted` com o `Job` (`RF-10`). O job aponta para a mídia (`resource_type` `MEDIA`); ao concluir, a transcrição é localizada por `GET /api/v1/transcripts?media_id=` ou pelo `latest_transcript_id` da mídia. |
+| `POST` | `/api/v1/media/{media_id}/transcribe` | Autenticado | Solicita transcrição com diarização; aceita `language` (padrão `pt-BR`) e `expected_speakers` opcional e retorna `202 Accepted` com o `Job` (`RF-10`). O job aponta para a mídia (`resource_type` `MEDIA`); ao concluir, a transcrição é localizada por `GET /api/v1/transcripts?media_id=` ou pelo `latest_transcript_id` da mídia. Bloqueado com `422 quota-exceeded` se os minutos do mês + a duração da mídia passarem da cota (`RN-16`). |
 | `GET` | `/api/v1/transcripts` | Autenticado | Lista transcrições paginadas das mídias acessíveis ao usuário (autor, administradores e compartilhados), da mais recente para a mais antiga; filtro opcional `media_id` (`404` se a mídia não for da instituição, `403` sem acesso), `search` pelo nome do arquivo e `sort_by` `created_at`/`updated_at`. Cada item traz `media_id`, `media_filename`, `language`, `version`, `speakers_count`, `segments_count`, `created_at` e `updated_at` (`RF-10`, `RF-14`, `RF-18`). |
 | `GET` | `/api/v1/transcripts/{transcript_id}` | Autenticado | Retorna metadados da transcrição e lista de `Speaker`s identificados. |
 | `GET` | `/api/v1/transcripts/{transcript_id}/segments` | Autenticado | Lista trechos (`TranscriptSegment`) paginados com `start_ms`, `end_ms`, `speaker_id`, `content` e `confidence` (`RF-12`, `RF-14`). |
@@ -194,7 +194,7 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 ### 5.7. Documentos, Geração por IA e Validação (`documents`)
 | Método | Rota | Acesso | Descrição |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/documents/generate` | Autenticado, consentimento institucional de IA habilitado | Enfileira geração a partir de `template_id`, `transcript_ids` acessíveis ao usuário e `extra_context`; aceita `Idempotency-Key` e retorna o job em `202 Accepted` (`RF-18`). O `resource_id` do job identifica o documento criado ao concluir. |
+| `POST` | `/api/v1/documents/generate` | Autenticado, consentimento institucional de IA habilitado | Enfileira geração a partir de `template_id`, `transcript_ids` acessíveis ao usuário e `extra_context`; aceita `Idempotency-Key` e retorna o job em `202 Accepted` (`RF-18`). O `resource_id` do job identifica o documento criado ao concluir. Bloqueado com `422 quota-exceeded` se a cota mensal de tokens estiver esgotada (`RN-16`); o mesmo vale para `review` e `sections/{section_key}/regenerate`. |
 | `POST` | `/api/v1/documents` | Autenticado | Cria documento manualmente em `DRAFT` a partir de um modelo. |
 | `GET` | `/api/v1/documents` | Autenticado | Lista documentos da instituição (filtros por `status`, `category`, `search`). |
 | `GET` | `/api/v1/documents/pending-validation` | Autenticado | Lista documentos em validação da instituição para revisão por outro usuário ativo. |
@@ -220,3 +220,42 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 | `GET` | `/api/v1/audit` | `ADMIN` | Consulta paginada (`page`, `page_size` até 100) da trilha de auditoria imutável da instituição do usuário autenticado, com filtros `user_id`, `action`, `resource_type`, `start_date` e `end_date` (`RF-27`). Não há rota de escrita: os eventos são gravados pelos próprios casos de uso. |
 | `GET` | `/api/v1/audit/{log_id}` | `ADMIN` | Detalhe de um evento de auditoria da instituição do usuário autenticado (`RF-27`). |
 | `POST` | `/api/v1/lgpd/data-subject-requests` | `ADMIN` | Solicita exportação ou exclusão de dados pessoais de um titular (`RF-31`). |
+
+---
+
+## 6. Cotas e Consumo (`RN-16`, `RNF-16`)
+
+Cada instituição tem três cotas. Os padrões vêm das configurações da API e podem ser trocados por instituição (colunas `quota_*` em `institutions`, preenchidas pela operação da plataforma; ainda não há rota para o administrador alterá-las).
+
+| Métrica (`metric`) | Unidade em `usage` | Período | Padrão | Variável |
+| :--- | :--- | :--- | :--- | :--- |
+| `TRANSCRIPTION_SECONDS` → `usage.transcription_minutes` | minutos | mês civil (UTC) | 600 min (10 h) | `DOCFLOW_QUOTA_TRANSCRIPTION_MINUTES` |
+| `LLM_TOKENS` → `usage.llm_tokens` | tokens (entrada + saída) | mês civil (UTC) | 5.000.000 | `DOCFLOW_QUOTA_LLM_TOKENS` |
+| `STORAGE_BYTES` → `usage.storage_bytes` | bytes | saldo atual (sem período) | 100 GB (GiB) | `DOCFLOW_QUOTA_STORAGE_GB` |
+
+- **Registro**: minutos ao concluir o job de transcrição (duração do áudio, arredondada para cima em segundos); tokens a cada chamada ao LLM (geração, revisão e regeneração de seção); bytes ao concluir o upload e ao gravar mídia derivada (ex.: compressão), descontados ao excluir a mídia. A compressão em si não tem cota.
+- **Bloqueio**: só novas solicitações são bloqueadas (jobs já enfileirados terminam). Transcrição e upload também são bloqueados quando a solicitação não cabe no que resta da cota. Cota `0` bloqueia o recurso.
+- **Aviso**: os administradores ativos recebem e-mail ao atingir 80% e 100% de cada cota, uma única vez por métrica, limite e mês.
+- **Leitura**: `GET /api/v1/institution` devolve `usage` com `period_start`, `period_end` (renovação) e, por métrica, `used`, `limit`, `unit`, `percent_used` e `exceeded`.
+
+Erro de cota esgotada (`422`, `application/problem+json`):
+
+```json
+{
+  "type": "https://api.docflow.com.br/errors/quota-exceeded",
+  "title": "Cota de uso esgotada",
+  "status": 422,
+  "detail": "A cota mensal de transcrição da instituição está esgotada: 600,0 min usados de 600,0 min. A cota é renovada em 01/01/2027 (UTC).",
+  "instance": "/api/v1/media/9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d/transcribe",
+  "request_id": "req_01JCD9X8K3M2",
+  "quota": {
+    "metric": "TRANSCRIPTION_SECONDS",
+    "used": 36000,
+    "limit": 36000,
+    "requested": 1800,
+    "resets_at": "2027-01-01T00:00:00+00:00"
+  }
+}
+```
+
+Em `quota`, `used`, `limit` e `requested` estão na unidade da métrica (segundos, tokens ou bytes); `resets_at` é `null` para armazenamento.

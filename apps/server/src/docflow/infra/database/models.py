@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
@@ -48,6 +49,10 @@ class InstitutionModel(Base):
     address: Mapped[str | None] = mapped_column(String(500))
     ai_processing_enabled: Mapped[bool] = mapped_column(default=False, nullable=False)
     allow_author_self_approval: Mapped[bool] = mapped_column(default=False, nullable=False)
+    # Cotas (BE-20): NULL usa o padrão global das configurações (DOCFLOW_QUOTA_*).
+    quota_transcription_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    quota_llm_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    quota_storage_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -506,6 +511,66 @@ class DocumentVersionModel(TenantScopedMixin, Base):
     llm_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     llm_input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     llm_output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+
+class UsageRecordModel(TenantScopedMixin, Base):
+    """Lançamento de consumo (BE-20): o uso de cada métrica é a soma dos lançamentos.
+
+    Armazenamento usa lançamentos positivos (mídia gravada) e negativos (mídia excluída);
+    ``idempotency_key`` evita contar duas vezes o mesmo evento em retentativas.
+    """
+
+    __tablename__ = "usage_records"
+    __table_args__ = (
+        UniqueConstraint(
+            "institution_id",
+            "idempotency_key",
+            name="uq_usage_records_institution_key",
+        ),
+        Index(
+            "ix_usage_records_institution_metric_created",
+            "institution_id",
+            "metric",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[Id] = mapped_column(default=lambda: str(uuid4()))
+    metric: Mapped[str] = mapped_column(String(30), nullable=False)
+    quantity: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    source_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    source_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+
+class QuotaAlertModel(TenantScopedMixin, Base):
+    """Aviso de cota já enviado ao administrador (um por métrica, limite e período)."""
+
+    __tablename__ = "quota_alerts"
+    __table_args__ = (
+        UniqueConstraint(
+            "institution_id",
+            "metric",
+            "period",
+            "threshold",
+            name="uq_quota_alerts_once_per_period",
+        ),
+    )
+
+    id: Mapped[Id] = mapped_column(default=lambda: str(uuid4()))
+    metric: Mapped[str] = mapped_column(String(30), nullable=False)
+    period: Mapped[str] = mapped_column(String(7), nullable=False)
+    threshold: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),

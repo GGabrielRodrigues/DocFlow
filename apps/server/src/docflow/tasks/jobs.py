@@ -14,6 +14,7 @@ from sqlalchemy import select, text
 
 from docflow.application.email_service import EmailNotificationService
 from docflow.application.media_access import can_access_media
+from docflow.application.usage import QuotaService
 from docflow.core.config import Settings
 from docflow.domain.document_generation import DocumentGenerationOutput
 from docflow.domain.documents import DocumentStatus
@@ -34,6 +35,7 @@ from docflow.domain.transcription import (
     TranscriptionRateLimitError,
     TranscriptionResult,
 )
+from docflow.domain.usage import QuotaAlert
 from docflow.infra.audio import (
     AudioNormalizationCanceled,
     FFmpegAudioNormalizer,
@@ -124,6 +126,11 @@ def _notify_job_result(
         )
 
 
+def _quota_service(settings: Settings, session_factory: Any) -> QuotaService:
+    """Cotas no worker (BE-20): registra consumo e avisa o administrador por e-mail."""
+    return QuotaService(settings, session_factory, SMTPEmailSender(settings))
+
+
 def _is_job_canceled(session_factory: Any, job_id: str, institution_id: str) -> bool:
     with session_factory() as db:
         _set_tenant_context(db, institution_id)
@@ -161,7 +168,8 @@ def _persist_transcription(
     media_id: str,
     language: str,
     result: TranscriptionResult,
-) -> tuple[str, JobModel | None]:
+    quotas: QuotaService | None = None,
+) -> tuple[str, JobModel | None, list[QuotaAlert]]:
     with session_factory() as db:
         job = db.scalar(
             select(JobModel)
@@ -172,11 +180,11 @@ def _persist_transcription(
             .with_for_update()
         )
         if job is None:
-            return "not_found", None
+            return "not_found", None, []
         if job.state == JobState.CANCELED.value:
-            return "canceled", job
+            return "canceled", job, []
         if job.state == JobState.COMPLETED.value:
-            return "completed", job
+            return "completed", job, []
 
         transcript_id = str(uuid4())
         transcript = TranscriptModel(
@@ -213,8 +221,13 @@ def _persist_transcription(
         job.progress = 100
         job.state = JobState.COMPLETED.value
         job.error = None
+        alerts = (
+            quotas.record_transcription(db, institution_id, job_id, result.duration_seconds)
+            if quotas is not None
+            else []
+        )
         db.commit()
-        return "completed", job
+        return "completed", job, alerts
 
 
 async def _transcribe_with_cancellation(
@@ -617,7 +630,8 @@ def _persist_generated_document(
     sections: dict[str, str],
     extracted_fields: dict[str, Any],
     attempts: int,
-) -> tuple[str, JobModel | None]:
+    quotas: QuotaService | None = None,
+) -> tuple[str, JobModel | None, list[QuotaAlert]]:
     with session_factory() as db:
         _set_tenant_context(db, institution_id)
         job = db.scalar(
@@ -629,11 +643,11 @@ def _persist_generated_document(
             .with_for_update()
         )
         if job is None:
-            return "not_found", None
+            return "not_found", None, []
         if job.state == JobState.CANCELED.value:
-            return "canceled", job
+            return "canceled", job, []
         if job.state == JobState.COMPLETED.value:
-            return "completed", job
+            return "completed", job, []
         institution = db.get(InstitutionModel, institution_id)
         if institution is None or not institution.ai_processing_enabled:
             raise DocumentGenerationInputError(
@@ -693,8 +707,21 @@ def _persist_generated_document(
         job.progress = 100
         job.error = None
         job.attempts = max(job.attempts, attempts)
+        alerts = (
+            quotas.record_llm_tokens(
+                db,
+                institution_id,
+                input_tokens=generation.input_tokens,
+                output_tokens=generation.output_tokens,
+                source_type="job",
+                source_id=job_id,
+                idempotency_key=f"job:{job_id}:llm",
+            )
+            if quotas is not None
+            else []
+        )
         db.commit()
-        return "completed", job
+        return "completed", job, alerts
 
 
 def _fail_document_generation(
@@ -772,7 +799,8 @@ def _run_document_generation_job(
         ):
             return {"job_id": job_id, "status": progress_result}
 
-        result_status, completed_job = _persist_generated_document(
+        quotas = _quota_service(settings, session_factory)
+        result_status, completed_job, quota_alerts = _persist_generated_document(
             session_factory,
             job_id,
             institution_id,
@@ -783,7 +811,9 @@ def _run_document_generation_job(
             sections,
             extracted_fields,
             retry_number + 1,
+            quotas=quotas,
         )
+        quotas.notify(quota_alerts)
         if result_status != "completed":
             return {"job_id": job_id, "status": result_status}
         if completed_job is not None:
@@ -1261,14 +1291,17 @@ def run_job_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]
             ):
                 return {"job_id": job_id, "status": progress_result}
 
-        status, completed_job = _persist_transcription(
+        quotas = _quota_service(settings, session_factory)
+        status, completed_job, quota_alerts = _persist_transcription(
             session_factory,
             job_id,
             institution_id,
             media_id,
             language,
             result,
+            quotas=quotas,
         )
+        quotas.notify(quota_alerts)
         if status != "completed":
             return {"job_id": job_id, "status": status}
         if completed_job is not None:

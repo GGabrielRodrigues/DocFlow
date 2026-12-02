@@ -6672,6 +6672,17 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstitutionUsageResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Consumo e cotas da instituição (RN-16)"
           }
         },
         "type": "object",
@@ -6925,6 +6936,42 @@
           "address"
         ],
         "title": "InstitutionResponse"
+      },
+      "InstitutionUsageResponse": {
+        "properties": {
+          "period_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period Start"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period End",
+            "description": "Renovação das cotas mensais (exclusivo)"
+          },
+          "transcription_minutes": {
+            "$ref": "#/components/schemas/QuotaMetricResponse"
+          },
+          "llm_tokens": {
+            "$ref": "#/components/schemas/QuotaMetricResponse",
+            "description": "Tokens de entrada + saída do LLM"
+          },
+          "storage_bytes": {
+            "$ref": "#/components/schemas/QuotaMetricResponse",
+            "description": "Mídias armazenadas agora (inclui mídias geradas pela compressão)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "period_start",
+          "period_end",
+          "transcription_minutes",
+          "llm_tokens",
+          "storage_bytes"
+        ],
+        "title": "InstitutionUsageResponse",
+        "description": "Consumo e cotas (BE-20, RN-16). Transcrição e tokens valem no mês civil (UTC)."
       },
       "JobListResponse": {
         "properties": {
@@ -7688,6 +7735,49 @@
           "parts"
         ],
         "title": "PresignPartsResponse"
+      },
+      "QuotaMetricResponse": {
+        "properties": {
+          "used": {
+            "type": "number",
+            "title": "Used",
+            "description": "Consumo na unidade indicada"
+          },
+          "limit": {
+            "type": "number",
+            "title": "Limit",
+            "description": "Cota na unidade indicada"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "minutes",
+              "tokens",
+              "bytes"
+            ],
+            "title": "Unit"
+          },
+          "percent_used": {
+            "type": "number",
+            "title": "Percent Used",
+            "description": "Percentual da cota já consumido (pode passar de 100)"
+          },
+          "exceeded": {
+            "type": "boolean",
+            "title": "Exceeded",
+            "description": "Cota esgotada: novas solicitações são bloqueadas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "used",
+          "limit",
+          "unit",
+          "percent_used",
+          "exceeded"
+        ],
+        "title": "QuotaMetricResponse",
+        "description": "Consumo de uma métrica e a cota efetiva da instituição."
       },
       "ReadinessResponse": {
         "properties": {

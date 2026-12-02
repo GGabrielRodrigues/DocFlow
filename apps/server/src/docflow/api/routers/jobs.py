@@ -14,8 +14,11 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from docflow.api.quotas import get_quota_service
 from docflow.api.routers.auth import get_current_user
+from docflow.application.usage import QuotaService, media_transcription_seconds
 from docflow.domain.jobs import JobState, JobType
+from docflow.domain.usage import UsageMetric
 from docflow.infra.database.models import JobModel, MediaModel, UserModel
 
 
@@ -93,6 +96,7 @@ def create_jobs_router(
         payload: CreateJobRequest,
         current_user: UserModel = Depends(get_current_user),
         idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+        quotas: QuotaService = Depends(get_quota_service),
     ) -> JobResponse:
         institution_id = current_user.institution_id
         with session_factory() as db:
@@ -136,6 +140,13 @@ def create_jobs_router(
             if existing is not None:
                 return job_response(existing)
 
+            if payload.type == JobType.TRANSCRIPTION:
+                quotas.ensure_available(
+                    db,
+                    institution_id,
+                    UsageMetric.TRANSCRIPTION_SECONDS,
+                    requested=media_transcription_seconds(media),
+                )
             job = JobModel(
                 id=str(uuid4()),
                 institution_id=institution_id,

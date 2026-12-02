@@ -182,3 +182,37 @@ class EmailTemplateRenderer:
         }
         text_body, html_body = self.render("job_completed", context)
         return subject, text_body, html_body
+
+    def render_quota_alert(
+        self,
+        *,
+        recipient_name: str,
+        institution_name: str,
+        resource: str,
+        used: str,
+        limit: str,
+        percent: int,
+        renewal: str | None = None,
+        settings_url: str | None = None,
+    ) -> tuple[str, str, str]:
+        """Renderiza o aviso de cota (80% ou esgotada) para o administrador (BE-20).
+
+        Retorna:
+            (assunto, corpo_texto, corpo_html)
+        """
+        exhausted = percent >= 100
+        prefix = "Cota esgotada" if exhausted else f"Cota em {percent}%"
+        subject = f"[{prefix}] {resource.capitalize()} — {institution_name} — DocFlow"
+        context = {
+            "recipient_name": recipient_name,
+            "institution_name": institution_name,
+            "resource": resource,
+            "used": used,
+            "limit": limit,
+            "percent": percent,
+            "exhausted": exhausted,
+            "renewal": renewal,
+            "settings_url": settings_url,
+        }
+        text_body, html_body = self.render("quota_alert", context)
+        return subject, text_body, html_body

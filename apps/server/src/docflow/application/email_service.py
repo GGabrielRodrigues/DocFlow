@@ -300,3 +300,36 @@ class EmailNotificationService:
         )
         self.sender.send_sync(message)
         return message
+
+    def send_quota_alert_sync(
+        self,
+        *,
+        recipient_email: str,
+        recipient_name: str,
+        institution_name: str,
+        resource: str,
+        used: str,
+        limit: str,
+        percent: int,
+        renewal: str | None = None,
+        settings_url: str | None = None,
+    ) -> EmailMessage:
+        """Avisa o administrador de que a cota chegou a 80% ou se esgotou (BE-20)."""
+        subject, text_body, html_body = self.renderer.render_quota_alert(
+            recipient_name=recipient_name,
+            institution_name=institution_name,
+            resource=resource,
+            used=used,
+            limit=limit,
+            percent=percent,
+            renewal=renewal,
+            settings_url=settings_url,
+        )
+        message = EmailMessage(
+            recipients=recipient_email,
+            subject=subject,
+            body_text=text_body,
+            body_html=html_body,
+        )
+        self.sender.send_sync(message)
+        return message

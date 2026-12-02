@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -8,8 +9,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
+from docflow.api.quotas import get_quota_service
 from docflow.api.routers.auth import get_current_user
 from docflow.application.identity import RegisterInstitution
+from docflow.application.usage import MetricUsage, QuotaService, UsageSnapshot
 from docflow.domain.audit import AuditAction
 from docflow.domain.identity import (
     INSTITUTION_PROFILE_FIELDS,
@@ -17,6 +20,7 @@ from docflow.domain.identity import (
     InstitutionProfileChanges,
     RegistrationConflictError,
 )
+from docflow.domain.usage import UsageMetric
 from docflow.infra.database.models import AuditLogModel, InstitutionModel, UserModel
 from docflow.infra.identity import SqlAlchemyRegistrationRepository
 
@@ -88,6 +92,57 @@ class DocumentApprovalPolicyResponse(BaseModel):
     allow_author_self_approval: bool
 
 
+class QuotaMetricResponse(BaseModel):
+    """Consumo de uma métrica e a cota efetiva da instituição."""
+
+    used: float = Field(description="Consumo na unidade indicada")
+    limit: float = Field(description="Cota na unidade indicada")
+    unit: Literal["minutes", "tokens", "bytes"]
+    percent_used: float = Field(description="Percentual da cota já consumido (pode passar de 100)")
+    exceeded: bool = Field(description="Cota esgotada: novas solicitações são bloqueadas")
+
+
+class InstitutionUsageResponse(BaseModel):
+    """Consumo e cotas (BE-20, RN-16). Transcrição e tokens valem no mês civil (UTC)."""
+
+    period_start: datetime
+    period_end: datetime = Field(description="Renovação das cotas mensais (exclusivo)")
+    transcription_minutes: QuotaMetricResponse
+    llm_tokens: QuotaMetricResponse = Field(description="Tokens de entrada + saída do LLM")
+    storage_bytes: QuotaMetricResponse = Field(
+        description="Mídias armazenadas agora (inclui mídias geradas pela compressão)"
+    )
+
+
+_METRIC_UNITS: dict[UsageMetric, tuple[Literal["minutes", "tokens", "bytes"], int]] = {
+    UsageMetric.TRANSCRIPTION_SECONDS: ("minutes", 60),
+    UsageMetric.LLM_TOKENS: ("tokens", 1),
+    UsageMetric.STORAGE_BYTES: ("bytes", 1),
+}
+
+
+def _metric_response(usage: MetricUsage) -> QuotaMetricResponse:
+    unit, divisor = _METRIC_UNITS[usage.metric]
+    percent = 100.0 if usage.limit <= 0 else round(usage.used * 100 / usage.limit, 1)
+    return QuotaMetricResponse(
+        used=round(usage.used / divisor, 1),
+        limit=usage.limit / divisor,
+        unit=unit,
+        percent_used=percent,
+        exceeded=usage.used >= usage.limit,
+    )
+
+
+def usage_response(snapshot: UsageSnapshot) -> InstitutionUsageResponse:
+    return InstitutionUsageResponse(
+        period_start=snapshot.period.start,
+        period_end=snapshot.period.end,
+        transcription_minutes=_metric_response(snapshot.metrics[UsageMetric.TRANSCRIPTION_SECONDS]),
+        llm_tokens=_metric_response(snapshot.metrics[UsageMetric.LLM_TOKENS]),
+        storage_bytes=_metric_response(snapshot.metrics[UsageMetric.STORAGE_BYTES]),
+    )
+
+
 class InstitutionDetailResponse(BaseModel):
     """Dados da instituição do usuário autenticado (`GET/PATCH /api/v1/institution`)."""
 
@@ -107,6 +162,17 @@ class InstitutionDetailResponse(BaseModel):
         description="Se o autor pode aprovar o próprio documento (RN-07)"
     )
     created_at: datetime
+    usage: InstitutionUsageResponse | None = Field(
+        default=None, description="Consumo e cotas da instituição (RN-16)"
+    )
+
+
+def _detail(
+    session: Session, institution: InstitutionModel, quotas: QuotaService
+) -> InstitutionDetailResponse:
+    detail = InstitutionDetailResponse.model_validate(institution)
+    detail.usage = usage_response(quotas.snapshot(session, institution))
+    return detail
 
 
 class InstitutionProfileUpdate(BaseModel):
@@ -146,10 +212,11 @@ def create_institution_profile_router(session_factory: sessionmaker[Session]) ->
     )
     def get_institution(
         current_user: UserModel = Depends(get_current_user),
+        quotas: QuotaService = Depends(get_quota_service),
     ) -> InstitutionDetailResponse:
         with session_factory() as session:
             institution = _scoped_institution(session, current_user.institution_id)
-            return InstitutionDetailResponse.model_validate(institution)
+            return _detail(session, institution, quotas)
 
     @router.patch(
         "",
@@ -160,6 +227,7 @@ def create_institution_profile_router(session_factory: sessionmaker[Session]) ->
         payload: InstitutionProfileUpdate,
         request: Request,
         current_user: UserModel = Depends(get_current_user),
+        quotas: QuotaService = Depends(get_quota_service),
     ) -> InstitutionDetailResponse:
         if current_user.role.strip().upper() != "ADMIN":
             raise HTTPException(
@@ -194,7 +262,8 @@ def create_institution_profile_router(session_factory: sessionmaker[Session]) ->
                 )
                 session.commit()
                 session.refresh(institution)
-            return InstitutionDetailResponse.model_validate(institution)
+                _scoped_institution(session, current_user.institution_id)
+            return _detail(session, institution, quotas)
 
     return router
 

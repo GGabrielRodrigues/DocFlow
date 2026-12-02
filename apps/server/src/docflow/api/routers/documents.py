@@ -15,10 +15,12 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from docflow.api.quotas import get_quota_service, record_llm_usage
 from docflow.api.routers.auth import get_current_user
 from docflow.api.routers.jobs import JobResponse, job_response
 from docflow.application.email_service import EmailNotificationService
 from docflow.application.media_access import can_access_media
+from docflow.application.usage import QuotaService
 from docflow.core.config import Settings, get_settings
 from docflow.domain.documents import (
     DocumentNotEditableError,
@@ -39,6 +41,7 @@ from docflow.domain.llm import (
 from docflow.domain.ports.email import EmailDeliveryError
 from docflow.domain.ports.llm import LLMProvider
 from docflow.domain.templates import TemplateValidationError, validate_field_value
+from docflow.domain.usage import UsageMetric
 from docflow.infra.database.models import (
     AuditLogModel,
     DocumentModel,
@@ -650,6 +653,7 @@ def create_documents_router(
         payload: DocumentGenerationRequest,
         current_user: UserModel = Depends(get_current_user),
         idempotency_key: str | None = Header(None, alias="Idempotency-Key", max_length=255),
+        quotas: QuotaService = Depends(get_quota_service),
     ) -> JobResponse:
         if celery_app is None:
             raise HTTPException(
@@ -766,6 +770,7 @@ def create_documents_router(
                         )
                     return job_response(existing)
 
+            quotas.ensure_available(db, institution_id, UsageMetric.LLM_TOKENS)
             document_id = str(uuid4())
             job = JobModel(
                 id=str(uuid4()),
@@ -1245,12 +1250,14 @@ def create_documents_router(
         payload: DocumentReviewRequest,
         request: Request,
         current_user: UserModel = Depends(get_current_user),
+        quotas: QuotaService = Depends(get_quota_service),
     ) -> DocumentReviewResponse:
         with session_factory() as db:
             set_tenant_context(db, current_user.institution_id)
             document = get_document(db, document_id, current_user)
             ensure_expected_version(document, payload.expected_version_number)
             ensure_ai_consent(db, current_user)
+            quotas.ensure_available(db, current_user.institution_id, UsageMetric.LLM_TOKENS)
             current_version = get_version(db, document, document.current_version_number)
             template_details: dict[str, Any] | None = None
             if document.template_version_id is not None:
@@ -1327,6 +1334,14 @@ def create_documents_router(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=str(error),
             ) from error
+        await record_llm_usage(
+            quotas,
+            current_user.institution_id,
+            input_tokens=review.input_tokens,
+            output_tokens=review.output_tokens,
+            source_type="document_review",
+            source_id=str(document_id),
+        )
 
         with session_factory() as db:
             set_tenant_context(db, current_user.institution_id)
@@ -1770,6 +1785,7 @@ def create_documents_router(
         payload: SectionRegenerationRequest,
         request: Request,
         current_user: UserModel = Depends(get_current_user),
+        quotas: QuotaService = Depends(get_quota_service),
     ) -> DocumentDetail:
         with session_factory() as db:
             set_tenant_context(db, current_user.institution_id)
@@ -1777,6 +1793,7 @@ def create_documents_router(
             ensure_expected_version(document, payload.expected_version_number)
             ensure_can_edit(document)
             ensure_ai_consent(db, current_user)
+            quotas.ensure_available(db, current_user.institution_id, UsageMetric.LLM_TOKENS)
             current_version = get_version(db, document, document.current_version_number)
             if section_key not in current_version.sections:
                 raise HTTPException(
@@ -1822,6 +1839,14 @@ def create_documents_router(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=str(error),
             ) from error
+        await record_llm_usage(
+            quotas,
+            current_user.institution_id,
+            input_tokens=generation.input_tokens,
+            output_tokens=generation.output_tokens,
+            source_type="document_section_regeneration",
+            source_id=str(document_id),
+        )
 
         with session_factory() as db:
             set_tenant_context(db, current_user.institution_id)
