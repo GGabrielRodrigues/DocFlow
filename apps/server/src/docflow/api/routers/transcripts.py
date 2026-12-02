@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.routers.auth import get_current_user
 from docflow.api.routers.jobs import JobResponse, job_response
+from docflow.api.schemas import APIRequestModel
 from docflow.application.media_access import accessible_media_condition, can_access_media
 from docflow.domain.jobs import JobState, JobType
 from docflow.infra.database.models import (
@@ -86,7 +87,7 @@ class TranscriptSegmentsResponse(BaseModel):
     total_pages: int
 
 
-class SegmentEditRequest(BaseModel):
+class SegmentEditRequest(APIRequestModel):
     text: str | None = Field(default=None, min_length=1, max_length=10000)
     speaker_id: UUID | None = None
 
@@ -99,11 +100,11 @@ class SegmentEditRequest(BaseModel):
         return self
 
 
-class RenameSpeakerRequest(BaseModel):
+class RenameSpeakerRequest(APIRequestModel):
     name: str = Field(min_length=1, max_length=120)
 
 
-class MergeSpeakersRequest(BaseModel):
+class MergeSpeakersRequest(APIRequestModel):
     target_speaker_id: UUID
 
 
@@ -124,7 +125,7 @@ class TranscriptEditsResponse(BaseModel):
     total: int
 
 
-class TranscriptionRequest(BaseModel):
+class TranscriptionRequest(APIRequestModel):
     language: str = Field(default="pt-BR", min_length=2, max_length=20)
     expected_speakers: int | None = Field(default=None, ge=1)
 

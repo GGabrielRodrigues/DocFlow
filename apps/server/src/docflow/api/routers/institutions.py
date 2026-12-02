@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.routers.auth import get_current_user
+from docflow.api.schemas import APIRequestModel
 from docflow.application.identity import RegisterInstitution
 from docflow.domain.audit import AuditAction
 from docflow.domain.identity import (
@@ -21,22 +22,22 @@ from docflow.infra.database.models import AuditLogModel, InstitutionModel, UserM
 from docflow.infra.identity import SqlAlchemyRegistrationRepository
 
 
-class InstitutionRegistrationData(BaseModel):
+class InstitutionRegistrationData(APIRequestModel):
     name: str = Field(min_length=1, max_length=255)
     institution_type: str = Field(min_length=1, max_length=50)
-    cnpj: str
-    email: str
-    phone: str | None = None
-    address: str | None = None
+    cnpj: str = Field(min_length=14, max_length=18)
+    email: str = Field(min_length=3, max_length=320)
+    phone: str | None = Field(default=None, max_length=50)
+    address: str | None = Field(default=None, max_length=500)
 
 
-class AdministratorRegistrationData(BaseModel):
+class AdministratorRegistrationData(APIRequestModel):
     name: str = Field(min_length=1, max_length=255)
-    email: str
+    email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=8, max_length=128)
 
 
-class RegistrationRequest(BaseModel):
+class RegistrationRequest(APIRequestModel):
     institution: InstitutionRegistrationData
     administrator: AdministratorRegistrationData
 
@@ -70,8 +71,8 @@ class RegistrationResponse(BaseModel):
     administrator: AdministratorResponse
 
 
-class AIProcessingConsentUpdate(BaseModel):
-    enabled: bool
+class AIProcessingConsentUpdate(APIRequestModel):
+    enabled: bool = Field(strict=True)
 
 
 class AIProcessingConsentResponse(BaseModel):
@@ -79,8 +80,8 @@ class AIProcessingConsentResponse(BaseModel):
     enabled: bool
 
 
-class DocumentApprovalPolicyUpdate(BaseModel):
-    allow_author_self_approval: bool
+class DocumentApprovalPolicyUpdate(APIRequestModel):
+    allow_author_self_approval: bool = Field(strict=True)
 
 
 class DocumentApprovalPolicyResponse(BaseModel):
@@ -109,7 +110,7 @@ class InstitutionDetailResponse(BaseModel):
     created_at: datetime
 
 
-class InstitutionProfileUpdate(BaseModel):
+class InstitutionProfileUpdate(APIRequestModel):
     """Campos editáveis pelo administrador; CNPJ e tipo são imutáveis (campos extras geram 422)."""
 
     model_config = ConfigDict(extra="forbid")

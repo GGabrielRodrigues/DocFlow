@@ -93,6 +93,42 @@ def test_upload_init_rejects_file_before_creating_session() -> None:
     assert "formato" in response.json()["detail"]
 
 
+def test_upload_init_rejects_unknown_fields_and_boolean_sizes() -> None:
+    app = create_app(Settings(database_url="sqlite:///:memory:"))
+    institution_id = str(uuid4())
+    app.dependency_overrides[get_current_user] = lambda: UserModel(
+        id=str(uuid4()),
+        institution_id=institution_id,
+        name="Autor",
+        email="autor@example.com",
+        password_hash="test",
+        role="EMPLOYEE",
+        status="ACTIVE",
+    )
+    client = TestClient(app)
+    headers = {"Authorization": "Bearer test-token"}
+    payload = {
+        "filename": "reuniao.mp4",
+        "content_type": "video/mp4",
+        "size_bytes": 100,
+        "duration_seconds": 1,
+    }
+
+    unknown_field = client.post(
+        "/api/v1/media/uploads/init",
+        headers=headers,
+        json={**payload, "unexpected": True},
+    )
+    boolean_size = client.post(
+        "/api/v1/media/uploads/init",
+        headers=headers,
+        json={**payload, "size_bytes": True},
+    )
+
+    assert unknown_field.status_code == 422
+    assert boolean_size.status_code == 422
+
+
 def test_media_endpoints_require_authentication() -> None:
     client = TestClient(create_app(Settings(database_url="sqlite:///:memory:")))
 

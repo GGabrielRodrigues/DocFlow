@@ -134,6 +134,60 @@ def test_persisted_session_is_scoped_to_institution(tmp_path: Path) -> None:
     assert response.status_code == 404
 
 
+def test_upload_session_actions_require_owner_or_admin(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'uploads.db'}"
+    storage = InMemoryObjectStorage()
+    owner = _author(str(uuid4()))
+    init = _client(database_url, storage, owner).post(
+        "/api/v1/media/uploads/init", headers=HEADERS, json=INIT_PAYLOAD
+    )
+    media_id = init.json()["media_id"]
+
+    other_employee = _client(database_url, storage, _author(owner.institution_id))
+    presigned = other_employee.post(
+        f"/api/v1/media/{media_id}/uploads/presign-parts",
+        headers=HEADERS,
+        json={"part_numbers": [1]},
+    )
+    completed = other_employee.post(
+        f"/api/v1/media/{media_id}/uploads/complete",
+        headers=HEADERS,
+        json={
+            "parts": [
+                {"part_number": 1, "etag": "etag-1"},
+                {"part_number": 2, "etag": "etag-2"},
+            ]
+        },
+    )
+    aborted = other_employee.post(
+        f"/api/v1/media/{media_id}/uploads/abort",
+        headers=HEADERS,
+    )
+
+    assert presigned.status_code == 403
+    assert completed.status_code == 403
+    assert aborted.status_code == 403
+    assert len(storage.uploads) == 1
+    assert storage.objects == {}
+
+    admin = _author(owner.institution_id)
+    admin.role = "ADMIN"
+    admin_client = _client(database_url, storage, admin)
+    admin_presigned = admin_client.post(
+        f"/api/v1/media/{media_id}/uploads/presign-parts",
+        headers=HEADERS,
+        json={"part_numbers": [1]},
+    )
+    admin_aborted = admin_client.post(
+        f"/api/v1/media/{media_id}/uploads/abort",
+        headers=HEADERS,
+    )
+
+    assert admin_presigned.status_code == 200
+    assert admin_aborted.status_code == 204
+    assert storage.uploads == {}
+
+
 def test_expired_sessions_are_hidden_and_cleaned_up(tmp_path: Path) -> None:
     session_factory = create_session_factory(
         Settings(database_url=f"sqlite:///{tmp_path / 'uploads.db'}")

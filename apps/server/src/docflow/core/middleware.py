@@ -8,6 +8,13 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from docflow.core.logging import request_id_context
 
 MAX_REQUEST_ID_LENGTH = 128
+SECURITY_HEADERS = (
+    (b"x-content-type-options", b"nosniff"),
+    (b"x-frame-options", b"DENY"),
+    (b"referrer-policy", b"strict-origin-when-cross-origin"),
+    (b"permissions-policy", b"camera=(), geolocation=()"),
+    (b"x-permitted-cross-domain-policies", b"none"),
+)
 logger = logging.getLogger("docflow.http")
 
 
@@ -106,3 +113,119 @@ class RequestIdMiddleware:
         if 0 < len(request_id) <= MAX_REQUEST_ID_LENGTH and request_id.isprintable():
             return request_id
         return uuid4().hex
+
+
+class _RequestBodyTooLarge(Exception):
+    pass
+
+
+class RequestBodyLimitMiddleware:
+    def __init__(self, app: ASGIApp, max_body_bytes: int) -> None:
+        self.app = app
+        if max_body_bytes < 1:
+            raise ValueError("O limite do corpo da requisição deve ser positivo")
+        self.max_body_bytes = max_body_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        content_lengths = [
+            value for name, value in scope.get("headers", []) if name.lower() == b"content-length"
+        ]
+        if content_lengths:
+            if len(content_lengths) != 1 or not content_lengths[0].isdigit():
+                await self._send_problem(scope, send, 400, "Content-Length inválido")
+                return
+            if int(content_lengths[0]) > self.max_body_bytes:
+                await self._send_problem(scope, send, 413, "Corpo da requisição excede o limite")
+                return
+
+        received_bytes = 0
+        response_started = False
+
+        async def receive_with_limit() -> Message:
+            nonlocal received_bytes
+            message = await receive()
+            if message["type"] == "http.request":
+                received_bytes += len(message.get("body", b""))
+                if received_bytes > self.max_body_bytes:
+                    raise _RequestBodyTooLarge
+            return message
+
+        async def track_response_start(message: Message) -> None:
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive_with_limit, track_response_start)
+        except _RequestBodyTooLarge:
+            if response_started:
+                raise
+            await self._send_problem(
+                scope,
+                track_response_start,
+                413,
+                "Corpo da requisição excede o limite",
+            )
+
+    @staticmethod
+    async def _send_problem(
+        scope: Scope,
+        send: Send,
+        status_code: int,
+        detail: str,
+    ) -> None:
+        request_id = scope.get("state", {}).get("request_id")
+        body = json.dumps(
+            {
+                "type": "https://api.docflow.com.br/errors/request-body",
+                "title": "Requisição inválida",
+                "status": status_code,
+                "detail": detail,
+                "request_id": request_id,
+            }
+        ).encode()
+        await send(
+            {
+                "type": "http.response.start",
+                "status": status_code,
+                "headers": [
+                    (b"content-type", b"application/problem+json"),
+                    (b"content-length", str(len(body)).encode()),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
+
+
+class SecurityHeadersMiddleware:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_security_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                existing = {name.lower() for name, _ in headers}
+                security_headers = list(SECURITY_HEADERS)
+                if scope.get("scheme") == "https":
+                    security_headers.append(
+                        (b"strict-transport-security", b"max-age=31536000")
+                    )
+                headers.extend(
+                    (name, value)
+                    for name, value in security_headers
+                    if name not in existing
+                )
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_security_headers)

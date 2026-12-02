@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from docflow.api.authorization import require_permission
 from docflow.api.routers.auth import get_session_store
+from docflow.api.schemas import APIRequestModel
 from docflow.application.audit import AuditService
 from docflow.application.email_service import EmailNotificationService
 from docflow.application.users import UserManagementService
@@ -79,13 +80,13 @@ class PaginatedUsersResponse(BaseModel):
     total_pages: int
 
 
-class CreateUserRequest(BaseModel):
+class CreateUserRequest(APIRequestModel):
     name: str = Field(min_length=1, max_length=255)
     email: str = Field(min_length=3, max_length=320)
     role: str = Field(description="`ADMIN` ou `EMPLOYEE`")
 
 
-class UpdateUserRequest(BaseModel):
+class UpdateUserRequest(APIRequestModel):
     name: str | None = Field(default=None, max_length=255)
     role: str | None = Field(default=None, description="`ADMIN` ou `EMPLOYEE`")
     status: str | None = Field(default=None, description="`ACTIVE` ou `INACTIVE`")

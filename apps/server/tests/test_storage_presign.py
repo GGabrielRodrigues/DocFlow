@@ -1,6 +1,7 @@
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from defusedxml.common import DefusedXmlException
 
 from docflow.core.config import Settings
 from docflow.infra.storage import S3ObjectStorage, attachment_disposition
@@ -52,3 +53,30 @@ def test_public_endpoint_is_read_from_root_env_name(monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("S3_PUBLIC_ENDPOINT", "https://s3.exemplo.org")
 
     assert Settings().storage_public_endpoint == "https://s3.exemplo.org"
+
+
+@pytest.mark.parametrize("endpoint", ["file:///tmp/storage", "ftp://s3.example.org"])
+def test_storage_endpoint_rejects_non_http_schemes(endpoint: str) -> None:
+    with pytest.raises(ValueError, match="HTTP\\(S\\)"):
+        S3ObjectStorage(endpoint=endpoint, access_key="key", secret_key="secret")
+
+
+def test_storage_rejects_xml_entities_from_remote_responses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    storage = _storage()
+    monkeypatch.setattr(
+        storage,
+        "_request",
+        lambda *args, **kwargs: (
+            b'<!DOCTYPE upload [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+            b"<UploadId>&xxe;</UploadId>"
+        ),
+    )
+
+    with pytest.raises(DefusedXmlException):
+        storage.create_multipart_upload(
+            bucket="media-raw",
+            key="tenant/media.mp4",
+            content_type="video/mp4",
+        )

@@ -45,6 +45,12 @@ jobs:
       - name: Install dependencies
         run: poetry install --no-interaction
 
+      - name: Python dependency audit
+        run: poetry run pip-audit --skip-editable
+
+      - name: Bandit security analysis
+        run: poetry run bandit -q -r src -ll
+
       - name: Ruff
         run: poetry run ruff check src tests
 

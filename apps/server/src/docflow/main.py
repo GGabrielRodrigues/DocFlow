@@ -9,7 +9,11 @@ from docflow.api.router import create_api_router
 from docflow.core.celery import create_celery_app
 from docflow.core.config import Settings, get_settings
 from docflow.core.logging import configure_logging
-from docflow.core.middleware import RequestIdMiddleware
+from docflow.core.middleware import (
+    RequestBodyLimitMiddleware,
+    RequestIdMiddleware,
+    SecurityHeadersMiddleware,
+)
 from docflow.domain.ports.llm import LLMProvider
 from docflow.infra.database.models import (
     Base,
@@ -45,9 +49,12 @@ def create_app(
         redoc_url="/redoc" if app_settings.debug else None,
     )
     app.dependency_overrides[get_settings] = lambda: app_settings
+    app.add_middleware(
+        RequestBodyLimitMiddleware,
+        max_body_bytes=app_settings.max_request_body_bytes,
+    )
     app.add_middleware(RequestIdMiddleware)
-    # Adicionado por último para ser o middleware mais externo: assim respostas de erro
-    # (401, 403, 500...) também levam os cabeçalhos CORS e o front consegue lê-las.
+    # CORS envolve o request ID e o limite de corpo para expor também respostas de erro.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=app_settings.cors_allowed_origins,
@@ -63,6 +70,7 @@ def create_app(
         expose_headers=["X-Request-ID", "Retry-After", "Content-Disposition"],
         max_age=600,
     )
+    app.add_middleware(SecurityHeadersMiddleware)
     configured_storage = storage
     if configured_storage is None and app_settings.storage_endpoint:
         if not app_settings.storage_access_key or not app_settings.storage_secret_key:

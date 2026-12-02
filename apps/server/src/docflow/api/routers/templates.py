@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.routers.auth import get_current_user
+from docflow.api.schemas import APIRequestModel
 from docflow.domain.templates import (
     TemplateBodyFormat,
     TemplateValidationError,
@@ -33,18 +34,18 @@ from docflow.infra.database.models import (
 MAX_DOCX_BYTES = 10 * 1024 * 1024
 
 
-class TemplateFieldDefinition(BaseModel):
+class TemplateFieldDefinition(APIRequestModel):
     model_config = ConfigDict(extra="forbid")
 
     key: str = Field(min_length=1, max_length=64)
     label: str = Field(min_length=1, max_length=255)
     type: Literal["text", "date", "list"]
-    required: bool
+    required: bool = Field(strict=True)
     description: str | None = Field(default=None, max_length=1000)
     validation: dict[str, Any] = Field(default_factory=dict)
 
 
-class TemplateVersionInput(BaseModel):
+class TemplateVersionInput(APIRequestModel):
     fields_schema: list[TemplateFieldDefinition] = Field(min_length=1)
     body_format: TemplateBodyFormat
     body_content: str | None = Field(default=None, max_length=2_000_000)
@@ -92,11 +93,11 @@ class CreateTemplateRequest(TemplateVersionInput):
     description: str | None = Field(default=None, max_length=2000)
 
 
-class TemplateMetadataPatch(BaseModel):
+class TemplateMetadataPatch(APIRequestModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     category: str | None = Field(default=None, min_length=1, max_length=50)
     description: str | None = Field(default=None, max_length=2000)
-    is_active: bool | None = None
+    is_active: bool | None = Field(default=None, strict=True)
 
     @model_validator(mode="after")
     def require_changes(self) -> TemplateMetadataPatch:

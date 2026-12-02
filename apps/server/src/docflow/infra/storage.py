@@ -5,10 +5,12 @@ import hmac
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import cast
-from urllib.parse import quote, urlencode
-from urllib.request import Request, urlopen
+from urllib.parse import quote, urlencode, urlsplit
 from uuid import uuid4
 from xml.etree import ElementTree
+
+import httpx
+from defusedxml import ElementTree as SafeElementTree
 
 
 def attachment_disposition(filename: str) -> str:
@@ -76,14 +78,32 @@ class S3ObjectStorage(ObjectStorage):
         presign_expiry_seconds: int = 900,
         public_endpoint: str | None = None,
     ) -> None:
-        self.endpoint = endpoint.rstrip("/")
+        self.endpoint = self._validated_endpoint(endpoint)
         # URLs assinadas entregues ao navegador usam o endereço público (ex.: Cloudflare
         # Tunnel); as chamadas da própria API continuam pela rede interna.
-        self.public_endpoint = (public_endpoint or endpoint).rstrip("/")
+        self.public_endpoint = self._validated_endpoint(public_endpoint or endpoint)
         self.access_key = access_key
         self.secret_key = secret_key
         self.region = region
         self.presign_expiry_seconds = presign_expiry_seconds
+
+    @staticmethod
+    def _validated_endpoint(endpoint: str) -> str:
+        parsed = urlsplit(endpoint)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or parsed.hostname is None
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("Endpoint do storage deve ser uma URL HTTP(S) válida")
+        try:
+            _ = parsed.port
+        except ValueError as error:
+            raise ValueError("Endpoint do storage deve ser uma URL HTTP(S) válida") from error
+        return endpoint.rstrip("/")
 
     def put_object(
         self,
@@ -112,7 +132,7 @@ class S3ObjectStorage(ObjectStorage):
                 headers={"Content-Type": content_type},
             ),
         )
-        root = ElementTree.fromstring(response)
+        root = SafeElementTree.fromstring(response)
         upload_id = root.findtext("{*}UploadId")
         if not upload_id:
             raise StorageError("S3 não retornou upload_id")
@@ -144,7 +164,15 @@ class S3ObjectStorage(ObjectStorage):
 
     def head_object(self, *, bucket: str, key: str) -> dict[str, object]:
         headers = cast(dict[str, str], self._request("HEAD", bucket, key, return_headers=True))
-        return {"content_length": int(headers.get("Content-Length", "0"))}
+        content_length = next(
+            (
+                value
+                for name, value in headers.items()
+                if name.lower() == "content-length"
+            ),
+            "0",
+        )
+        return {"content_length": int(content_length)}
 
     def presign_object(
         self,
@@ -172,7 +200,7 @@ class S3ObjectStorage(ObjectStorage):
     def delete_prefix(self, *, bucket: str, prefix: str) -> int:
         query = {"list-type": "2", "prefix": prefix}
         response = cast(bytes, self._request("GET", bucket, "", query=query))
-        root = ElementTree.fromstring(response)
+        root = SafeElementTree.fromstring(response)
         keys = [
             node.text
             for node in root.findall(".//{*}Contents/{*}Key")
@@ -276,15 +304,21 @@ class S3ObjectStorage(ObjectStorage):
             f"AWS4-HMAC-SHA256 Credential={self.access_key}/{credential_scope}, "
             f"SignedHeaders={signed_headers}, Signature={signature}"
         )
-        request = Request(
-            f"{self.endpoint}{path}" + (f"?{urlencode(query or {})}" if query else ""),
-            data=body,
-            headers=request_headers,
-            method=method,
+        request_url = f"{self.endpoint}{path}" + (
+            f"?{urlencode(query or {})}" if query else ""
         )
         try:
-            with urlopen(request) as response:
-                return dict(response.headers.items()) if return_headers else response.read()
+            response = httpx.request(
+                method,
+                request_url,
+                content=body,
+                headers=request_headers,
+                timeout=60.0,
+            )
+            response.raise_for_status()
+            if return_headers:
+                return dict(response.headers.items())
+            return response.content
         except Exception as error:
             raise StorageError("Falha na operação S3") from error
 

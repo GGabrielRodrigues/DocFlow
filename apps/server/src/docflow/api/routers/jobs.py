@@ -15,11 +15,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.routers.auth import get_current_user
+from docflow.api.schemas import APIRequestModel
 from docflow.domain.jobs import JobState, JobType
 from docflow.infra.database.models import JobModel, MediaModel, UserModel
 
 
-class CreateJobRequest(BaseModel):
+class CreateJobRequest(APIRequestModel):
     type: JobType
     media_id: UUID
 

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from docflow.api.schemas import APIRequestModel
 from docflow.application.auth import AuthService
 from docflow.application.email_service import EmailNotificationService
 from docflow.core.config import Settings, get_settings
@@ -33,9 +34,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 # =============================================================================
 
 
-class LoginRequest(BaseModel):
-    email: str = Field(..., description="E-mail do usuário")
-    password: str = Field(..., description="Senha do usuário")
+class LoginRequest(APIRequestModel):
+    email: str = Field(..., min_length=3, max_length=320, description="E-mail do usuário")
+    password: str = Field(..., min_length=1, max_length=128, description="Senha do usuário")
 
 
 class TokenResponse(BaseModel):
@@ -45,21 +46,26 @@ class TokenResponse(BaseModel):
     expires_in: int = 900
 
 
-class RefreshRequest(BaseModel):
-    refresh_token: str
+class RefreshRequest(APIRequestModel):
+    refresh_token: str = Field(min_length=1, max_length=4096)
 
 
-class LogoutRequest(BaseModel):
-    refresh_token: str | None = None
+class LogoutRequest(APIRequestModel):
+    refresh_token: str | None = Field(default=None, min_length=1, max_length=4096)
 
 
-class ForgotPasswordRequest(BaseModel):
-    email: str
+class ForgotPasswordRequest(APIRequestModel):
+    email: str = Field(min_length=3, max_length=320)
 
 
-class ResetPasswordRequest(BaseModel):
-    token: str
-    new_password: str = Field(..., min_length=8, description="Nova senha (mínimo 8 caracteres)")
+class ResetPasswordRequest(APIRequestModel):
+    token: str = Field(min_length=1, max_length=4096)
+    new_password: str = Field(
+        ...,
+        min_length=8,
+        max_length=128,
+        description="Nova senha (mínimo 8 caracteres)",
+    )
 
 
 class MessageResponse(BaseModel):

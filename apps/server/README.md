@@ -141,6 +141,7 @@ Terraform, com ou sem o prefixo `DOCFLOW_`:
 | `S3_PUBLIC_ENDPOINT` | `DOCFLOW_STORAGE_PUBLIC_ENDPOINT` | Silo como o navegador enxerga; usado nas URLs assinadas |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | `DOCFLOW_STORAGE_ACCESS_KEY` / `DOCFLOW_STORAGE_SECRET_KEY` | Credenciais da aplicação no Silo |
 | `CORS_ALLOWED_ORIGINS` | `DOCFLOW_CORS_ALLOWED_ORIGINS` | Origens do front autorizadas (ver abaixo) |
+| `MAX_REQUEST_BODY_BYTES` | `DOCFLOW_MAX_REQUEST_BODY_BYTES` | Tamanho máximo do corpo HTTP (padrão: 16 MiB) |
 | `WEB_BASE_URL` | `DOCFLOW_WEB_BASE_URL` | Endereço do front nos links de e-mail (padrão `http://localhost:8443`) |
 
 O `alembic upgrade head` usa a mesma `DATABASE_URL` da aplicação. A imagem Docker
@@ -158,10 +159,21 @@ CORS_ALLOWED_ORIGINS="https://app.exemplo.org,http://localhost:8443"
 ```
 
 - Padrão (sem a variável): `http://localhost:8443` e `http://127.0.0.1:8443`.
-- `*` é recusado: as origens devem ser listadas explicitamente.
+- Apenas origens HTTP(S) explícitas são aceitas; wildcard, credenciais, caminhos, query strings e fragmentos são recusados.
 - Credenciais (cookies) não são aceitas; o front envia o token em `Authorization: Bearer`.
 - Os cabeçalhos `X-Request-ID`, `Retry-After` e `Content-Disposition` ficam legíveis no front.
 - Erros não tratados viram `500` no formato RFC 9457 com `request_id`, também com os
   cabeçalhos CORS (o navegador consegue exibir a mensagem).
 - Uploads e downloads por URL assinada vão direto ao Silo e dependem do CORS do bucket
   (`MINIO_API_CORS_ALLOW_ORIGIN`), que precisa expor o cabeçalho `ETag`.
+
+### Proteções da API
+
+- Corpos maiores que `MAX_REQUEST_BODY_BYTES` são rejeitados com `413` em formato RFC 9457,
+  inclusive quando enviados em streaming; uploads de mídia continuam diretos ao Silo.
+- As respostas incluem `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` e
+  `Permissions-Policy`; HSTS é adicionado quando a requisição é reconhecida como HTTPS.
+- Os modelos de entrada rejeitam campos desconhecidos e validam tipos e limites antes de
+  executar os handlers.
+- O workflow `server-quality` executa `pip-audit` para dependências e Bandit para achados
+  de severidade média ou alta.

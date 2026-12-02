@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -9,7 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.routers.auth import get_current_user
-from docflow.application.media import MediaUploadService, MetadataEnqueueError
+from docflow.api.schemas import APIRequestModel
+from docflow.application.media import MediaUploadService, MetadataEnqueueError, UploadSession
 from docflow.application.media_access import can_access_media, latest_transcript_ids
 from docflow.domain.audit import AuditAction, AuditResourceType
 from docflow.domain.media import MediaValidationError, UploadRequest
@@ -22,11 +24,11 @@ from docflow.infra.database.models import (
 from docflow.infra.storage import StorageError
 
 
-class UploadInitRequest(BaseModel):
+class UploadInitRequest(APIRequestModel):
     filename: str = Field(min_length=1, max_length=255)
-    content_type: str
-    size_bytes: int = Field(gt=0)
-    duration_seconds: int = Field(gt=0)
+    content_type: str = Field(min_length=1, max_length=100)
+    size_bytes: int = Field(gt=0, strict=True)
+    duration_seconds: int = Field(gt=0, strict=True)
 
 
 class UploadInitResponse(BaseModel):
@@ -37,16 +39,24 @@ class UploadInitResponse(BaseModel):
     status: str
 
 
-class PresignPartsRequest(BaseModel):
-    part_numbers: list[int] = Field(min_length=1, max_length=10000)
+class PresignPartsRequest(APIRequestModel):
+    part_numbers: list[Annotated[int, Field(ge=1, strict=True)]] = Field(
+        min_length=1,
+        max_length=10000,
+    )
 
 
 class PresignPartsResponse(BaseModel):
     parts: list[dict[str, object]]
 
 
-class CompleteUploadRequest(BaseModel):
-    parts: list[dict[str, object]] = Field(min_length=1, max_length=10000)
+class UploadPartRequest(APIRequestModel):
+    part_number: int = Field(ge=1, strict=True)
+    etag: str = Field(min_length=1, max_length=255)
+
+
+class CompleteUploadRequest(APIRequestModel):
+    parts: list[UploadPartRequest] = Field(min_length=1, max_length=10000)
 
 
 class UploadStatusResponse(BaseModel):
@@ -88,7 +98,7 @@ class MediaListResponse(BaseModel):
     total: int
 
 
-class MediaShareRequest(BaseModel):
+class MediaShareRequest(APIRequestModel):
     user_id: UUID
 
 
@@ -136,6 +146,12 @@ def create_media_router(
     def can_manage(media: MediaModel, current_user: UserModel) -> bool:
         return media.institution_id == current_user.institution_id and (
             media.author_id == current_user.id or current_user.role.upper() == "ADMIN"
+        )
+
+    def can_manage_upload(session: UploadSession, current_user: UserModel) -> bool:
+        return session.institution_id == UUID(current_user.institution_id) and (
+            str(session.author_id) == current_user.id
+            or current_user.role.strip().upper() == "ADMIN"
         )
 
     @router.post(
@@ -189,6 +205,8 @@ def create_media_router(
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Upload não encontrado"
             )
+        if not can_manage_upload(session, current_user):
+            raise forbidden()
         if any(part < 1 or part > session.request.total_parts for part in payload.part_numbers):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Parte inválida"
@@ -209,8 +227,13 @@ def create_media_router(
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Upload não encontrado"
             )
+        if not can_manage_upload(session, current_user):
+            raise forbidden()
         try:
-            completed = upload_service.complete(media_id, payload.parts)
+            completed = upload_service.complete(
+                media_id,
+                [part.model_dump() for part in payload.parts],
+            )
         except ValueError as error:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
@@ -446,6 +469,8 @@ def create_media_router(
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Upload não encontrado"
             )
+        if not can_manage_upload(session, current_user):
+            raise forbidden()
         upload_service.abort(media_id)
         with session_factory() as db:
             media = db.get(MediaModel, str(media_id))

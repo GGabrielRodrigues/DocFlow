@@ -386,15 +386,14 @@ def test_create_user_validates_payload(ctx: UsersFixture, payload: dict[str, str
     assert response.status_code == 422
 
 
-def test_create_user_ignores_institution_from_body(ctx: UsersFixture) -> None:
+def test_create_user_rejects_institution_from_body(ctx: UsersFixture) -> None:
     response = ctx.client.post(
         "/api/v1/users",
         json={"name": "Fabio", "email": "fabio@x.org", "role": "EMPLOYEE", "institution_id": BETA},
         headers=ctx.headers(ADMIN_ID),
     )
 
-    assert response.status_code == 201
-    assert response.json()["institution_id"] == ALPHA
+    assert response.status_code == 422
 
 
 def test_create_user_succeeds_even_if_invitation_email_fails(ctx: UsersFixture) -> None:

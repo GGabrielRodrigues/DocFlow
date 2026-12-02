@@ -1,5 +1,6 @@
 from functools import lru_cache
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -25,6 +26,14 @@ class Settings(BaseSettings):
     cors_allowed_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: list(DEFAULT_CORS_ORIGINS),
         validation_alias=AliasChoices("DOCFLOW_CORS_ALLOWED_ORIGINS", "CORS_ALLOWED_ORIGINS"),
+    )
+    max_request_body_bytes: int = Field(
+        default=16 * 1024 * 1024,
+        gt=0,
+        validation_alias=AliasChoices(
+            "DOCFLOW_MAX_REQUEST_BODY_BYTES",
+            "MAX_REQUEST_BODY_BYTES",
+        ),
     )
 
     # Endereço público do front, usado nos links enviados por e-mail (convite e recuperação
@@ -219,6 +228,27 @@ class Settings(BaseSettings):
         origins = [str(item).strip().rstrip("/") for item in items if str(item).strip()]
         if "*" in origins:
             raise ValueError("CORS com '*' não é permitido; liste as origens explicitamente")
+        for origin in origins:
+            parsed = urlsplit(origin)
+            if (
+                parsed.scheme not in {"http", "https"}
+                or parsed.hostname is None
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.path not in {"", "/"}
+                or parsed.query
+                or parsed.fragment
+                or "?" in origin
+                or "#" in origin
+                or "*" in parsed.netloc
+                or parsed.netloc.endswith(":")
+                or any(character.isspace() for character in origin)
+            ):
+                raise ValueError(f"Origem CORS inválida: {origin!r}")
+            try:
+                _ = parsed.port
+            except ValueError as error:
+                raise ValueError(f"Origem CORS inválida: {origin!r}") from error
         return origins
 
     model_config = SettingsConfigDict(

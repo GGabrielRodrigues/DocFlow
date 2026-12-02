@@ -5095,6 +5095,7 @@
             "title": "Enabled"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "enabled"
@@ -5111,6 +5112,8 @@
           },
           "email": {
             "type": "string",
+            "maxLength": 320,
+            "minLength": 3,
             "title": "Email"
           },
           "password": {
@@ -5120,6 +5123,7 @@
             "title": "Password"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name",
@@ -5263,8 +5267,7 @@
         "properties": {
           "parts": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/UploadPartRequest"
             },
             "type": "array",
             "maxItems": 10000,
@@ -5272,6 +5275,7 @@
             "title": "Parts"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "parts"
@@ -5289,6 +5293,7 @@
             "title": "Media Id"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "type",
@@ -5358,6 +5363,7 @@
             "title": "Description"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "fields_schema",
@@ -5387,6 +5393,7 @@
             "description": "`ADMIN` ou `EMPLOYEE`"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name",
@@ -5641,6 +5648,7 @@
             "title": "Allow Author Self Approval"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "allow_author_self_approval"
@@ -6591,9 +6599,12 @@
         "properties": {
           "email": {
             "type": "string",
+            "maxLength": 320,
+            "minLength": 3,
             "title": "Email"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "email"
@@ -6825,16 +6836,21 @@
           },
           "cnpj": {
             "type": "string",
+            "maxLength": 18,
+            "minLength": 14,
             "title": "Cnpj"
           },
           "email": {
             "type": "string",
+            "maxLength": 320,
+            "minLength": 3,
             "title": "Email"
           },
           "phone": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 50
               },
               {
                 "type": "null"
@@ -6845,7 +6861,8 @@
           "address": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 500
               },
               {
                 "type": "null"
@@ -6854,6 +6871,7 @@
             "title": "Address"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name",
@@ -7082,15 +7100,20 @@
         "properties": {
           "email": {
             "type": "string",
+            "maxLength": 320,
+            "minLength": 3,
             "title": "Email",
             "description": "E-mail do usuário"
           },
           "password": {
             "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
             "title": "Password",
             "description": "Senha do usuário"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "email",
@@ -7103,7 +7126,9 @@
           "refresh_token": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 4096,
+                "minLength": 1
               },
               {
                 "type": "null"
@@ -7112,6 +7137,7 @@
             "title": "Refresh Token"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "LogoutRequest"
       },
@@ -7493,6 +7519,7 @@
             "title": "User Id"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "user_id"
@@ -7527,6 +7554,7 @@
             "title": "Target Speaker Id"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "target_speaker_id"
@@ -7658,7 +7686,8 @@
         "properties": {
           "part_numbers": {
             "items": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1.0
             },
             "type": "array",
             "maxItems": 10000,
@@ -7666,6 +7695,7 @@
             "title": "Part Numbers"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "part_numbers"
@@ -7719,9 +7749,12 @@
         "properties": {
           "refresh_token": {
             "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
             "title": "Refresh Token"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "refresh_token"
@@ -7737,6 +7770,7 @@
             "$ref": "#/components/schemas/AdministratorRegistrationData"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "institution",
@@ -7769,6 +7803,7 @@
             "title": "Name"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name"
@@ -7779,15 +7814,19 @@
         "properties": {
           "token": {
             "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
             "title": "Token"
           },
           "new_password": {
             "type": "string",
+            "maxLength": 128,
             "minLength": 8,
             "title": "New Password",
             "description": "Nova senha (mínimo 8 caracteres)"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "token",
@@ -8050,6 +8089,7 @@
             "title": "Speaker Id"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "SegmentEditRequest"
       },
@@ -8462,6 +8502,7 @@
             "title": "Is Active"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "TemplateMetadataPatch"
       },
@@ -8503,6 +8544,7 @@
             "title": "Docx Base64"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "fields_schema",
@@ -8958,6 +9000,7 @@
             "title": "Expected Speakers"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "TranscriptionRequest"
       },
@@ -9000,6 +9043,7 @@
             "description": "`ACTIVE` ou `INACTIVE`"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "UpdateUserRequest"
       },
@@ -9013,6 +9057,8 @@
           },
           "content_type": {
             "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
             "title": "Content Type"
           },
           "size_bytes": {
@@ -9026,6 +9072,7 @@
             "title": "Duration Seconds"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "filename",
@@ -9068,6 +9115,28 @@
           "status"
         ],
         "title": "UploadInitResponse"
+      },
+      "UploadPartRequest": {
+        "properties": {
+          "part_number": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Part Number"
+          },
+          "etag": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Etag"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "part_number",
+          "etag"
+        ],
+        "title": "UploadPartRequest"
       },
       "UploadStatusResponse": {
         "properties": {

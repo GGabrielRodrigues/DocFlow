@@ -374,9 +374,9 @@ Cobre RF-30, RF-31, RN-14, RN-15, RNF-07.
 - [ ] Habilitação explícita de provedor de IA externo por instituição (RN-15)
 
 ### BE-22 · Segurança da API `[M4][backend][security][M]`
-- [ ] Cabeçalhos de segurança, CORS restrito, limite de tamanho de payload, validação rigorosa de entrada
-- [ ] Revisão do OWASP API Top 10 (principalmente BOLA/IDOR entre tenants)
-- [ ] `pip-audit` e análise estática (bandit) no CI
+- [x] Cabeçalhos de segurança, CORS restrito, limite de tamanho de payload, validação rigorosa de entrada
+- [x] Revisão do OWASP API Top 10 (principalmente BOLA/IDOR entre tenants)
+- [x] `pip-audit` e análise estática (bandit) no CI
 
 ### BE-23 · Geração do contrato OpenAPI para o front `[M1][backend][chore][S]`
 - [x] Publicar `openapi.json` em `contracts/` a cada mudança; falhar o CI se estiver desatualizado

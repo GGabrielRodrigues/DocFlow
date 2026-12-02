@@ -39,7 +39,7 @@ export interface components {
       value: unknown
     }
     CompleteUploadRequest: {
-      parts: Record<string, unknown>[]
+      parts: components["schemas"]["UploadPartRequest"][]
     }
     CreateJobRequest: {
       type: components["schemas"]["JobType"]
@@ -644,6 +644,10 @@ export interface components {
       part_size: number
       total_parts: number
       status: string
+    }
+    UploadPartRequest: {
+      part_number: number
+      etag: string
     }
     UploadStatusResponse: {
       media_id: string
@@ -2752,6 +2756,7 @@ export type TranscriptionRequest = components["schemas"]["TranscriptionRequest"]
 export type UpdateUserRequest = components["schemas"]["UpdateUserRequest"]
 export type UploadInitRequest = components["schemas"]["UploadInitRequest"]
 export type UploadInitResponse = components["schemas"]["UploadInitResponse"]
+export type UploadPartRequest = components["schemas"]["UploadPartRequest"]
 export type UploadStatusResponse = components["schemas"]["UploadStatusResponse"]
 export type UserMeResponse = components["schemas"]["UserMeResponse"]
 export type UserResponse = components["schemas"]["UserResponse"]
