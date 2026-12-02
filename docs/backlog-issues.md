@@ -632,7 +632,7 @@ Cobre RF-09 a RF-14. Depende de BE-11, BE-12, BE-25. As telas da FE-08 e FE-09 f
 - [x] Testes vitest com `fetch` simulado (solicitação, polling, cancelar/reprocessar, editor, histórico e exportação); modo `mock` inalterado
 - [ ] Teste de fumaça contra a stack local com provedor de transcrição `fake`
 
-Limitações encontradas: o `Job` não expõe o idioma/nº de falantes solicitados nem quem solicitou (a fila mostra o idioma da transcrição quando concluída); os endpoints de detalhe/edição/exportação de transcrição (`/transcripts/{id}/...`) só verificam a instituição, não o acesso à mídia (autor/admin/compartilhados) como a listagem da BE-25.
+Limitações encontradas: o `Job` não expõe o idioma/nº de falantes solicitados nem quem solicitou (a fila mostra o idioma da transcrição quando concluída). Corrigido depois da entrega: os endpoints de detalhe/edição/exportação de transcrição (`/transcripts/{id}/...`) só verificavam a instituição; agora exigem acesso à mídia (autor, administradores e compartilhados), como a listagem da BE-25.
 
 ### FE-20 · Integração de usuários e instituição com a API `[M1][frontend][feature][M]`
 Cobre RF-01, RF-03, RN-02, RN-07, RN-15. Depende de BE-06, BE-26. As telas da FE-05 e "Dados institucionais" foram entregues sobre `mock-api`.

@@ -149,17 +149,26 @@ def create_transcripts_router(session_factory: sessionmaker[Session]) -> APIRout
     def get_transcript(
         db: Session,
         transcript_id: UUID,
-        institution_id: str,
+        user: UserModel,
     ) -> TranscriptModel:
         transcript = db.scalar(
             select(TranscriptModel)
             .where(
                 TranscriptModel.id == str(transcript_id),
-                TranscriptModel.institution_id == institution_id,
+                TranscriptModel.institution_id == user.institution_id,
             )
             .with_for_update()
         )
-        if transcript is None:
+        # A transcrição herda o acesso da mídia (autor, administradores e compartilhados):
+        # sem isso, um funcionário abria pelo id a transcrição de uma mídia não compartilhada.
+        media = db.get(MediaModel, transcript.media_id) if transcript is not None else None
+        if (
+            transcript is None
+            or media is None
+            or not can_access_media(
+                db, media, UUID(user.institution_id), user.id, user.role
+            )
+        ):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Transcrição não encontrada",
@@ -372,7 +381,7 @@ def create_transcripts_router(session_factory: sessionmaker[Session]) -> APIRout
         current_user: UserModel = Depends(get_current_user),
     ) -> TranscriptResponse:
         with session_factory() as db:
-            transcript = get_transcript(db, transcript_id, current_user.institution_id)
+            transcript = get_transcript(db, transcript_id, current_user)
             speakers = list(
                 db.scalars(
                     select(SpeakerModel)
@@ -403,7 +412,7 @@ def create_transcripts_router(session_factory: sessionmaker[Session]) -> APIRout
         page_size: int = Query(default=50, ge=1, le=200),
     ) -> TranscriptSegmentsResponse:
         with session_factory() as db:
-            transcript = get_transcript(db, transcript_id, current_user.institution_id)
+            transcript = get_transcript(db, transcript_id, current_user)
             statement = select(TranscriptSegmentModel).where(
                 TranscriptSegmentModel.transcript_id == transcript.id,
                 TranscriptSegmentModel.institution_id == current_user.institution_id,
@@ -457,7 +466,7 @@ def create_transcripts_router(session_factory: sessionmaker[Session]) -> APIRout
         current_user: UserModel = Depends(get_current_user),
     ) -> SegmentResponse:
         with session_factory() as db:
-            transcript = get_transcript(db, transcript_id, current_user.institution_id)
+            transcript = get_transcript(db, transcript_id, current_user)
             segment = db.scalar(
                 select(TranscriptSegmentModel).where(
                     TranscriptSegmentModel.id == str(segment_id),
@@ -484,7 +493,7 @@ def create_transcripts_router(session_factory: sessionmaker[Session]) -> APIRout
         current_user: UserModel = Depends(get_current_user),
     ) -> SegmentResponse:
         with session_factory() as db:
-            transcript = get_transcript(db, transcript_id, current_user.institution_id)
+            transcript = get_transcript(db, transcript_id, current_user)
             segment = db.scalar(
                 select(TranscriptSegmentModel).where(
                     TranscriptSegmentModel.id == str(segment_id),
@@ -552,7 +561,7 @@ def create_transcripts_router(session_factory: sessionmaker[Session]) -> APIRout
                 detail="O nome do falante não pode ficar vazio",
             )
         with session_factory() as db:
-            transcript = get_transcript(db, transcript_id, current_user.institution_id)
+            transcript = get_transcript(db, transcript_id, current_user)
             speaker = get_speaker(
                 db,
                 transcript.id,
@@ -593,7 +602,7 @@ def create_transcripts_router(session_factory: sessionmaker[Session]) -> APIRout
                 detail="Selecione dois falantes diferentes",
             )
         with session_factory() as db:
-            transcript = get_transcript(db, transcript_id, current_user.institution_id)
+            transcript = get_transcript(db, transcript_id, current_user)
             source = get_speaker(
                 db,
                 transcript.id,
@@ -648,7 +657,7 @@ def create_transcripts_router(session_factory: sessionmaker[Session]) -> APIRout
         format_: Literal["txt", "docx", "srt", "vtt"] = Query(alias="format"),
     ) -> Response:
         with session_factory() as db:
-            transcript = get_transcript(db, transcript_id, current_user.institution_id)
+            transcript = get_transcript(db, transcript_id, current_user)
             segments = list(
                 db.scalars(
                     select(TranscriptSegmentModel)
@@ -732,7 +741,7 @@ def create_transcripts_router(session_factory: sessionmaker[Session]) -> APIRout
         offset: int = Query(default=0, ge=0),
     ) -> TranscriptEditsResponse:
         with session_factory() as db:
-            transcript = get_transcript(db, transcript_id, current_user.institution_id)
+            transcript = get_transcript(db, transcript_id, current_user)
             statement = select(TranscriptEditModel).where(
                 TranscriptEditModel.transcript_id == transcript.id,
                 TranscriptEditModel.institution_id == current_user.institution_id,
