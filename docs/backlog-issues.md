@@ -279,7 +279,7 @@ Cobre RF-03, RF-04, RN-02, RN-03, RN-04.
 Cobre RF-27, RN-11, RNF-09.
 - [x] Serviço `AuditLog` append-only (sem update/delete, inclusive por permissão do banco e interceptores ORM)
 - [x] Eventos: login, upload, geração, edição, aprovação, devolução, exportação, exclusão
-- [ ] Lacuna encontrada na FE-22: login, logout, upload e exclusão de mídia ainda não gravam evento (`AuditAction.LOGIN`/`UPLOAD`/`DELETE` existem, mas nenhum caso de uso os usa); exportação depende de BE-18
+- [ ] Lacuna encontrada na FE-22: login, logout, upload e exclusão de mídia ainda não gravam evento — tratada na BE-29
 - [x] Endpoint paginado com filtros para administrador (`GET /api/v1/audit`) e isolamento estrito por tenant
 - [x] Correção de segurança: as rotas de auditoria não exigiam login e liam a instituição do cabeçalho `X-Institution-ID` (qualquer pessoa lia a trilha de outra instituição) e `POST /api/v1/audit` permitia gravar eventos falsos. Agora exigem administrador autenticado, a instituição vem do token e não há rota de escrita
 
@@ -406,6 +406,12 @@ Cobre RF-08, RN-18. Depende de WK-09. O contrato prevê `POST /api/v1/media/{med
 Cobre RF-05, RNF-03. As sessões de upload multipart ficam num dicionário em memória do processo da API: um deploy ou reinício no meio do envio perde a sessão e a retomada da FE-06 deixa de funcionar; também impede mais de uma réplica.
 - [x] Persistir `upload_id`, partes e expiração no Postgres (ou Redis) — tabela `media_upload_sessions` (migração `0012_media_upload_sessions`), expiração de 24 h e `MediaUploadService.cleanup_expired_sessions()` para o job agendado da WK-11
 - [x] Retomada após reinício da API coberta por teste
+
+### BE-29 · Auditoria: eventos de autenticação e mídia `[M1][backend][feature][S]`
+Cobre RF-27, RN-11. Lacuna da BE-07 encontrada na FE-22: `AuditAction.LOGIN`, `LOGOUT`, `UPLOAD` e `DELETE` existem, mas nenhum caso de uso grava esses eventos, e a categoria "Autenticação" da tela de auditoria fica vazia.
+- [ ] Gravar login (sucesso e falha, sem dados sensíveis), logout, upload concluído e exclusão de mídia, com usuário, IP e recurso
+- [ ] Padronizar `action`/`resource_type` com os eventos já gravados (`document.*`, `transcript.*`, `institution.*`) e atualizar o mapeamento da tela de auditoria (FE-22)
+- [ ] Testes de API garantindo o evento de cada caso de uso
 ---
 
 # 🔧 WORKERS (processamento assíncrono e IA)
@@ -661,10 +667,10 @@ Cobre RF-08, RN-18. Depende de WK-09, BE-27. As telas da FE-10 foram entregues s
 |---|---|---|
 | Documentação | 16 | ADRs e modelo de domínio em M0 |
 | Infraestrutura | 21 | HCP Terraform, Infisical e servidor em M0–M1 |
-| Backend | 28 | Auth e upload em M1, documentos em M3 |
+| Backend | 29 | Auth e upload em M1, documentos em M3 |
 | Workers | 11 | Transcrição em M2, IA de documentos em M3 |
 | Frontend | 23 | Upload e auth em M1, editor em M2–M3 |
-| **Total** | **99** | |
+| **Total** | **100** | |
 
 ## Caminho crítico recomendado (primeiras duas semanas)
 1. **Todos:** DOC-01, DOC-06 (spike do provedor de IA — destrava workers), DOC-08, DOC-10.
