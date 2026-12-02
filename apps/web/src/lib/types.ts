@@ -150,15 +150,24 @@ export type MediaItem = {
   previewUrl?: string
   uploadedBy: string
   createdAt: string
+  /** Transcrição mais recente da mídia (API, BE-25). */
+  latestTranscriptId?: string
 }
 
 export type TranscriptSegment = {
   id: string
   speaker: string
+  /** Identificador do falante na API (`null` quando o trecho não tem falante). */
+  speakerId?: string | null
   startTime: string
   endTime: string
   text: string
   confidence: number
+}
+
+export type TranscriptSpeaker = {
+  id: string
+  name: string
 }
 
 export type TranscriptItem = {
@@ -166,10 +175,24 @@ export type TranscriptItem = {
   institutionId: string
   mediaId: string
   title: string
-  language: 'pt-BR'
+  language: string
   speakersCount: number
   updatedAt: string
   segments: TranscriptSegment[]
+  /** Falantes ativos (API); no `mock-api` o nome do falante é a identidade. */
+  speakers?: TranscriptSpeaker[]
+  /** Total de trechos no servidor (a lista pode estar paginada). */
+  segmentsCount?: number
+  version?: number
+}
+
+export type TranscriptEditEntry = {
+  id: string
+  version: number
+  action: string
+  editorId: string
+  createdAt: string
+  summary: string
 }
 
 export type TranscriptionJobStatus =
@@ -184,7 +207,7 @@ export interface TranscriptionJob {
   institutionId: string
   mediaId: string
   mediaTitle: string
-  language: 'pt-BR'
+  language: string
   provider: string
   diarization: boolean
   status: TranscriptionJobStatus

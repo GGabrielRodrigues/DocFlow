@@ -386,9 +386,10 @@ Cobre RF-30, RF-31, RN-14, RN-15, RNF-07.
 
 ### BE-25 · Transcrição: localizar transcrições de uma mídia `[M2][backend][feature][S]`
 Cobre RF-10, RF-14, RF-18. Lacuna encontrada ao testar a transcrição em produção: ao concluir o job, nenhuma rota devolve o `transcript_id` (o job continua apontando para a mídia e não existe listagem). Sem isso, FE-08/FE-09 não abrem a transcrição e FE-12 não consegue listar transcrições para escolher.
-- [ ] `GET /api/v1/transcripts` paginado, com filtro `media_id`, respeitando o acesso à mídia (autor, administradores e compartilhados)
-- [ ] Detalhe/listagem de mídia indicam a transcrição mais recente (`latest_transcript_id` ou equivalente)
-- [ ] Contrato e cliente TypeScript atualizados; testes de API, inclusive isolamento entre instituições
+- [x] `GET /api/v1/transcripts` paginado, com filtro `media_id`, respeitando o acesso à mídia (autor, administradores e compartilhados); também aceita `search` (nome do arquivo) e `sort_by`/`sort_order`, e cada item traz `media_filename`, `speakers_count` e `segments_count`
+- [x] Detalhe/listagem de mídia indicam a transcrição mais recente (`latest_transcript_id`, `null` sem transcrição)
+- [x] Contrato e cliente TypeScript atualizados; testes de API, inclusive isolamento entre instituições e funcionário sem compartilhamento
+- [x] Sem migração: usa `transcripts.created_at`/`media_id` existentes; o job de transcrição continua apontando para a mídia (`resource_type` `MEDIA`)
 
 ### BE-26 · Instituição: consultar e editar dados cadastrais `[M1][backend][feature][S]`
 Cobre RF-01. O contrato prevê `GET /api/v1/institution` e `PATCH /api/v1/institution`, mas a API não implementa; hoje a tela "Dados institucionais" só salva no `mock-api`.
@@ -623,12 +624,15 @@ Fora do recorte: telas de transcrição (FE-19), compressão (FE-23, BE-27), usu
 
 ### FE-19 · Integração da transcrição com a API `[M2][frontend][feature][L]`
 Cobre RF-09 a RF-14. Depende de BE-11, BE-12, BE-25. As telas da FE-08 e FE-09 foram entregues sobre `mock-api`; em modo API a solicitação de transcrição está oculta.
-- [ ] Solicitar transcrição (`POST /media/{id}/transcribe`) com idioma e nº de falantes; acompanhar o job por polling (`GET /jobs/{id}`), com cancelar/reprocessar
-- [ ] Lista de transcrições e abertura no editor a partir da mídia (BE-25)
-- [ ] Editor: trechos paginados, edição de texto, troca/renomeação/mesclagem de falantes e histórico de edições pela API
-- [ ] Player sincronizado usando a URL assinada de pré-visualização da mídia
-- [ ] Exportação TXT/DOCX/SRT/VTT por `GET /transcripts/{id}/export`
+- [x] Solicitar transcrição (`POST /media/{id}/transcribe`, com `Idempotency-Key`) com idioma e nº de falantes; acompanhar o job por polling (`GET /jobs/{id}`), com cancelar/reprocessar
+- [x] Lista de transcrições e abertura no editor a partir da mídia (BE-25): ação "Abrir transcrição" na biblioteca e no job concluído; mídia com transcrição aparece como "Transcrito"
+- [x] Editor: trechos paginados ("Carregar mais trechos"), edição de texto, troca/renomeação/mesclagem de falantes e histórico de edições pela API
+- [x] Player sincronizado usando a URL assinada de pré-visualização da mídia
+- [x] Exportação TXT/DOCX/SRT/VTT por `GET /transcripts/{id}/export` (requisição autenticada + download por blob)
+- [x] Testes vitest com `fetch` simulado (solicitação, polling, cancelar/reprocessar, editor, histórico e exportação); modo `mock` inalterado
 - [ ] Teste de fumaça contra a stack local com provedor de transcrição `fake`
+
+Limitações encontradas: o `Job` não expõe o idioma/nº de falantes solicitados nem quem solicitou (a fila mostra o idioma da transcrição quando concluída); os endpoints de detalhe/edição/exportação de transcrição (`/transcripts/{id}/...`) só verificam a instituição, não o acesso à mídia (autor/admin/compartilhados) como a listagem da BE-25.
 
 ### FE-20 · Integração de usuários e instituição com a API `[M1][frontend][feature][M]`
 Cobre RF-01, RF-03, RN-02, RN-07, RN-15. Depende de BE-06, BE-26. As telas da FE-05 e "Dados institucionais" foram entregues sobre `mock-api`.

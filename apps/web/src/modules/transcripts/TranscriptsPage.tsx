@@ -17,9 +17,16 @@ import type {
   User,
 } from "@/lib/types"
 import { RequestTranscriptionModal } from "./RequestTranscriptionModal"
-import { TranscriptEditorPanel } from "./TranscriptEditorPanel"
+import {
+  TranscriptEditorPanel,
+  type TranscriptEditorPanelProps,
+} from "./TranscriptEditorPanel"
 import type { TranscriptExportFormat } from "./transcript-utils"
+import type { TranscriptionRequestOptions } from "./transcripts-api"
 import { useTranscriptionRealtime } from "./transcription-realtime"
+
+/** Recursos extras do editor oferecidos pela integração com a API (FE-19). */
+export type TranscriptEditorExtras = Pick<TranscriptEditorPanelProps, "onExportFile" | "resolveMediaUrl" | "hasMoreSegments" | "loadingMoreSegments" | "onLoadMoreSegments" | "onMergeSpeakers" | "edits" | "resolveEditorName">
 
 const JOB_STATUS_FILTERS: ("Todos" | TranscriptionJobStatus)[] = [
   "Todos",
@@ -37,8 +44,22 @@ export interface TranscriptsPageProps {
   users: User[]
   currentUser: User
   pollIntervalMs?: number
+  /** Formulário de solicitação no formato da API (idioma e nº de falantes). */
+  apiMode?: boolean
+  /** Abre o modal de solicitação já com a mídia selecionada. */
+  initialRequestMediaId?: string
+  /** Editor controlado pelo chamador (API): transcrição aberta e seus trechos. */
+  openTranscriptId?: string | null
+  onOpenTranscript?: (transcriptId: string | null) => void
+  editorTranscript?: TranscriptItem
+  editorLoading?: boolean
+  editorExtras?: TranscriptEditorExtras
   onNavigate: (page: Page) => void
-  onRequestTranscription?: (mediaId: string, provider: string) => void
+  onRequestTranscription?: (
+    mediaId: string,
+    provider: string,
+    options: TranscriptionRequestOptions,
+  ) => void
   onCancelTranscriptionJob?: (jobId: string) => void
   onRetryTranscriptionJob?: (jobId: string) => void
   onUpdateSegment?: (
@@ -68,6 +89,13 @@ export function TranscriptsPage({
   users,
   currentUser,
   pollIntervalMs = 2500,
+  apiMode = false,
+  initialRequestMediaId,
+  openTranscriptId,
+  onOpenTranscript,
+  editorTranscript,
+  editorLoading = false,
+  editorExtras,
   onNavigate,
   onRequestTranscription,
   onCancelTranscriptionJob,
@@ -81,12 +109,27 @@ export function TranscriptsPage({
   const [query, setQuery] = useState("")
   const [jobStatusFilter, setJobStatusFilter] =
     useState<"Todos" | TranscriptionJobStatus>("Todos")
-  const [requestModalOpen, setRequestModalOpen] = useState(false)
-  const [activeEditorTranscriptId, setActiveEditorTranscriptId] =
+  const [requestModalOpen, setRequestModalOpen] = useState(
+    Boolean(initialRequestMediaId),
+  )
+  const [localEditorTranscriptId, setLocalEditorTranscriptId] =
     useState<string | null>(null)
 
+  const isEditorControlled = onOpenTranscript !== undefined
+  const activeEditorTranscriptId = isEditorControlled
+    ? (openTranscriptId ?? null)
+    : localEditorTranscriptId
+  const setActiveEditorTranscriptId = (transcriptId: string | null) => {
+    if (isEditorControlled) onOpenTranscript(transcriptId)
+    else setLocalEditorTranscriptId(transcriptId)
+  }
+
   const activeEditorTranscript = activeEditorTranscriptId
-    ? transcripts.find((tr) => tr.id === activeEditorTranscriptId)
+    ? editorTranscript?.id === activeEditorTranscriptId
+      ? editorTranscript
+      : isEditorControlled
+        ? undefined
+        : transcripts.find((tr) => tr.id === activeEditorTranscriptId)
     : undefined
 
   const { hasActiveJobs } = useTranscriptionRealtime({
@@ -289,6 +332,19 @@ export function TranscriptsPage({
                         <Icon name="close" size={16} />
                       </button>
                     )}
+                    {job.status === "Concluído" && job.transcriptId && (
+                      <button
+                        type="button"
+                        className="icon-button"
+                        onClick={() =>
+                          setActiveEditorTranscriptId(job.transcriptId ?? null)
+                        }
+                        aria-label={`Abrir transcrição de ${job.mediaTitle}`}
+                        title="Abrir no editor"
+                      >
+                        <Icon name="file" size={16} />
+                      </button>
+                    )}
                     {isRetryable && (
                       <button
                         type="button"
@@ -308,9 +364,22 @@ export function TranscriptsPage({
         </DataTable>
       </section>
 
+      {activeEditorTranscriptId && !activeEditorTranscript && editorLoading && (
+        <section
+          className="panel"
+          role="status"
+          aria-live="polite"
+          style={{ marginBottom: "18px" }}
+        >
+          <p className="muted">Carregando transcrição...</p>
+        </section>
+      )}
+
       {activeEditorTranscript && (
         <div style={{ marginBottom: "18px" }}>
           <TranscriptEditorPanel
+            key={activeEditorTranscript.id}
+            {...editorExtras}
             transcript={activeEditorTranscript}
             mediaItem={media.find(
               (m) => m.id === activeEditorTranscript.mediaId,
@@ -341,7 +410,10 @@ export function TranscriptsPage({
               <h2>{transcript.title}</h2>
               <p>
                 Idioma: {transcript.language} · {transcript.speakersCount}{" "}
-                falantes · Atualizado em {formatDate(transcript.updatedAt)}
+                falantes
+                {transcript.segmentsCount !== undefined &&
+                  ` · ${transcript.segmentsCount} trechos`}{" "}
+                · Atualizado em {formatDate(transcript.updatedAt)}
               </p>
             </div>
             <Button
@@ -352,7 +424,7 @@ export function TranscriptsPage({
               Abrir editor sincronizado
             </Button>
           </div>
-          <div className="timeline">
+          <div className="timeline" hidden={!transcript.segments.length}>
             {transcript.segments.map((segment) => (
               <div className="timeline__item" key={segment.id}>
                 <span className="timeline__dot" />
@@ -384,8 +456,10 @@ export function TranscriptsPage({
       {requestModalOpen && (
         <RequestTranscriptionModal
           media={media}
-          onSubmit={(mediaId, provider) =>
-            onRequestTranscription?.(mediaId, provider)
+          apiMode={apiMode}
+          initialMediaId={initialRequestMediaId}
+          onSubmit={(mediaId, provider, options) =>
+            onRequestTranscription?.(mediaId, provider, options)
           }
           onClose={() => setRequestModalOpen(false)}
         />

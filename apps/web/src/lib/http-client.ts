@@ -49,6 +49,8 @@ export interface HttpRequestOptions extends Omit<RequestInit, "body"> {
   skipAuthRefresh?: boolean
   /** Não dispara o aviso global de erro: quem chama trata a mensagem (ex.: formulário de login). */
   silent?: boolean
+  /** `blob` devolve o corpo binário (ex.: exportações que exigem `Authorization`). */
+  responseType?: "json" | "blob"
 }
 
 export type ErrorListener = (error: ApiProblemError) => void
@@ -200,6 +202,7 @@ export async function httpRequest<T>(
     headers: customHeaders,
     skipAuthRefresh,
     silent,
+    responseType = "json",
     ...rest
   } = options
   const requestId = crypto.randomUUID()
@@ -261,6 +264,10 @@ export async function httpRequest<T>(
 
   if (response.status === 204) {
     return undefined as T
+  }
+
+  if (responseType === "blob" && response.ok) {
+    return (await response.blob()) as T
   }
 
   const contentType = response.headers.get("content-type") ?? ""

@@ -1122,7 +1122,7 @@ export const docflowApi = {
   recordTranscriptExport(
     currentUser: User,
     transcriptId: string,
-    format: 'txt' | 'docx' | 'srt',
+    format: 'txt' | 'docx' | 'srt' | 'vtt',
   ): void {
     const target = memoryStore.transcripts.find((tr) => tr.id === transcriptId)
     if (!target) return

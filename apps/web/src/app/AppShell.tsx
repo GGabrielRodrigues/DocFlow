@@ -65,7 +65,9 @@ import {
   templatesQueryKey,
   toggleApiTemplateStatus,
 } from "@/modules/templates/templates-api"
+import { ApiTranscriptsPage } from "@/modules/transcripts/ApiTranscriptsPage"
 import { TranscriptsPage } from "@/modules/transcripts/TranscriptsPage"
+import { setTranscriptsNavigationIntent } from "@/modules/transcripts/transcripts-api"
 
 interface NavItemConfig {
   id: Page
@@ -1105,13 +1107,28 @@ export function AppShell() {
                         )
                       : retryMediaJobMutation.mutate(mediaId)
                   }
-                  // Transcrição e compressão a partir da mídia real ficam para as
-                  // próximas issues de integração; com a API, as ações são ocultadas.
+                  // Com a API, a solicitação e o editor ficam na tela de transcrições
+                  // (FE-19); a compressão continua oculta até a FE-23.
                   onRequestTranscription={
                     API_MODE
-                      ? undefined
+                      ? (mediaId) => {
+                          setTranscriptsNavigationIntent({
+                            requestMediaId: mediaId,
+                          })
+                          navigate("/transcripts")
+                        }
                       : (mediaId) =>
                           requestTranscriptionMutation.mutate({ mediaId })
+                  }
+                  onOpenTranscript={
+                    API_MODE
+                      ? (_mediaId, transcriptId) => {
+                          setTranscriptsNavigationIntent({
+                            openTranscriptId: transcriptId,
+                          })
+                          navigate("/transcripts")
+                        }
+                      : undefined
                   }
                   onRequestCompression={
                     API_MODE
@@ -1134,6 +1151,22 @@ export function AppShell() {
                 />
               }
             />
+            {/* FE-19: com a API, a tela de transcrições busca os próprios dados. */}
+            {API_MODE && (
+              <Route
+                path="/transcripts"
+                element={
+                  <ApiTranscriptsPage
+                    media={scopedMedia}
+                    users={knownUsers}
+                    currentUser={currentUser}
+                    onNavigate={navigateToPage}
+                    onNotify={notify}
+                    onMediaChanged={refreshApiMedia}
+                  />
+                }
+              />
+            )}
             <Route
               path="/transcripts"
               element={

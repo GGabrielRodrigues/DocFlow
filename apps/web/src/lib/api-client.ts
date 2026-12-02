@@ -21,8 +21,10 @@ import type {
   MediaListResponse,
   MediaShareRequest,
   MediaShareResponse,
+  MergeSpeakersRequest,
   MessageResponse,
   PaginatedAuditLogsResponse,
+  PaginatedTranscriptsResponse,
   PaginatedUsersResponse,
   PresignPartsRequest,
   PresignPartsResponse,
@@ -30,7 +32,11 @@ import type {
   RefreshRequest,
   RegistrationRequest,
   RegistrationResponse,
+  RenameSpeakerRequest,
   ResetPasswordRequest,
+  SegmentEditRequest,
+  SegmentResponse,
+  SpeakerResponse,
   TemplateDetail,
   TemplateListResponse,
   TemplateMetadataPatch,
@@ -38,6 +44,10 @@ import type {
   TemplateVersionListResponse,
   TemplateVersionResponse,
   TokenResponse,
+  TranscriptEditsResponse,
+  TranscriptResponse,
+  TranscriptSegmentsResponse,
+  TranscriptionRequest,
   UpdateUserRequest,
   UploadInitRequest,
   UploadInitResponse,
@@ -175,6 +185,16 @@ export type TemplateListQuery = NonNullable<
 export type TemplateVersionListQuery = NonNullable<
   operations["list_versions_api_v1_templates__template_id__versions_get"]["parameters"]["query"]
 >
+
+export type TranscriptListQuery = NonNullable<
+  operations["list_transcripts_api_v1_transcripts_get"]["parameters"]["query"]
+>
+
+export type TranscriptSegmentsQuery = NonNullable<
+  operations["list_segments_api_v1_transcripts__transcript_id__segments_get"]["parameters"]["query"]
+>
+
+export type TranscriptExportFormat = "txt" | "docx" | "srt" | "vtt"
 
 export type UserListQuery = NonNullable<
   operations["list_users_api_v1_users_get"]["parameters"]["query"]
@@ -355,6 +375,88 @@ export const docflowTypedApi = {
       openapiRequest("/api/v1/jobs/{job_id}/reprocess", "post", {
         pathParams: { job_id: jobId },
       }),
+  },
+  transcripts: {
+    requestTranscription: (
+      mediaId: string,
+      body: TranscriptionRequest,
+      idempotencyKey?: string,
+    ): Promise<JobResponse> =>
+      openapiRequest("/api/v1/media/{media_id}/transcribe", "post", {
+        pathParams: { media_id: mediaId },
+        body,
+        headers: idempotencyKey
+          ? { "Idempotency-Key": idempotencyKey }
+          : undefined,
+      }),
+    listTranscripts: (
+      query?: TranscriptListQuery,
+    ): Promise<PaginatedTranscriptsResponse> =>
+      openapiRequest("/api/v1/transcripts", "get", { query }),
+    getTranscript: (transcriptId: string): Promise<TranscriptResponse> =>
+      openapiRequest("/api/v1/transcripts/{transcript_id}", "get", {
+        pathParams: { transcript_id: transcriptId },
+      }),
+    listSegments: (
+      transcriptId: string,
+      query?: TranscriptSegmentsQuery,
+    ): Promise<TranscriptSegmentsResponse> =>
+      openapiRequest("/api/v1/transcripts/{transcript_id}/segments", "get", {
+        pathParams: { transcript_id: transcriptId },
+        query,
+      }),
+    updateSegment: (
+      transcriptId: string,
+      segmentId: string,
+      body: SegmentEditRequest,
+    ): Promise<SegmentResponse> =>
+      openapiRequest(
+        "/api/v1/transcripts/{transcript_id}/segments/{segment_id}",
+        "patch",
+        {
+          pathParams: { transcript_id: transcriptId, segment_id: segmentId },
+          body,
+        },
+      ),
+    renameSpeaker: (
+      transcriptId: string,
+      speakerId: string,
+      body: RenameSpeakerRequest,
+    ): Promise<SpeakerResponse> =>
+      openapiRequest(
+        "/api/v1/transcripts/{transcript_id}/speakers/{speaker_id}",
+        "patch",
+        {
+          pathParams: { transcript_id: transcriptId, speaker_id: speakerId },
+          body,
+        },
+      ),
+    mergeSpeakers: (
+      transcriptId: string,
+      speakerId: string,
+      body: MergeSpeakersRequest,
+    ): Promise<SpeakerResponse> =>
+      openapiRequest(
+        "/api/v1/transcripts/{transcript_id}/speakers/{speaker_id}/merge",
+        "post",
+        {
+          pathParams: { transcript_id: transcriptId, speaker_id: speakerId },
+          body,
+        },
+      ),
+    listEdits: (transcriptId: string): Promise<TranscriptEditsResponse> =>
+      openapiRequest("/api/v1/transcripts/{transcript_id}/edits", "get", {
+        pathParams: { transcript_id: transcriptId },
+      }),
+    /** A exportação exige `Authorization`; por isso é baixada como blob. */
+    exportTranscript: (
+      transcriptId: string,
+      format: TranscriptExportFormat,
+    ): Promise<Blob> =>
+      httpRequest<Blob>(
+        `/api/v1/transcripts/${encodeURIComponent(transcriptId)}/export`,
+        { method: "GET", params: { format }, responseType: "blob" },
+      ),
   },
   audit: {
     listAuditLogs: (
