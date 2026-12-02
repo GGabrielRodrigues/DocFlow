@@ -1,9 +1,10 @@
+import json
 from collections.abc import Generator
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -20,7 +21,7 @@ from docflow.infra.auth.hasher import PasswordHasher
 from docflow.infra.auth.rate_limiter import LoginRateLimiter
 from docflow.infra.auth.redis_session import RedisSessionStore
 from docflow.infra.auth.tokens import TokenManager
-from docflow.infra.database.models import Base, InstitutionModel, UserModel
+from docflow.infra.database.models import AuditLogModel, Base, InstitutionModel, UserModel
 from docflow.infra.database.session import get_db_session
 from docflow.infra.email.memory import FakeEmailSender
 from docflow.main import create_app
@@ -397,7 +398,6 @@ def test_refresh_token_inactive_user(auth_fixture: AuthFixture) -> None:
     assert "inativo" in resp.json()["detail"].lower()
 
 
-
 def test_redis_backed_dependencies_are_reused_per_redis_url() -> None:
     from docflow.core.config import Settings
 
@@ -405,3 +405,162 @@ def test_redis_backed_dependencies_are_reused_per_redis_url() -> None:
 
     assert get_session_store(settings) is get_session_store(settings)
     assert get_rate_limiter(settings) is get_rate_limiter(settings)
+
+
+# =============================================================================
+# BE-29: eventos de auditoria de autenticação
+# =============================================================================
+
+
+def _audit_rows(session: Session) -> list[AuditLogModel]:
+    session.expire_all()
+    return list(session.scalars(select(AuditLogModel).order_by(AuditLogModel.created_at)).all())
+
+
+def test_login_success_records_audit_event(auth_fixture: AuthFixture) -> None:
+    client, session, _, _, _ = auth_fixture
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@alfa.org", "password": "senha_admin_123"},
+    )
+    assert response.status_code == 200
+
+    [event] = _audit_rows(session)
+    assert event.action == "auth.login_succeeded"
+    assert event.resource_type == "auth"
+    assert event.institution_id == "tenant-alpha"
+    assert event.user_id == "user-active-1"
+    assert event.resource_id == "user-active-1"
+    assert event.ip_address == "testclient"
+    assert event.details == {}
+
+
+def test_login_wrong_password_records_failure_without_sensitive_data(
+    auth_fixture: AuthFixture,
+) -> None:
+    client, session, _, _, _ = auth_fixture
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@alfa.org", "password": "senha_errada"},
+    )
+    assert response.status_code == 401
+
+    [event] = _audit_rows(session)
+    assert event.action == "auth.login_failed"
+    assert event.resource_type == "auth"
+    assert event.institution_id == "tenant-alpha"
+    assert event.user_id == "user-active-1"
+    assert event.ip_address == "testclient"
+    assert event.details == {"reason": "invalid_credentials"}
+    serialized = json.dumps(event.details)
+    assert "senha_errada" not in serialized
+    assert "admin@alfa.org" not in serialized
+
+
+def test_login_inactive_user_records_failure(auth_fixture: AuthFixture) -> None:
+    client, session, _, _, _ = auth_fixture
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "inativo@alfa.org", "password": "senha_inativo_123"},
+    )
+    assert response.status_code == 403
+
+    [event] = _audit_rows(session)
+    assert event.action == "auth.login_failed"
+    assert event.user_id == "user-inactive-1"
+    assert event.details == {"reason": "inactive_user"}
+
+
+def test_login_unknown_email_records_no_audit_event(auth_fixture: AuthFixture) -> None:
+    # Sem usuário não há instituição: o evento não entra na trilha de nenhum tenant.
+    client, session, _, _, _ = auth_fixture
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "inexistente@alfa.org", "password": "qualquer_senha"},
+    )
+    assert response.status_code == 401
+    assert _audit_rows(session) == []
+
+
+def test_logout_records_audit_event(auth_fixture: AuthFixture) -> None:
+    client, session, _, _, _ = auth_fixture
+    tokens = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@alfa.org", "password": "senha_admin_123"},
+    ).json()
+
+    response = client.post(
+        "/api/v1/auth/logout",
+        headers={"Authorization": f"Bearer {tokens['access_token']}"},
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert response.status_code == 204
+
+    events = _audit_rows(session)
+    assert [event.action for event in events] == ["auth.login_succeeded", "auth.logged_out"]
+    logout = events[1]
+    assert logout.resource_type == "auth"
+    assert logout.institution_id == "tenant-alpha"
+    assert logout.user_id == "user-active-1"
+    assert logout.ip_address == "testclient"
+    assert logout.details == {"refresh_token_revoked": True}
+    assert tokens["refresh_token"] not in json.dumps(logout.details)
+
+
+def test_auth_audit_events_are_isolated_by_institution(auth_fixture: AuthFixture) -> None:
+    client, session, _, _, _ = auth_fixture
+    session.add_all(
+        [
+            InstitutionModel(
+                id="tenant-beta",
+                name="Instituição Beta",
+                institution_type="SCHOOL",
+                cnpj="22333444000192",
+                email="beta@exemplo.org",
+            ),
+            UserModel(
+                id="user-beta-1",
+                institution_id="tenant-beta",
+                name="Administrador Beta",
+                email="admin@beta.org",
+                password_hash=PasswordHasher().hash("senha_beta_123"),
+                role="ADMIN",
+                status="ACTIVE",
+            ),
+        ]
+    )
+    session.commit()
+
+    alpha = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@alfa.org", "password": "senha_admin_123"},
+    ).json()
+    client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@beta.org", "password": "senha_errada"},
+    )
+    beta = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@beta.org", "password": "senha_beta_123"},
+    ).json()
+
+    alpha_logs = client.get(
+        "/api/v1/audit",
+        params={"resource_type": "auth"},
+        headers={"Authorization": f"Bearer {alpha['access_token']}"},
+    )
+    assert alpha_logs.status_code == 200
+    assert [item["action"] for item in alpha_logs.json()["items"]] == ["auth.login_succeeded"]
+    assert {item["institution_id"] for item in alpha_logs.json()["items"]} == {"tenant-alpha"}
+
+    beta_logs = client.get(
+        "/api/v1/audit",
+        params={"resource_type": "auth"},
+        headers={"Authorization": f"Bearer {beta['access_token']}"},
+    )
+    assert beta_logs.status_code == 200
+    assert sorted(item["action"] for item in beta_logs.json()["items"]) == [
+        "auth.login_failed",
+        "auth.login_succeeded",
+    ]
+    assert {item["user_id"] for item in beta_logs.json()["items"]} == {"user-beta-1"}

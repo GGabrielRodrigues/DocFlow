@@ -48,9 +48,13 @@ export const AUDIT_PAGE_SIZE = 20
 /** `GET /api/v1/users` aceita no máximo 100 itens por página. */
 export const AUDIT_USERS_PAGE_SIZE = 100
 
-/** Ações gravadas hoje pelo backend e os rótulos exibidos na tela. */
-const ACTION_LABELS: Record<string, string> = {
-  // `AuditAction` (domínio)
+/**
+ * Valores legados de `AuditAction` que nenhum caso de uso grava (BE-29 trocou
+ * `login`/`logout`/`upload`/`delete` por `auth.*` e `media.*`). Mantêm o rótulo
+ * para exibir registros antigos, mas ficam fora do filtro por ação para não
+ * duplicar opções que nunca retornam resultado.
+ */
+const LEGACY_ACTION_LABELS: Record<string, string> = {
   login: "Acesso realizado",
   logout: "Sessão encerrada",
   upload: "Mídia enviada",
@@ -60,8 +64,21 @@ const ACTION_LABELS: Record<string, string> = {
   return: "Documento devolvido",
   export: "Exportação realizada",
   delete: "Exclusão realizada",
+}
+
+/** Ações gravadas hoje pelo backend e os rótulos exibidos na tela. */
+const ACTION_LABELS: Record<string, string> = {
+  // Autenticação
+  "auth.login_succeeded": "Acesso realizado",
+  "auth.login_failed": "Tentativa de acesso recusada",
+  "auth.logged_out": "Sessão encerrada",
+  // Mídia
+  "media.uploaded": "Mídia enviada",
+  "media.deleted": "Mídia excluída",
+  // Equipe e instituição (`AuditAction` sem prefixo)
   user_create: "Usuário criado",
   user_update: "Usuário atualizado",
+  institution_update: "Dados da instituição atualizados",
   // Documentos
   "document.created": "Documento criado",
   "document.generated": "Documento gerado",
@@ -73,6 +90,8 @@ const ACTION_LABELS: Record<string, string> = {
   "document.approved": "Documento aprovado",
   "document.returned": "Documento devolvido",
   "document.version_restored": "Versão do documento restaurada",
+  "document.export_requested": "Exportação do documento solicitada",
+  "document.exported": "Documento exportado",
   // Transcrições
   "transcript.segment_updated": "Trecho da transcrição editado",
   "transcript.speaker_renamed": "Locutor renomeado",
@@ -105,6 +124,7 @@ const ACTION_CATEGORIES: Record<string, AuditScreenCategory> = {
   login: "Autenticação",
   logout: "Autenticação",
   upload: "Mídia",
+  institution_update: "Instituição e Equipe",
 }
 
 export interface AuditFilterOption {
@@ -124,12 +144,19 @@ export interface AuditFilterGroup {
  */
 export const AUDIT_RESOURCE_GROUPS: AuditFilterGroup[] = [
   {
+    category: "Autenticação",
+    options: [{ value: "auth", label: "Acessos e sessões" }],
+  },
+  {
     category: "Documento",
     options: [{ value: "document", label: "Documentos" }],
   },
   {
     category: "Mídia",
-    options: [{ value: "transcript", label: "Transcrições" }],
+    options: [
+      { value: "media", label: "Mídias" },
+      { value: "transcript", label: "Transcrições" },
+    ],
   },
   {
     category: "Instituição e Equipe",
@@ -170,7 +197,7 @@ export const AUDIT_ACTION_GROUPS: AuditFilterGroup[] = ACTION_GROUP_ORDER.map(
 ).filter((group) => group.options.length > 0)
 
 export function auditActionLabel(action: string): string {
-  return ACTION_LABELS[action] ?? action
+  return ACTION_LABELS[action] ?? LEGACY_ACTION_LABELS[action] ?? action
 }
 
 export function auditCategoryOf(
@@ -194,19 +221,51 @@ const DETAIL_LABELS: Record<string, string> = {
   justification: "justificativa",
   provider: "provedor",
   changes: "alterações",
+  reason: "motivo",
+  refresh_token_revoked: "sessão revogada",
+  filename: "arquivo",
+  content_type: "tipo",
+  size_bytes: "tamanho",
+  format: "formato",
 }
+
+/** Chaves de `details` que são caminhos internos do storage, não informação para o usuário. */
+const HIDDEN_DETAIL_KEYS = new Set(["storage_key", "storage_bucket"])
 
 const ROLE_LABELS: Record<string, string> = {
   ADMIN: "Administrador",
   EMPLOYEE: "Funcionário",
 }
 
+/** Motivos de falha de login gravados em `auth.login_failed`. */
+const LOGIN_FAILURE_REASONS: Record<string, string> = {
+  invalid_credentials: "credenciais inválidas",
+  inactive_user: "usuário inativo",
+}
+
+function formatBytes(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB"]
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  const digits = unit === 0 ? 0 : 1
+  return `${value.toFixed(digits).replace(".", ",")} ${units[unit]}`
+}
+
 function formatDetailValue(key: string, value: unknown): string | null {
   if (value === null || value === undefined || value === "") return null
   if (typeof value === "boolean") return value ? "sim" : "não"
-  if (typeof value === "number") return String(value)
+  if (typeof value === "number") {
+    return key === "size_bytes" ? formatBytes(value) : String(value)
+  }
   if (typeof value === "string") {
-    return key === "role" ? (ROLE_LABELS[value] ?? value) : value
+    if (key === "role") return ROLE_LABELS[value] ?? value
+    if (key === "reason") return LOGIN_FAILURE_REASONS[value] ?? value
+    if (key === "format") return value.toUpperCase()
+    return value
   }
   if (Array.isArray(value)) return value.length ? `${value.length} itens` : null
   if (typeof value === "object") {
@@ -222,7 +281,8 @@ export function describeAuditDetails(
 ): string {
   const parts: string[] = []
   for (const [key, value] of Object.entries(details ?? {})) {
-    if (key === "id" || key.endsWith("_id")) continue
+    if (key === "id" || key.endsWith("_id") || HIDDEN_DETAIL_KEYS.has(key))
+      continue
     const formatted = formatDetailValue(key, value)
     if (formatted === null) continue
     parts.push(`${DETAIL_LABELS[key] ?? key.replace(/_/g, " ")}: ${formatted}`)

@@ -288,12 +288,16 @@ def refresh(
     summary="Revoga o refresh token da sessão",
 )
 def logout(
+    request: Request,
     payload: LogoutRequest | None = None,
     current_user: UserModel = Depends(get_current_user),
     auth_service: AuthService = Depends(get_auth_service),
 ) -> Response:
-    if payload and payload.refresh_token:
-        auth_service.logout(payload.refresh_token)
+    auth_service.logout(
+        payload.refresh_token if payload else None,
+        user=current_user,
+        client_ip=request.client.host if request.client else None,
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

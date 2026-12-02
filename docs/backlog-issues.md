@@ -279,7 +279,7 @@ Cobre RF-03, RF-04, RN-02, RN-03, RN-04.
 Cobre RF-27, RN-11, RNF-09.
 - [x] Serviço `AuditLog` append-only (sem update/delete, inclusive por permissão do banco e interceptores ORM)
 - [x] Eventos: login, upload, geração, edição, aprovação, devolução, exportação, exclusão
-- [ ] Lacuna encontrada na FE-22: login, logout, upload e exclusão de mídia ainda não gravam evento — tratada na BE-29
+- [x] Lacuna encontrada na FE-22: login, logout, upload e exclusão de mídia não gravavam evento — tratada na BE-29
 - [x] Endpoint paginado com filtros para administrador (`GET /api/v1/audit`) e isolamento estrito por tenant
 - [x] Correção de segurança: as rotas de auditoria não exigiam login e liam a instituição do cabeçalho `X-Institution-ID` (qualquer pessoa lia a trilha de outra instituição) e `POST /api/v1/audit` permitia gravar eventos falsos. Agora exigem administrador autenticado, a instituição vem do token e não há rota de escrita
 
@@ -410,9 +410,11 @@ Cobre RF-05, RNF-03. As sessões de upload multipart ficam num dicionário em me
 
 ### BE-29 · Auditoria: eventos de autenticação e mídia `[M1][backend][feature][S]`
 Cobre RF-27, RN-11. Lacuna da BE-07 encontrada na FE-22: `AuditAction.LOGIN`, `LOGOUT`, `UPLOAD` e `DELETE` existem, mas nenhum caso de uso grava esses eventos, e a categoria "Autenticação" da tela de auditoria fica vazia.
-- [ ] Gravar login (sucesso e falha, sem dados sensíveis), logout, upload concluído e exclusão de mídia, com usuário, IP e recurso
-- [ ] Padronizar `action`/`resource_type` com os eventos já gravados (`document.*`, `transcript.*`, `institution.*`) e atualizar o mapeamento da tela de auditoria (FE-22)
-- [ ] Testes de API garantindo o evento de cada caso de uso
+- [x] Gravar login (sucesso e falha, sem dados sensíveis), logout, upload concluído e exclusão de mídia, com usuário, IP e recurso
+- [x] Padronizar `action`/`resource_type` com os eventos já gravados (`document.*`, `transcript.*`, `institution.*`) e atualizar o mapeamento da tela de auditoria (FE-22)
+- [x] Testes de API garantindo o evento de cada caso de uso
+
+Eventos gravados: `auth.login_succeeded`, `auth.login_failed` (`details.reason`: `invalid_credentials` ou `inactive_user`) e `auth.logged_out` com `resource_type=auth` e `resource_id` = usuário; `media.uploaded` (no `complete`) e `media.deleted` com `resource_type=media` e `resource_id` = mídia. Nenhum guarda senha, e-mail ou token. Login com e-mail não cadastrado não grava evento: sem usuário não há instituição (tenant) a quem atribuir, e gravar na trilha de outra instituição vazaria a tentativa; fica só no log da aplicação, sem o e-mail. Os valores legados `login`, `logout`, `upload` e `delete` continuam no enum (e com rótulo na tela) para registros antigos, mas não são mais gravados nem aparecem no filtro por ação. Tentativas bloqueadas pelo *rate limit* (429) não geram evento, para o ataque não inflar a trilha.
 ---
 
 # 🔧 WORKERS (processamento assíncrono e IA)
@@ -632,7 +634,7 @@ Cobre RF-09 a RF-14. Depende de BE-11, BE-12, BE-25. As telas da FE-08 e FE-09 f
 - [x] Testes vitest com `fetch` simulado (solicitação, polling, cancelar/reprocessar, editor, histórico e exportação); modo `mock` inalterado
 - [ ] Teste de fumaça contra a stack local com provedor de transcrição `fake`
 
-Limitações encontradas: o `Job` não expõe o idioma/nº de falantes solicitados nem quem solicitou (a fila mostra o idioma da transcrição quando concluída); os endpoints de detalhe/edição/exportação de transcrição (`/transcripts/{id}/...`) só verificam a instituição, não o acesso à mídia (autor/admin/compartilhados) como a listagem da BE-25.
+Limitações encontradas: o `Job` não expõe o idioma/nº de falantes solicitados nem quem solicitou (a fila mostra o idioma da transcrição quando concluída). Corrigido depois da entrega: os endpoints de detalhe/edição/exportação de transcrição (`/transcripts/{id}/...`) só verificavam a instituição; agora exigem acesso à mídia (autor, administradores e compartilhados), como a listagem da BE-25.
 
 ### FE-20 · Integração de usuários e instituição com a API `[M1][frontend][feature][M]`
 Cobre RF-01, RF-03, RN-02, RN-07, RN-15. Depende de BE-06, BE-26. As telas da FE-05 e "Dados institucionais" foram entregues sobre `mock-api`.
@@ -657,7 +659,7 @@ Cobre RF-27, RF-28, RF-29. Depende de BE-07, BE-19. As telas da FE-15 foram entr
 - [ ] Dashboard pelo endpoint de métricas (depende de BE-19)
 - [ ] Busca global pelo endpoint de busca (depende de BE-19)
 
-Auditoria: filtros por usuário (`user_id`), categoria (`resource_type`, agrupado pelas categorias da tela), ação (`action`) e período (`start_date`), todos no servidor. A API não tem busca textual: em modo API a busca livre foi substituída pelo filtro por ação. Ainda não há eventos de login, upload/exclusão de mídia nem exportação gravados pelo backend, então a categoria "Autenticação" não tem `resource_type` para filtrar.
+Auditoria: filtros por usuário (`user_id`), categoria (`resource_type`, agrupado pelas categorias da tela), ação (`action`) e período (`start_date`), todos no servidor. A API não tem busca textual: em modo API a busca livre foi substituída pelo filtro por ação. Desde a BE-29 a categoria "Autenticação" filtra por `resource_type=auth` e "Mídia" inclui `media`; a exportação (BE-18) aparece como `document.export_requested`/`document.exported`.
 
 ### FE-23 · Integração da compressão de vídeo com a API `[M4][frontend][feature][S]`
 Cobre RF-08, RN-18. Depende de WK-09, BE-27. As telas da FE-10 foram entregues sobre `mock-api`; em modo API a compressão está oculta.

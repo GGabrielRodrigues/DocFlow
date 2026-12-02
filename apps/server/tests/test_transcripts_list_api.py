@@ -338,3 +338,36 @@ def test_media_without_transcript_has_null_latest_transcript(tmp_path: Path) -> 
     listing = scenario.client.get("/api/v1/media")
     item = next(item for item in listing.json()["items"] if item["id"] == fresh.id)
     assert item["latest_transcript_id"] is None
+
+
+def test_transcript_routes_respect_media_access(tmp_path: Path) -> None:
+    scenario = _scenario(tmp_path)
+    transcript_id = scenario.latest_transcript_id
+    routes = (
+        f"/api/v1/transcripts/{transcript_id}",
+        f"/api/v1/transcripts/{transcript_id}/segments",
+        f"/api/v1/transcripts/{transcript_id}/edits",
+        f"/api/v1/transcripts/{transcript_id}/export?format=txt",
+    )
+
+    # Funcionário da mesma instituição sem compartilhamento: 404 em leitura e exportação.
+    scenario.login_as(scenario.colleague)
+    for route in routes:
+        assert scenario.client.get(route).status_code == 404, route
+
+    # Administrador e autora continuam com acesso.
+    for user in (scenario.admin, scenario.author):
+        scenario.login_as(user)
+        for route in routes:
+            assert scenario.client.get(route).status_code == 200, route
+
+    # Após o compartilhamento, o funcionário passa a acessar.
+    factory = create_session_factory(
+        Settings(database_url=f"sqlite:///{(tmp_path / 'transcripts.db').resolve().as_posix()}")
+    )
+    with factory() as db:
+        db.add(MediaShareModel(media_id=scenario.media_id, user_id=scenario.colleague.id))
+        db.commit()
+    scenario.login_as(scenario.colleague)
+    for route in routes:
+        assert scenario.client.get(route).status_code == 200, route
