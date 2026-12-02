@@ -214,6 +214,18 @@ export interface components {
     HTTPValidationError: {
       detail?: components["schemas"]["ValidationError"][]
     }
+    InstitutionDetailResponse: {
+      id: string
+      name: string
+      institution_type: string
+      cnpj: string
+      email: string
+      phone: string | null
+      address: string | null
+      ai_processing_enabled: boolean
+      allow_author_self_approval: boolean
+      created_at: string
+    }
     InstitutionMeResponse: {
       id: string
       name: string
@@ -223,6 +235,12 @@ export interface components {
       phone?: string | null
       address?: string | null
       created_at: string
+    }
+    InstitutionProfileUpdate: {
+      name?: string | null
+      email?: string | null
+      phone?: string | null
+      address?: string | null
     }
     InstitutionRegistrationData: {
       name: string
@@ -295,6 +313,7 @@ export interface components {
       validation_error?: string | null
       status: string
       created_at: string
+      latest_transcript_id?: string | null
       preview_url: string | null
       download_url: string | null
       expires_in: number
@@ -320,6 +339,7 @@ export interface components {
       validation_error?: string | null
       status: string
       created_at: string
+      latest_transcript_id?: string | null
     }
     MediaShareRequest: {
       user_id: string
@@ -336,6 +356,13 @@ export interface components {
     }
     PaginatedAuditLogsResponse: {
       items: components["schemas"]["AuditLogItemResponse"][]
+      total: number
+      page: number
+      page_size: number
+      total_pages: number
+    }
+    PaginatedTranscriptsResponse: {
+      items: components["schemas"]["TranscriptSummaryResponse"][]
       total: number
       page: number
       page_size: number
@@ -525,6 +552,17 @@ export interface components {
       page_size: number
       total_pages: number
     }
+    TranscriptSummaryResponse: {
+      id: string
+      media_id: string
+      media_filename: string
+      language: string
+      version: number
+      speakers_count: number
+      segments_count: number
+      created_at: string
+      updated_at: string
+    }
     TranscriptionRequest: {
       language?: string
       expected_speakers?: number | null
@@ -683,6 +721,50 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["DocumentApprovalPolicyResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  get_institution_api_v1_institution_get: {
+    parameters: {
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["InstitutionDetailResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  update_institution_api_v1_institution_patch: {
+    parameters: {
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InstitutionProfileUpdate"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["InstitutionDetailResponse"]
         }
       }
       "422": {
@@ -1244,6 +1326,34 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["MeResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  list_transcripts_api_v1_transcripts_get: {
+    parameters: {
+      query?: {
+        media_id?: string | null
+        search?: string | null
+        sort_by?: "created_at" | "updated_at"
+        sort_order?: "asc" | "desc"
+        page?: number
+        page_size?: number
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["PaginatedTranscriptsResponse"]
         }
       }
       "422": {
@@ -2258,6 +2368,10 @@ export interface paths {
     get: operations["get_document_approval_policy_api_v1_institutions_document_approval_policy_get"]
     patch: operations["update_document_approval_policy_api_v1_institutions_document_approval_policy_patch"]
   }
+  "/api/v1/institution": {
+    get: operations["get_institution_api_v1_institution_get"]
+    patch: operations["update_institution_api_v1_institution_patch"]
+  }
   "/api/v1/media/uploads/init": {
     post: operations["init_upload_api_v1_media_uploads_init_post"]
   }
@@ -2325,6 +2439,9 @@ export interface paths {
   }
   "/api/v1/auth/me": {
     get: operations["get_me_api_v1_auth_me_get"]
+  }
+  "/api/v1/transcripts": {
+    get: operations["list_transcripts_api_v1_transcripts_get"]
   }
   "/api/v1/transcripts/{transcript_id}": {
     get: operations["get_transcript_endpoint_api_v1_transcripts__transcript_id__get"]
@@ -2459,7 +2576,9 @@ export type DocumentVersionResponse = components["schemas"]["DocumentVersionResp
 export type DocumentVersionSummary = components["schemas"]["DocumentVersionSummary"]
 export type ForgotPasswordRequest = components["schemas"]["ForgotPasswordRequest"]
 export type HTTPValidationError = components["schemas"]["HTTPValidationError"]
+export type InstitutionDetailResponse = components["schemas"]["InstitutionDetailResponse"]
 export type InstitutionMeResponse = components["schemas"]["InstitutionMeResponse"]
+export type InstitutionProfileUpdate = components["schemas"]["InstitutionProfileUpdate"]
 export type InstitutionRegistrationData = components["schemas"]["InstitutionRegistrationData"]
 export type InstitutionResponse = components["schemas"]["InstitutionResponse"]
 export type JobListResponse = components["schemas"]["JobListResponse"]
@@ -2478,6 +2597,7 @@ export type MediaShareResponse = components["schemas"]["MediaShareResponse"]
 export type MergeSpeakersRequest = components["schemas"]["MergeSpeakersRequest"]
 export type MessageResponse = components["schemas"]["MessageResponse"]
 export type PaginatedAuditLogsResponse = components["schemas"]["PaginatedAuditLogsResponse"]
+export type PaginatedTranscriptsResponse = components["schemas"]["PaginatedTranscriptsResponse"]
 export type PaginatedUsersResponse = components["schemas"]["PaginatedUsersResponse"]
 export type PresignPartsRequest = components["schemas"]["PresignPartsRequest"]
 export type PresignPartsResponse = components["schemas"]["PresignPartsResponse"]
@@ -2508,6 +2628,7 @@ export type TranscriptEditResponse = components["schemas"]["TranscriptEditRespon
 export type TranscriptEditsResponse = components["schemas"]["TranscriptEditsResponse"]
 export type TranscriptResponse = components["schemas"]["TranscriptResponse"]
 export type TranscriptSegmentsResponse = components["schemas"]["TranscriptSegmentsResponse"]
+export type TranscriptSummaryResponse = components["schemas"]["TranscriptSummaryResponse"]
 export type TranscriptionRequest = components["schemas"]["TranscriptionRequest"]
 export type UpdateUserRequest = components["schemas"]["UpdateUserRequest"]
 export type UploadInitRequest = components["schemas"]["UploadInitRequest"]

@@ -13,11 +13,18 @@ import {
 } from "@/components/ui"
 import { initials } from "@/lib/formatters"
 import type { CreateUserWithPasswordInput, Role, User } from "@/lib/types"
+import { describeApiError } from "./admin-api"
 
 export interface UsersPageProps {
   users: User[]
   currentUser: User
-  save: (user: CreateUserWithPasswordInput) => void
+  save: (user: CreateUserWithPasswordInput) => void | Promise<unknown>
+  /**
+   * Com a API (FE-20): convite por e-mail em vez de senha, e-mail não editável e a
+   * proteção do último administrador vem do backend (mensagem exibida como recebida).
+   */
+  apiMode?: boolean
+  loadError?: string
 }
 
 function isLastActiveAdmin(target: User, allUsers: User[]): boolean {
@@ -36,7 +43,13 @@ function isLastActiveAdmin(target: User, allUsers: User[]): boolean {
   return activeAdmins.length <= 1
 }
 
-export function UsersPage({ users, currentUser, save }: UsersPageProps) {
+export function UsersPage({
+  users,
+  currentUser,
+  save,
+  apiMode = false,
+  loadError,
+}: UsersPageProps) {
   const [query, setQuery] = useState("")
   const [roleFilter, setRoleFilter] = useState<"Todos os perfis" | Role>(
     "Todos os perfis",
@@ -69,7 +82,11 @@ export function UsersPage({ users, currentUser, save }: UsersPageProps) {
 
   const handleRequestToggleStatus = (target: User) => {
     setPageError("")
-    if (target.status === "Ativo" && isLastActiveAdmin(target, users)) {
+    if (
+      !apiMode &&
+      target.status === "Ativo" &&
+      isLastActiveAdmin(target, users)
+    ) {
       setPageError(
         "Não é possível inativar o último Administrador ativo da instituição.",
       )
@@ -78,11 +95,11 @@ export function UsersPage({ users, currentUser, save }: UsersPageProps) {
     setStatusTarget(target)
   }
 
-  const confirmToggleStatus = () => {
+  const confirmToggleStatus = async () => {
     if (!statusTarget) return
     const nextStatus: User["status"] =
       statusTarget.status === "Ativo" ? "Inativo" : "Ativo"
-    save({
+    const request = save({
       id: statusTarget.id,
       institutionId: statusTarget.institutionId,
       name: statusTarget.name,
@@ -91,6 +108,11 @@ export function UsersPage({ users, currentUser, save }: UsersPageProps) {
       status: nextStatus,
     })
     setStatusTarget(null)
+    try {
+      await request
+    } catch (error) {
+      setPageError(describeApiError(error))
+    }
   }
 
   return (
@@ -135,10 +157,10 @@ export function UsersPage({ users, currentUser, save }: UsersPageProps) {
       </section>
 
       <section className="panel">
-        {pageError && (
+        {(pageError || loadError) && (
           <div style={{ padding: "14px 20px 0" }}>
             <div className="form-alert" role="alert">
-              {pageError}
+              {pageError || loadError}
             </div>
           </div>
         )}
@@ -287,9 +309,10 @@ export function UsersPage({ users, currentUser, save }: UsersPageProps) {
           user={modal === "new" ? undefined : modal}
           allUsers={users}
           institutionId={currentUser.institutionId}
+          apiMode={apiMode}
           close={() => setModal(null)}
-          submit={(user) => {
-            save(user)
+          submit={async (user) => {
+            await save(user)
             setModal(null)
           }}
         />
@@ -316,7 +339,7 @@ export function UsersPage({ users, currentUser, save }: UsersPageProps) {
             </Button>
             <Button
               variant={statusTarget.status === "Ativo" ? "danger" : "primary"}
-              onClick={confirmToggleStatus}
+              onClick={() => void confirmToggleStatus()}
             >
               {statusTarget.status === "Ativo"
                 ? "Confirmar inativação"
@@ -333,14 +356,16 @@ interface UserModalProps {
   user?: User
   allUsers: User[]
   institutionId: string
+  apiMode: boolean
   close: () => void
-  submit: (user: CreateUserWithPasswordInput) => void
+  submit: (user: CreateUserWithPasswordInput) => Promise<void>
 }
 
 function UserModal({
   user,
   allUsers,
   institutionId,
+  apiMode,
   close,
   submit,
 }: UserModalProps) {
@@ -353,8 +378,9 @@ function UserModal({
   })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState("")
+  const [submitting, setSubmitting] = useState(false)
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     const next: Record<string, string> = {}
     setFormError("")
@@ -371,13 +397,15 @@ function UserModal({
     ) {
       next.email = "Este e-mail já está cadastrado nesta instituição."
     }
-    if (!user && form.password.length < 6) {
+    // Com a API, a senha é definida pelo próprio usuário no convite por e-mail.
+    if (!apiMode && !user && form.password.length < 6) {
       next.password = "Use pelo menos 6 caracteres."
-    } else if (user && form.password && form.password.length < 6) {
+    } else if (!apiMode && user && form.password && form.password.length < 6) {
       next.password = "Use pelo menos 6 caracteres."
     }
 
     if (
+      !apiMode &&
       user &&
       isLastActiveAdmin(user, allUsers) &&
       (form.role !== "Administrador da instituição" || form.status !== "Ativo")
@@ -388,25 +416,38 @@ function UserModal({
 
     setErrors(next)
     if (Object.keys(next).length) return
-    submit({
-      id: user?.id || crypto.randomUUID(),
-      institutionId,
-      name: form.name.trim(),
-      email: form.email.trim(),
-      password: form.password || undefined,
-      role: form.role,
-      status: form.status,
-    })
+    setSubmitting(true)
+    try {
+      await submit({
+        id: user?.id || crypto.randomUUID(),
+        institutionId,
+        name: form.name.trim(),
+        email: form.email.trim(),
+        password: form.password || undefined,
+        role: form.role,
+        status: form.status,
+      })
+    } catch (error) {
+      setFormError(describeApiError(error))
+      setSubmitting(false)
+    }
   }
 
   return (
     <Modal
       eyebrow="EQUIPE"
       title={user ? "Editar funcionário" : "Novo funcionário"}
-      description="A conta será vinculada automaticamente à instituição ativa."
+      description={
+        apiMode && !user
+          ? "A conta será vinculada à instituição ativa e o usuário receberá um convite por e-mail para definir a senha."
+          : "A conta será vinculada automaticamente à instituição ativa."
+      }
       onClose={close}
     >
-      <form className="form-stack" onSubmit={handleSubmit}>
+      <form
+        className="form-stack"
+        onSubmit={(event) => void handleSubmit(event)}
+      >
         {formError && (
           <div className="form-alert" role="alert">
             {formError}
@@ -422,21 +463,27 @@ function UserModal({
           label="E-mail"
           type="email"
           value={form.email}
+          disabled={apiMode && Boolean(user)}
+          hint={apiMode && user ? "O e-mail não pode ser alterado." : undefined}
           onChange={(event) => setForm({ ...form, email: event.target.value })}
           error={errors.email}
         />
-        <Field
-          label={
-            user ? "Nova senha (deixe em branco para manter)" : "Senha inicial"
-          }
-          optional={Boolean(user)}
-          type="password"
-          value={form.password}
-          onChange={(event) =>
-            setForm({ ...form, password: event.target.value })
-          }
-          error={errors.password}
-        />
+        {!apiMode && (
+          <Field
+            label={
+              user
+                ? "Nova senha (deixe em branco para manter)"
+                : "Senha inicial"
+            }
+            optional={Boolean(user)}
+            type="password"
+            value={form.password}
+            onChange={(event) =>
+              setForm({ ...form, password: event.target.value })
+            }
+            error={errors.password}
+          />
+        )}
         <div className="form-grid">
           <SelectField
             label="Perfil de acesso"
@@ -449,26 +496,29 @@ function UserModal({
             <option>Funcionário</option>
             <option>Administrador da instituição</option>
           </SelectField>
-          <SelectField
-            label="Status da conta"
-            value={form.status}
-            onChange={(event) => {
-              setForm({
-                ...form,
-                status: event.target.value as User["status"],
-              })
-              setFormError("")
-            }}
-          >
-            <option>Ativo</option>
-            <option>Inativo</option>
-          </SelectField>
+          {/* Com a API, novos usuários nascem ativos e recebem o convite. */}
+          {!(apiMode && !user) && (
+            <SelectField
+              label="Status da conta"
+              value={form.status}
+              onChange={(event) => {
+                setForm({
+                  ...form,
+                  status: event.target.value as User["status"],
+                })
+                setFormError("")
+              }}
+            >
+              <option>Ativo</option>
+              <option>Inativo</option>
+            </SelectField>
+          )}
         </div>
         <div className="form-actions">
           <Button variant="secondary" onClick={close}>
             Cancelar
           </Button>
-          <Button type="submit">
+          <Button type="submit" disabled={submitting}>
             {user ? "Salvar alterações" : "Cadastrar funcionário"}
           </Button>
         </div>

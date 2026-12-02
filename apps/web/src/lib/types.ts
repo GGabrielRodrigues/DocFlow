@@ -79,6 +79,12 @@ export type DocumentItem = {
 
 export type TemplateFieldFormat = 'Texto' | 'Data' | 'Lista' | 'Número' | 'Moeda'
 
+/**
+ * Categoria do modelo. Além dos tipos de documento, a API tem modelos padrão de
+ * Memorando e aceita categorias livres criadas pela instituição (exibidas como vieram).
+ */
+export type TemplateCategory = DocumentItem['type'] | 'Memorando' | (string & {})
+
 export interface TemplateField {
   id: string
   key: string
@@ -86,6 +92,8 @@ export interface TemplateField {
   format: TemplateFieldFormat
   required: boolean
   hint?: string
+  /** Regras de validação da API (`min_length`, `min_items`...), preservadas entre versões. */
+  validation?: Record<string, unknown>
 }
 
 export interface TemplateVersion {
@@ -99,7 +107,7 @@ export type Template = {
   id: string
   institutionId: string
   name: string
-  type: DocumentItem['type']
+  type: TemplateCategory
   description: string
   isSystemDefault?: boolean
   status?: 'Ativo' | 'Inativo'
@@ -111,7 +119,7 @@ export type Template = {
 export interface SaveTemplateInput {
   id?: string
   name: string
-  type: DocumentItem['type']
+  type: TemplateCategory
   description: string
   fields: TemplateField[]
   changeNote?: string
@@ -142,15 +150,24 @@ export type MediaItem = {
   previewUrl?: string
   uploadedBy: string
   createdAt: string
+  /** Transcrição mais recente da mídia (API, BE-25). */
+  latestTranscriptId?: string
 }
 
 export type TranscriptSegment = {
   id: string
   speaker: string
+  /** Identificador do falante na API (`null` quando o trecho não tem falante). */
+  speakerId?: string | null
   startTime: string
   endTime: string
   text: string
   confidence: number
+}
+
+export type TranscriptSpeaker = {
+  id: string
+  name: string
 }
 
 export type TranscriptItem = {
@@ -158,10 +175,24 @@ export type TranscriptItem = {
   institutionId: string
   mediaId: string
   title: string
-  language: 'pt-BR'
+  language: string
   speakersCount: number
   updatedAt: string
   segments: TranscriptSegment[]
+  /** Falantes ativos (API); no `mock-api` o nome do falante é a identidade. */
+  speakers?: TranscriptSpeaker[]
+  /** Total de trechos no servidor (a lista pode estar paginada). */
+  segmentsCount?: number
+  version?: number
+}
+
+export type TranscriptEditEntry = {
+  id: string
+  version: number
+  action: string
+  editorId: string
+  createdAt: string
+  summary: string
 }
 
 export type TranscriptionJobStatus =
@@ -176,7 +207,7 @@ export interface TranscriptionJob {
   institutionId: string
   mediaId: string
   mediaTitle: string
-  language: 'pt-BR'
+  language: string
   provider: string
   diarization: boolean
   status: TranscriptionJobStatus

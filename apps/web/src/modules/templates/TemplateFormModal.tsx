@@ -2,9 +2,9 @@ import { FormEvent, useState } from "react"
 import { Icon } from "@/components/Icon"
 import { Button, Field, Modal, SelectField } from "@/components/ui"
 import type {
-  DocumentItem,
   SaveTemplateInput,
   Template,
+  TemplateCategory,
   TemplateField,
   TemplateFieldFormat,
 } from "@/lib/types"
@@ -17,32 +17,83 @@ const FIELD_FORMATS: TemplateFieldFormat[] = [
   "Moeda",
 ]
 
+export const TEMPLATE_CATEGORIES: TemplateCategory[] = [
+  "Ata",
+  "Ofício",
+  "Memorando",
+  "Prestação de contas",
+]
+
+/** Palavras do Jinja que não podem ser usadas como nome de variável no corpo. */
+const RESERVED_KEYS = new Set([
+  "and",
+  "or",
+  "not",
+  "in",
+  "is",
+  "if",
+  "else",
+  "true",
+  "false",
+  "none",
+  "loop",
+  "item",
+])
+
+const MAX_KEY_LENGTH = 64
+
+/** Chave em snake_case ASCII começando por letra, como a API exige. */
 function slugifyKey(label: string, fallbackIndex: number): string {
-  const slug = label
+  let slug = label
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_|_$/g, "")
-  return slug || `campo_${fallbackIndex}`
+  if (!slug) slug = `campo_${fallbackIndex}`
+  if (!/^[a-z]/.test(slug)) slug = `campo_${slug}`
+  if (RESERVED_KEYS.has(slug)) slug = `${slug}_campo`
+  return slug.slice(0, MAX_KEY_LENGTH).replace(/_$/, "")
+}
+
+function uniqueKey(key: string, used: Set<string>): string {
+  let candidate = key
+  for (let suffix = 2; used.has(candidate); suffix += 1) {
+    const tail = `_${suffix}`
+    candidate = `${key.slice(0, MAX_KEY_LENGTH - tail.length)}${tail}`
+  }
+  used.add(candidate)
+  return candidate
 }
 
 export interface TemplateFormModalProps {
   template?: Template
   onSave: (input: SaveTemplateInput) => void
   onClose: () => void
+  /** Formatos de campo oferecidos; a API não tem "Número" nem "Moeda". */
+  fieldFormats?: TemplateFieldFormat[]
+  /** A API não guarda nota de versão; sem ela o campo fica oculto. */
+  allowChangeNote?: boolean
 }
 
 export function TemplateFormModal({
   template,
   onSave,
   onClose,
+  fieldFormats = FIELD_FORMATS,
+  allowChangeNote = true,
 }: TemplateFormModalProps) {
   const latestVersion = template?.versions?.[template.versions.length - 1]
-  const [name, setName] = useState(template?.name ?? "")
-  const [type, setType] = useState<DocumentItem["type"]>(
-    template?.type ?? "Ata",
+  // Campos já publicados mantêm a chave mesmo se o rótulo mudar (estável entre versões).
+  const [publishedFieldIds] = useState(
+    () => new Set(latestVersion?.fields.map((field) => field.id) ?? []),
   )
+  const [name, setName] = useState(template?.name ?? "")
+  const [type, setType] = useState<TemplateCategory>(template?.type ?? "Ata")
+  const categoryOptions =
+    template && !TEMPLATE_CATEGORIES.includes(template.type)
+      ? [...TEMPLATE_CATEGORIES, template.type]
+      : TEMPLATE_CATEGORIES
   const [description, setDescription] = useState(template?.description ?? "")
   const [changeNote, setChangeNote] = useState("")
   const [fields, setFields] = useState<TemplateField[]>(
@@ -91,14 +142,26 @@ export function TemplateFormModal({
       setError("Informe o nome do modelo.")
       return
     }
-    const validFields = fields
-      .map((field, index) => ({
+    const filledFields = fields
+      .map((field) => ({
         ...field,
         label: field.label.trim(),
-        key: slugifyKey(field.label.trim(), index + 1),
         hint: field.hint?.trim() || undefined,
       }))
       .filter((field) => field.label.length > 0)
+    const usedKeys = new Set(
+      filledFields
+        .filter((field) => publishedFieldIds.has(field.id))
+        .map((field) => field.key),
+    )
+    const validFields = filledFields.map((field, index) =>
+      publishedFieldIds.has(field.id)
+        ? field
+        : {
+            ...field,
+            key: uniqueKey(slugifyKey(field.label, index + 1), usedKeys),
+          },
+    )
 
     if (validFields.length === 0) {
       setError("Adicione pelo menos um campo com nome preenchido.")
@@ -153,13 +216,13 @@ export function TemplateFormModal({
           <SelectField
             label="Categoria"
             value={type}
-            onChange={(event) =>
-              setType(event.target.value as DocumentItem["type"])
-            }
+            onChange={(event) => setType(event.target.value)}
           >
-            <option value="Ata">Ata</option>
-            <option value="Ofício">Ofício</option>
-            <option value="Prestação de contas">Prestação de contas</option>
+            {categoryOptions.map((category) => (
+              <option key={category} value={category}>
+                {category}
+              </option>
+            ))}
           </SelectField>
         </div>
 
@@ -170,7 +233,7 @@ export function TemplateFormModal({
           onChange={(event) => setDescription(event.target.value)}
         />
 
-        {template && (
+        {template && allowChangeNote && (
           <Field
             label="Nota da nova versão"
             optional
@@ -209,7 +272,10 @@ export function TemplateFormModal({
                       })
                     }
                   >
-                    {FIELD_FORMATS.map((fmt) => (
+                    {(fieldFormats.includes(field.format)
+                      ? fieldFormats
+                      : [...fieldFormats, field.format]
+                    ).map((fmt) => (
                       <option key={fmt} value={fmt}>
                         {fmt}
                       </option>

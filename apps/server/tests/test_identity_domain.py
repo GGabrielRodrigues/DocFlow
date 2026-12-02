@@ -3,6 +3,7 @@ import pytest
 from docflow.domain.identity import (
     Cnpj,
     DomainValidationError,
+    InstitutionProfileChanges,
     InstitutionRegistration,
 )
 
@@ -53,3 +54,39 @@ def test_registration_rejects_short_administrator_password() -> None:
             administrator_email="ana@exemplo.org",
             password="curta",
         )
+
+
+def test_profile_changes_normalize_and_diff_only_changed_fields() -> None:
+    changes = InstitutionProfileChanges.create(
+        {"name": " Escola Nova ", "email": "Contato@Exemplo.org", "phone": "  ", "address": None}
+    )
+
+    assert changes.values == {
+        "name": "Escola Nova",
+        "email": "contato@exemplo.org",
+        "phone": None,
+        "address": None,
+    }
+    assert changes.diff(
+        {"name": "Escola Nova", "email": "antigo@exemplo.org", "phone": "1", "address": None}
+    ) == {
+        "email": {"from": "antigo@exemplo.org", "to": "contato@exemplo.org"},
+        "phone": {"from": "1", "to": None},
+    }
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"cnpj": "11222333000181"}, "Somente nome"),
+        ({"institution_type": "HOSPITAL"}, "Somente nome"),
+        ({"name": " "}, "Nome da instituição"),
+        ({"email": None}, "E-mail da instituição"),
+        ({"email": "invalido"}, "E-mail inválido"),
+    ],
+)
+def test_profile_changes_reject_immutable_or_invalid_fields(
+    fields: dict[str, str | None], message: str
+) -> None:
+    with pytest.raises(DomainValidationError, match=message):
+        InstitutionProfileChanges.create(fields)

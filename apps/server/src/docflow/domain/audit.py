@@ -17,6 +17,7 @@ class AuditAction(StrEnum):
     DELETE = "delete"
     USER_CREATE = "user_create"
     USER_UPDATE = "user_update"
+    INSTITUTION_UPDATE = "institution_update"
 
 
 class AuditLogImmutableError(Exception):

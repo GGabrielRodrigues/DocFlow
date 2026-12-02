@@ -30,11 +30,14 @@ import type {
   Role,
   SaveTemplateInput,
   Store,
+  Template,
   User,
 } from "@/lib/types"
+import { ApiAuditPage } from "@/modules/admin/ApiAuditPage"
 import { AuditPage } from "@/modules/admin/AuditPage"
 import { DashboardPage } from "@/modules/admin/DashboardPage"
 import { GlobalSearchModal } from "@/modules/admin/GlobalSearchModal"
+import { ApiInstitutionPage, ApiUsersPage } from "@/modules/admin/ApiAdminPages"
 import { InstitutionPage } from "@/modules/admin/InstitutionPage"
 import { UsersPage } from "@/modules/admin/UsersPage"
 import { AuthFlow, type LoginAttemptOutcome } from "@/modules/auth/AuthFlow"
@@ -52,7 +55,19 @@ import {
   readMediaDurationSeconds,
 } from "@/modules/media/multipart-upload"
 import { TemplatesPage } from "@/modules/templates/TemplatesPage"
+import {
+  API_FIELD_FORMATS,
+  TEMPLATES_QUERY_KEY,
+  fetchApiTemplateVersions,
+  fetchApiTemplates,
+  saveApiTemplate,
+  templateVersionsQueryKey,
+  templatesQueryKey,
+  toggleApiTemplateStatus,
+} from "@/modules/templates/templates-api"
+import { ApiTranscriptsPage } from "@/modules/transcripts/ApiTranscriptsPage"
 import { TranscriptsPage } from "@/modules/transcripts/TranscriptsPage"
+import { setTranscriptsNavigationIntent } from "@/modules/transcripts/transcripts-api"
 
 interface NavItemConfig {
   id: Page
@@ -137,11 +152,12 @@ interface RequestCompressionInput {
 
 /**
  * Com a API real (padrão), autenticação, sessão e mídias vêm do backend (FE-18).
- * Os demais módulos (documentos, modelos, transcrições, usuários...) ainda usam o
+ * Os demais módulos (documentos, transcrições, usuários...) ainda usam o
  * `mock-api` em memória até serem integrados nas suas issues.
  */
 const API_MODE = !isMockDataSource()
 const EMPTY_MEDIA: MediaItem[] = []
+const EMPTY_TEMPLATES: Template[] = []
 
 function readResetTokenFromUrl(): string {
   if (typeof window === "undefined") return ""
@@ -219,6 +235,23 @@ export function AppShell() {
     initialData: EMPTY_MEDIA,
     enabled: API_MODE && apiSession !== null,
   })
+
+  const apiIsAdmin = apiSession?.user.role === "Administrador da instituição"
+  const templatesQuery = useQuery<Template[]>({
+    queryKey: templatesQueryKey(apiIsAdmin),
+    queryFn: () => fetchApiTemplates(apiIsAdmin),
+    initialData: EMPTY_TEMPLATES,
+    enabled: API_MODE && apiSession !== null,
+  })
+
+  const refreshApiTemplates = (templateId?: string) => {
+    if (templateId) {
+      queryClient.invalidateQueries({
+        queryKey: templateVersionsQueryKey(templateId),
+      })
+    }
+    void templatesQuery.refetch().catch(() => undefined)
+  }
 
   const refreshApiMedia = () => {
     void mediaQuery.refetch().catch(() => undefined)
@@ -389,6 +422,7 @@ export function AppShell() {
       void logoutSession()
       setApiSession(null)
       queryClient.invalidateQueries({ queryKey: MEDIA_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: TEMPLATES_QUERY_KEY })
     } else {
       docflowApi.logout(currentUser)
       refreshStore()
@@ -621,27 +655,48 @@ export function AppShell() {
   })
 
   const saveTemplateMutation = useMutation({
-    mutationFn: (input: SaveTemplateInput) => {
+    mutationFn: async (input: SaveTemplateInput) => {
       if (!currentUser) throw new Error("Sessão inválida.")
-      return docflowApi.saveTemplate(currentUser, input)
+      if (API_MODE) return saveApiTemplate(input)
+      const { template, isNew } = docflowApi.saveTemplate(currentUser, input)
+      return isNew
+        ? { kind: "created" as const, template }
+        : {
+            kind: "published" as const,
+            template,
+            versionNumber: template.currentVersion ?? 1,
+          }
     },
-    onSuccess: ({ template, isNew }) => {
-      refreshStore()
+    onSuccess: (result) => {
+      if (API_MODE) refreshApiTemplates(result.template.id)
+      else refreshStore()
+      const { template } = result
       notify(
-        isNew
+        result.kind === "created"
           ? `Modelo "${template.name}" criado (v1).`
-          : `Nova versão v${template.currentVersion} de "${template.name}" publicada.`,
+          : result.kind === "published"
+            ? `Nova versão v${result.versionNumber} de "${template.name}" publicada.`
+            : result.kind === "metadata"
+              ? `Dados do modelo "${template.name}" atualizados.`
+              : `Nenhuma alteração em "${template.name}".`,
       )
     },
   })
 
   const toggleTemplateStatusMutation = useMutation({
-    mutationFn: (templateId: string) => {
+    mutationFn: async (templateId: string) => {
       if (!currentUser) throw new Error("Sessão inválida.")
+      if (API_MODE) {
+        const target = templatesQuery.data.find(
+          (item) => item.id === templateId,
+        )
+        return target ? toggleApiTemplateStatus(target) : null
+      }
       return docflowApi.toggleTemplateStatus(currentUser, templateId)
     },
     onSuccess: (updated) => {
-      refreshStore()
+      if (API_MODE) refreshApiTemplates()
+      else refreshStore()
       if (updated) {
         notify(
           updated.status === "Ativo"
@@ -790,15 +845,16 @@ export function AppShell() {
   const scopedDocuments = store.documents.filter(
     (item) => item.institutionId === institution.id,
   )
-  // Com a API, o usuário logado entra na lista para resolver autor/uploader; a gestão
-  // de usuários (FE-05) ainda não está integrada.
+  // Com a API, o usuário logado entra na lista para resolver autor/uploader; a tela de
+  // equipe (FE-20) busca a própria lista em `GET /users`.
   const knownUsers = API_MODE ? [currentUser, ...store.users] : store.users
   const scopedUsers = knownUsers.filter(
     (item) => item.institutionId === institution.id,
   )
-  const scopedTemplates = store.templates.filter(
-    (item) => item.institutionId === institution.id,
-  )
+  // Na API, a listagem já vem filtrada pela instituição e inclui os padrões do sistema.
+  const scopedTemplates = API_MODE
+    ? templatesQuery.data
+    : store.templates.filter((item) => item.institutionId === institution.id)
   const scopedAudits = store.audits.filter(
     (item) => item.institutionId === institution.id,
   )
@@ -996,6 +1052,9 @@ export function AppShell() {
                   onToggleStatus={(templateId) =>
                     toggleTemplateStatusMutation.mutate(templateId)
                   }
+                  loadVersions={API_MODE ? fetchApiTemplateVersions : undefined}
+                  fieldFormats={API_MODE ? API_FIELD_FORMATS : undefined}
+                  allowChangeNote={!API_MODE}
                 />
               }
             />
@@ -1048,13 +1107,28 @@ export function AppShell() {
                         )
                       : retryMediaJobMutation.mutate(mediaId)
                   }
-                  // Transcrição e compressão a partir da mídia real ficam para as
-                  // próximas issues de integração; com a API, as ações são ocultadas.
+                  // Com a API, a solicitação e o editor ficam na tela de transcrições
+                  // (FE-19); a compressão continua oculta até a FE-23.
                   onRequestTranscription={
                     API_MODE
-                      ? undefined
+                      ? (mediaId) => {
+                          setTranscriptsNavigationIntent({
+                            requestMediaId: mediaId,
+                          })
+                          navigate("/transcripts")
+                        }
                       : (mediaId) =>
                           requestTranscriptionMutation.mutate({ mediaId })
+                  }
+                  onOpenTranscript={
+                    API_MODE
+                      ? (_mediaId, transcriptId) => {
+                          setTranscriptsNavigationIntent({
+                            openTranscriptId: transcriptId,
+                          })
+                          navigate("/transcripts")
+                        }
+                      : undefined
                   }
                   onRequestCompression={
                     API_MODE
@@ -1077,6 +1151,22 @@ export function AppShell() {
                 />
               }
             />
+            {/* FE-19: com a API, a tela de transcrições busca os próprios dados. */}
+            {API_MODE && (
+              <Route
+                path="/transcripts"
+                element={
+                  <ApiTranscriptsPage
+                    media={scopedMedia}
+                    users={knownUsers}
+                    currentUser={currentUser}
+                    onNavigate={navigateToPage}
+                    onNotify={notify}
+                    onMediaChanged={refreshApiMedia}
+                  />
+                }
+              />
+            )}
             <Route
               path="/transcripts"
               element={
@@ -1132,18 +1222,39 @@ export function AppShell() {
                   user={currentUser}
                   allowedRoles={["Administrador da instituição"]}
                 >
-                  <AuditPage audits={scopedAudits} users={knownUsers} />
+                  {API_MODE ? (
+                    <ApiAuditPage />
+                  ) : (
+                    <AuditPage audits={scopedAudits} users={knownUsers} />
+                  )}
                 </ProtectedRoute>
               }
             />
             <Route
               path="/institution"
               element={
-                <InstitutionPage
-                  institution={institution}
-                  isAdmin={isAdmin}
-                  save={(updated) => updateInstitutionMutation.mutate(updated)}
-                />
+                API_MODE ? (
+                  <ApiInstitutionPage
+                    institution={institution}
+                    isAdmin={isAdmin}
+                    notify={notify}
+                    onInstitutionSaved={(updated) =>
+                      setApiSession((session) =>
+                        session
+                          ? { ...session, institution: updated }
+                          : session,
+                      )
+                    }
+                  />
+                ) : (
+                  <InstitutionPage
+                    institution={institution}
+                    isAdmin={isAdmin}
+                    save={(updated) =>
+                      updateInstitutionMutation.mutate(updated)
+                    }
+                  />
+                )
               }
             />
             <Route
@@ -1153,11 +1264,17 @@ export function AppShell() {
                   user={currentUser}
                   allowedRoles={["Administrador da instituição"]}
                 >
-                  <UsersPage
-                    users={scopedUsers}
-                    currentUser={currentUser}
-                    save={(userInput) => saveEmployeeMutation.mutate(userInput)}
-                  />
+                  {API_MODE ? (
+                    <ApiUsersPage currentUser={currentUser} notify={notify} />
+                  ) : (
+                    <UsersPage
+                      users={scopedUsers}
+                      currentUser={currentUser}
+                      save={(userInput) =>
+                        saveEmployeeMutation.mutate(userInput)
+                      }
+                    />
+                  )}
                 </ProtectedRoute>
               }
             />

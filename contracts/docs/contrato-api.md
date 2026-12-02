@@ -133,8 +133,9 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 | `POST` | `/api/v1/auth/forgot-password` | Pública | Envia link com token de uso único por e-mail para redefinir senha. |
 | `POST` | `/api/v1/auth/reset-password` | Pública | Redefine a senha usando o token recebido por e-mail. |
 | `GET` | `/api/v1/auth/me` | Autenticado | Retorna os dados do usuário logado e da sua instituição. |
-| `GET` | `/api/v1/institution` | Autenticado | Consulta dados cadastrais, política de retenção, provedores IA habilitados e uso/cotas da instituição. |
-| `PATCH` | `/api/v1/institution` | `ADMIN` | Atualiza dados cadastrais da instituição, prazo de retenção e consentimento de IA em nuvem (`RN-14`, `RN-15`). |
+| `GET` | `/api/v1/institution` | Autenticado | Consulta os dados cadastrais da instituição do usuário (`id`, `name`, `institution_type`, `cnpj`, `email`, `phone`, `address`, `created_at`), o consentimento de IA em nuvem (`ai_processing_enabled`, `RN-15`) e a política de autoaprovação (`allow_author_self_approval`, `RN-07`). Política de retenção e uso/cotas ainda não expostos. |
+| `PATCH` | `/api/v1/institution` | `ADMIN` | Atualiza parcialmente `name`, `email`, `phone` e `address` (`RF-01`); `phone`/`address` vazios ou `null` limpam o valor. `cnpj` e `institution_type` são imutáveis: qualquer campo fora da lista retorna `422`. Registra `institution_update` na auditoria com o diff. Consentimento de IA e autoaprovação têm rotas próprias. |
+| `PATCH` | `/api/v1/institutions/ai-processing-consent` | `ADMIN` | Liga/desliga o consentimento institucional para processamento por IA em nuvem (`{"enabled": bool}`, `RN-15`); auditado. O estado atual é lido em `GET /api/v1/institution`. |
 | `GET` | `/api/v1/users` | `ADMIN` | Lista usuários da instituição (paginado, filtro por `role` e `status`). |
 | `POST` | `/api/v1/users` | `ADMIN` | Cria/convida novo usuário na instituição (`RF-03`). |
 | `PATCH` | `/api/v1/users/{user_id}` | `ADMIN` | Edita nome, perfil (`ADMIN`/`EMPLOYEE`) ou status (`ACTIVE`/`INACTIVE`, impedindo desativar o último `ADMIN`, `RN-02`). |
@@ -146,8 +147,8 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 | `POST` | `/api/v1/media/{media_id}/uploads/presign-parts` | Autenticado | Retorna URLs pré-assinadas para o navegador enviar partes de **50 MB** direto ao Silo (`https://s3.<dominio>`). |
 | `POST` | `/api/v1/media/{media_id}/uploads/complete` | Autenticado | Finaliza o Multipart Upload com a lista de `{part_number, etag}` e dispara o job `ffprobe` (`WK-02`). |
 | `POST` | `/api/v1/media/{media_id}/uploads/abort` | Autenticado | Cancela o upload em andamento e remove partes órfãs no Silo. |
-| `GET` | `/api/v1/media` | Autenticado | Lista mídias da instituição (filtros por status, tipo e busca textual, `RF-07`). |
-| `GET` | `/api/v1/media/{media_id}` | Autenticado | Retorna detalhes da mídia + URL pré-assinada temporária para player/download. |
+| `GET` | `/api/v1/media` | Autenticado | Lista mídias da instituição (filtros por status, tipo e busca textual, `RF-07`). Cada item traz `latest_transcript_id` (transcrição mais recente da mídia ou `null`). |
+| `GET` | `/api/v1/media/{media_id}` | Autenticado | Retorna detalhes da mídia + URL pré-assinada temporária para player/download e `latest_transcript_id` (ou `null`). |
 | `POST` | `/api/v1/media/{media_id}/shares` | Autor ou administrador | Compartilha a mídia com um usuário da mesma instituição. |
 | `DELETE` | `/api/v1/media/{media_id}/shares/{user_id}` | Autor ou administrador | Remove o compartilhamento da mídia. |
 | `POST` | `/api/v1/media/{media_id}/compress` | Autenticado | Enfileira job de compressão ilimitada (`LIGHT`, `HIGH_QUALITY`, `AUDIO_ONLY`), gerando nova mídia (`202 Accepted`, `RF-08`, `RN-18`). |
@@ -167,7 +168,8 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 ### 5.5. Transcrições e Diarização (`transcription`)
 | Método | Rota | Acesso | Descrição |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/media/{media_id}/transcribe` | Autenticado | Solicita transcrição com diarização; aceita `language` (padrão `pt-BR`) e `expected_speakers` opcional e retorna `202 Accepted` com o `Job` (`RF-10`). |
+| `POST` | `/api/v1/media/{media_id}/transcribe` | Autenticado | Solicita transcrição com diarização; aceita `language` (padrão `pt-BR`) e `expected_speakers` opcional e retorna `202 Accepted` com o `Job` (`RF-10`). O job aponta para a mídia (`resource_type` `MEDIA`); ao concluir, a transcrição é localizada por `GET /api/v1/transcripts?media_id=` ou pelo `latest_transcript_id` da mídia. |
+| `GET` | `/api/v1/transcripts` | Autenticado | Lista transcrições paginadas das mídias acessíveis ao usuário (autor, administradores e compartilhados), da mais recente para a mais antiga; filtro opcional `media_id` (`404` se a mídia não for da instituição, `403` sem acesso), `search` pelo nome do arquivo e `sort_by` `created_at`/`updated_at`. Cada item traz `media_id`, `media_filename`, `language`, `version`, `speakers_count`, `segments_count`, `created_at` e `updated_at` (`RF-10`, `RF-14`, `RF-18`). |
 | `GET` | `/api/v1/transcripts/{transcript_id}` | Autenticado | Retorna metadados da transcrição e lista de `Speaker`s identificados. |
 | `GET` | `/api/v1/transcripts/{transcript_id}/segments` | Autenticado | Lista trechos (`TranscriptSegment`) paginados com `start_ms`, `end_ms`, `speaker_id`, `content` e `confidence` (`RF-12`, `RF-14`). |
 | `GET` | `/api/v1/transcripts/{transcript_id}/segments/{segment_id}` | Autenticado | Retorna um trecho específico da transcrição (`RF-14`). |

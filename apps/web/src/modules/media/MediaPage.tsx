@@ -83,6 +83,9 @@ export interface MediaPageProps {
 
   onRequestTranscription?: (mediaId: string) => void
 
+  /** Abre a transcrição mais recente da mídia no editor (API, FE-19). */
+  onOpenTranscript?: (mediaId: string, transcriptId: string) => void
+
   onRequestCompression?: (mediaId: string, profile: CompressionProfile) => void
 
   onCancelCompressionJob?: (jobId: string) => void
@@ -131,6 +134,7 @@ export function MediaPage({
   onRetryJob,
 
   onRequestTranscription,
+  onOpenTranscript,
 
   onRequestCompression,
 
@@ -500,6 +504,22 @@ export function MediaPage({
                         title="Solicitar transcrição (pt-BR)"
                       >
                         <Icon name="mic" size={16} />
+                      </button>
+                    )}
+                    {item.latestTranscriptId && onOpenTranscript && (
+                      <button
+                        type="button"
+                        className="icon-button"
+                        onClick={() =>
+                          onOpenTranscript(
+                            item.id,
+                            item.latestTranscriptId as string,
+                          )
+                        }
+                        aria-label={`Abrir transcrição de ${item.title}`}
+                        title="Abrir transcrição no editor"
+                      >
+                        <Icon name="file" size={16} />
                       </button>
                     )}
                     {resolvedKind === "Vídeo" &&

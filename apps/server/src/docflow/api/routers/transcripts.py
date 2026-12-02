@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.routers.auth import get_current_user
 from docflow.api.routers.jobs import JobResponse, job_response
-from docflow.application.media_access import can_access_media
+from docflow.application.media_access import accessible_media_condition, can_access_media
 from docflow.domain.jobs import JobState, JobType
 from docflow.infra.database.models import (
     AuditLogModel,
@@ -55,6 +55,26 @@ class TranscriptResponse(BaseModel):
     language: str
     version: int
     speakers: list[SpeakerResponse]
+
+
+class TranscriptSummaryResponse(BaseModel):
+    id: UUID
+    media_id: UUID
+    media_filename: str
+    language: str
+    version: int
+    speakers_count: int
+    segments_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class PaginatedTranscriptsResponse(BaseModel):
+    items: list[TranscriptSummaryResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
 
 
 class TranscriptSegmentsResponse(BaseModel):
@@ -226,6 +246,125 @@ def create_transcripts_router(session_factory: sessionmaker[Session]) -> APIRout
             text=segment.text,
             confidence=segment.confidence,
         )
+
+    @router.get(
+        "",
+        response_model=PaginatedTranscriptsResponse,
+        summary="Lista transcrições acessíveis (paginado, filtro por mídia)",
+    )
+    def list_transcripts(
+        current_user: UserModel = Depends(get_current_user),
+        media_id: UUID | None = Query(default=None),
+        search: str | None = Query(
+            default=None,
+            max_length=255,
+            description="Busca pelo nome do arquivo da mídia",
+        ),
+        sort_by: Literal["created_at", "updated_at"] = Query(default="created_at"),
+        sort_order: Literal["asc", "desc"] = Query(default="desc"),
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=20, ge=1, le=100),
+    ) -> PaginatedTranscriptsResponse:
+        institution_id = current_user.institution_id
+        with session_factory() as db:
+            if media_id is not None:
+                media = db.scalar(
+                    select(MediaModel).where(
+                        MediaModel.id == str(media_id),
+                        MediaModel.institution_id == institution_id,
+                    )
+                )
+                if media is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Mídia não encontrada",
+                    )
+                if not can_access_media(
+                    db,
+                    media,
+                    UUID(institution_id),
+                    current_user.id,
+                    current_user.role,
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Acesso à mídia negado",
+                    )
+
+            statement = (
+                select(TranscriptModel, MediaModel.original_filename)
+                .join(MediaModel, MediaModel.id == TranscriptModel.media_id)
+                .where(
+                    TranscriptModel.institution_id == institution_id,
+                    MediaModel.institution_id == institution_id,
+                    accessible_media_condition(current_user.id, current_user.role),
+                )
+            )
+            if media_id is not None:
+                statement = statement.where(TranscriptModel.media_id == str(media_id))
+            if search:
+                statement = statement.where(MediaModel.original_filename.ilike(f"%{search}%"))
+            total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
+            sort_column = (
+                TranscriptModel.updated_at
+                if sort_by == "updated_at"
+                else TranscriptModel.created_at
+            )
+            ordering = (
+                (sort_column.desc(), TranscriptModel.id.desc())
+                if sort_order == "desc"
+                else (sort_column.asc(), TranscriptModel.id.asc())
+            )
+            rows = db.execute(
+                statement.order_by(*ordering).offset((page - 1) * page_size).limit(page_size)
+            ).all()
+            transcript_ids = [transcript.id for transcript, _ in rows]
+            speakers_count: dict[str, int] = {}
+            segments_count: dict[str, int] = {}
+            if transcript_ids:
+                speakers_count = {
+                    transcript_id: count
+                    for transcript_id, count in db.execute(
+                        select(SpeakerModel.transcript_id, func.count())
+                        .where(
+                            SpeakerModel.transcript_id.in_(transcript_ids),
+                            SpeakerModel.institution_id == institution_id,
+                            SpeakerModel.merged_into_id.is_(None),
+                        )
+                        .group_by(SpeakerModel.transcript_id)
+                    ).all()
+                }
+                segments_count = {
+                    transcript_id: count
+                    for transcript_id, count in db.execute(
+                        select(TranscriptSegmentModel.transcript_id, func.count())
+                        .where(
+                            TranscriptSegmentModel.transcript_id.in_(transcript_ids),
+                            TranscriptSegmentModel.institution_id == institution_id,
+                        )
+                        .group_by(TranscriptSegmentModel.transcript_id)
+                    ).all()
+                }
+            return PaginatedTranscriptsResponse(
+                items=[
+                    TranscriptSummaryResponse(
+                        id=UUID(transcript.id),
+                        media_id=UUID(transcript.media_id),
+                        media_filename=filename,
+                        language=transcript.language,
+                        version=transcript.version,
+                        speakers_count=speakers_count.get(transcript.id, 0),
+                        segments_count=segments_count.get(transcript.id, 0),
+                        created_at=transcript.created_at,
+                        updated_at=transcript.updated_at,
+                    )
+                    for transcript, filename in rows
+                ],
+                total=total,
+                page=page,
+                page_size=page_size,
+                total_pages=ceil(total / page_size) if total else 0,
+            )
 
     @router.get("/{transcript_id}", response_model=TranscriptResponse)
     def get_transcript_endpoint(

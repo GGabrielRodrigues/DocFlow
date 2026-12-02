@@ -279,6 +279,7 @@ Cobre RF-03, RF-04, RN-02, RN-03, RN-04.
 Cobre RF-27, RN-11, RNF-09.
 - [x] Serviço `AuditLog` append-only (sem update/delete, inclusive por permissão do banco e interceptores ORM)
 - [x] Eventos: login, upload, geração, edição, aprovação, devolução, exportação, exclusão
+- [ ] Lacuna encontrada na FE-22: login, logout, upload e exclusão de mídia ainda não gravam evento — tratada na BE-29
 - [x] Endpoint paginado com filtros para administrador (`GET /api/v1/audit`) e isolamento estrito por tenant
 - [x] Correção de segurança: as rotas de auditoria não exigiam login e liam a instituição do cabeçalho `X-Institution-ID` (qualquer pessoa lia a trilha de outra instituição) e `POST /api/v1/audit` permitia gravar eventos falsos. Agora exigem administrador autenticado, a instituição vem do token e não há rota de escrita
 
@@ -385,14 +386,17 @@ Cobre RF-30, RF-31, RN-14, RN-15, RNF-07.
 
 ### BE-25 · Transcrição: localizar transcrições de uma mídia `[M2][backend][feature][S]`
 Cobre RF-10, RF-14, RF-18. Lacuna encontrada ao testar a transcrição em produção: ao concluir o job, nenhuma rota devolve o `transcript_id` (o job continua apontando para a mídia e não existe listagem). Sem isso, FE-08/FE-09 não abrem a transcrição e FE-12 não consegue listar transcrições para escolher.
-- [ ] `GET /api/v1/transcripts` paginado, com filtro `media_id`, respeitando o acesso à mídia (autor, administradores e compartilhados)
-- [ ] Detalhe/listagem de mídia indicam a transcrição mais recente (`latest_transcript_id` ou equivalente)
-- [ ] Contrato e cliente TypeScript atualizados; testes de API, inclusive isolamento entre instituições
+- [x] `GET /api/v1/transcripts` paginado, com filtro `media_id`, respeitando o acesso à mídia (autor, administradores e compartilhados); também aceita `search` (nome do arquivo) e `sort_by`/`sort_order`, e cada item traz `media_filename`, `speakers_count` e `segments_count`
+- [x] Detalhe/listagem de mídia indicam a transcrição mais recente (`latest_transcript_id`, `null` sem transcrição)
+- [x] Contrato e cliente TypeScript atualizados; testes de API, inclusive isolamento entre instituições e funcionário sem compartilhamento
+- [x] Sem migração: usa `transcripts.created_at`/`media_id` existentes; o job de transcrição continua apontando para a mídia (`resource_type` `MEDIA`)
 
 ### BE-26 · Instituição: consultar e editar dados cadastrais `[M1][backend][feature][S]`
 Cobre RF-01. O contrato prevê `GET /api/v1/institution` e `PATCH /api/v1/institution`, mas a API não implementa; hoje a tela "Dados institucionais" só salva no `mock-api`.
-- [ ] `GET` para qualquer usuário da instituição e `PATCH` restrito ao administrador (nome, e-mail, telefone, endereço; CNPJ imutável)
-- [ ] Auditoria da alteração; contrato e cliente TypeScript atualizados
+- [x] `GET` para qualquer usuário da instituição e `PATCH` restrito ao administrador (nome, e-mail, telefone, endereço; CNPJ imutável)
+- [x] Auditoria da alteração; contrato e cliente TypeScript atualizados
+- [x] `GET /institution` também devolve `ai_processing_enabled` e `allow_author_self_approval` (o consentimento de IA não tinha leitura pela API); `PATCH` rejeita com `422` qualquer campo fora de nome/e-mail/telefone/endereço (inclusive `cnpj` e `institution_type`); telefone/endereço vazios limpam o valor; auditoria `institution_update` com o diff
+- [ ] Política de retenção e uso/cotas citados no contrato para `GET /institution` ainda não existem no modelo
 
 ### BE-27 · Compressão: endpoint de solicitação `[M4][backend][feature][S]`
 Cobre RF-08, RN-18. Depende de WK-09. O contrato prevê `POST /api/v1/media/{media_id}/compress`, mas a rota não existe; a WK-09 cobre só o worker.
@@ -401,11 +405,18 @@ Cobre RF-08, RN-18. Depende de WK-09. O contrato prevê `POST /api/v1/media/{med
 
 ### BE-28 · Mídia: sessões de upload persistentes `[M1][backend][feature][S]`
 Cobre RF-05, RNF-03. As sessões de upload multipart ficam num dicionário em memória do processo da API: um deploy ou reinício no meio do envio perde a sessão e a retomada da FE-06 deixa de funcionar; também impede mais de uma réplica.
-- [ ] Persistir `upload_id`, partes e expiração no Postgres (ou Redis)
-- [ ] Retomada após reinício da API coberta por teste
+- [x] Persistir `upload_id`, partes e expiração no Postgres (ou Redis) — tabela `media_upload_sessions` (migração `0012_media_upload_sessions`), expiração de 24 h e `MediaUploadService.cleanup_expired_sessions()` para o job agendado da WK-11
+- [x] Retomada após reinício da API coberta por teste
+
+### BE-29 · Auditoria: eventos de autenticação e mídia `[M1][backend][feature][S]`
+Cobre RF-27, RN-11. Lacuna da BE-07 encontrada na FE-22: `AuditAction.LOGIN`, `LOGOUT`, `UPLOAD` e `DELETE` existem, mas nenhum caso de uso grava esses eventos, e a categoria "Autenticação" da tela de auditoria fica vazia.
+- [ ] Gravar login (sucesso e falha, sem dados sensíveis), logout, upload concluído e exclusão de mídia, com usuário, IP e recurso
+- [ ] Padronizar `action`/`resource_type` com os eventos já gravados (`document.*`, `transcript.*`, `institution.*`) e atualizar o mapeamento da tela de auditoria (FE-22)
+- [ ] Testes de API garantindo o evento de cada caso de uso
 ---
 
 # 🔧 WORKERS (processamento assíncrono e IA)
+- [x] `media.size_bytes` como `BIGINT` (migração `0013`): era `INTEGER` e estourava acima de ~2,1 GB no Postgres, abaixo do limite de 10 GB
 
 ### WK-01 · Infraestrutura de workers (Celery + Redis) `[M1][workers][chore][M]`
 - [x] Celery configurado no mesmo código-base do backend (`docflow.core.celery` e `docflow.worker`), com 3 filas separadas: `io`, `cpu`, `ai`
@@ -613,29 +624,40 @@ Fora do recorte: telas de transcrição (FE-19), compressão (FE-23, BE-27), usu
 
 ### FE-19 · Integração da transcrição com a API `[M2][frontend][feature][L]`
 Cobre RF-09 a RF-14. Depende de BE-11, BE-12, BE-25. As telas da FE-08 e FE-09 foram entregues sobre `mock-api`; em modo API a solicitação de transcrição está oculta.
-- [ ] Solicitar transcrição (`POST /media/{id}/transcribe`) com idioma e nº de falantes; acompanhar o job por polling (`GET /jobs/{id}`), com cancelar/reprocessar
-- [ ] Lista de transcrições e abertura no editor a partir da mídia (BE-25)
-- [ ] Editor: trechos paginados, edição de texto, troca/renomeação/mesclagem de falantes e histórico de edições pela API
-- [ ] Player sincronizado usando a URL assinada de pré-visualização da mídia
-- [ ] Exportação TXT/DOCX/SRT/VTT por `GET /transcripts/{id}/export`
+- [x] Solicitar transcrição (`POST /media/{id}/transcribe`, com `Idempotency-Key`) com idioma e nº de falantes; acompanhar o job por polling (`GET /jobs/{id}`), com cancelar/reprocessar
+- [x] Lista de transcrições e abertura no editor a partir da mídia (BE-25): ação "Abrir transcrição" na biblioteca e no job concluído; mídia com transcrição aparece como "Transcrito"
+- [x] Editor: trechos paginados ("Carregar mais trechos"), edição de texto, troca/renomeação/mesclagem de falantes e histórico de edições pela API
+- [x] Player sincronizado usando a URL assinada de pré-visualização da mídia
+- [x] Exportação TXT/DOCX/SRT/VTT por `GET /transcripts/{id}/export` (requisição autenticada + download por blob)
+- [x] Testes vitest com `fetch` simulado (solicitação, polling, cancelar/reprocessar, editor, histórico e exportação); modo `mock` inalterado
 - [ ] Teste de fumaça contra a stack local com provedor de transcrição `fake`
+
+Limitações encontradas: o `Job` não expõe o idioma/nº de falantes solicitados nem quem solicitou (a fila mostra o idioma da transcrição quando concluída); os endpoints de detalhe/edição/exportação de transcrição (`/transcripts/{id}/...`) só verificam a instituição, não o acesso à mídia (autor/admin/compartilhados) como a listagem da BE-25.
 
 ### FE-20 · Integração de usuários e instituição com a API `[M1][frontend][feature][M]`
 Cobre RF-01, RF-03, RN-02, RN-07, RN-15. Depende de BE-06, BE-26. As telas da FE-05 e "Dados institucionais" foram entregues sobre `mock-api`.
-- [ ] Equipe: listar, convidar, editar perfil e ativar/inativar por `GET/POST/PATCH /users`, com as mensagens de bloqueio do último administrador
-- [ ] Dados da instituição por `GET/PATCH /institution` (BE-26)
-- [ ] Política de autoaprovação (`/institutions/document-approval-policy`) e consentimento de IA (`/institutions/ai-processing-consent`) configuráveis pelo administrador
+- [x] Equipe: listar, convidar, editar perfil e ativar/inativar por `GET/POST/PATCH /users`, com as mensagens de bloqueio do último administrador
+- [x] Dados da instituição por `GET/PATCH /institution` (BE-26)
+- [x] Política de autoaprovação (`/institutions/document-approval-policy`) e consentimento de IA (`/institutions/ai-processing-consent`) configuráveis pelo administrador
+- [x] Em modo API: novo usuário recebe convite por e-mail (sem senha no formulário), e-mail não editável, CNPJ e tipo bloqueados; após salvar, a instituição da sessão é atualizada; erros do backend exibidos com `request_id`. Modo `mock` inalterado
 
 ### FE-21 · Integração da biblioteca de modelos com a API `[M3][frontend][feature][M]`
 Cobre RF-15, RF-16, RN-12. Depende de BE-13. As telas da FE-11 foram entregues sobre `mock-api`.
-- [ ] Listar, criar, editar, ativar/desativar e excluir modelos por `/templates`
-- [ ] Publicar versões e consultar o histórico por `/templates/{id}/versions`; modelos padrão do sistema só leitura
+- [x] Listar, criar, editar, ativar/desativar e excluir modelos por `/templates` (excluir = `DELETE`, que na API é a desativação lógica; reativar por `PATCH is_active`)
+- [x] Publicar versões e consultar o histórico por `/templates/{id}/versions`; modelos padrão do sistema só leitura
+- [x] Edição: metadados por `PATCH` e nova versão só quando os campos mudam; chaves de campos já publicados ficam estáveis e passam a seguir a regra da API (snake_case, começando por letra, sem palavras do Jinja, sem duplicatas)
+- [x] Corpo da versão: o formulário não edita o corpo; na criação é gerado HTML/Jinja a partir dos campos; nas novas versões o DOCX é mantido e o HTML é mantido se as chaves não mudaram (senão é regerado)
+- [x] Categorias da API mapeadas (`ATA`, `OFICIO`, `MEMORANDO`, `PRESTACAO_CONTAS`); "Memorando" e categorias livres passam a aparecer no filtro e no formulário
+
+Limitações: a API só tem campos texto, data e lista, então em modo API o formulário não oferece "Número" e "Moeda" (no mock continuam); a API não guarda nota de versão (campo oculto em modo API); regras de validação dos campos (`min_items`...) são preservadas, mas não editáveis na tela; a contagem de campos no card só aparece no mock, pois a listagem da API não traz os campos (o histórico é buscado ao abrir a pré-visualização ou a edição).
 
 ### FE-22 · Integração da auditoria, dashboard e busca com a API `[M3][frontend][feature][M]`
 Cobre RF-27, RF-28, RF-29. Depende de BE-07, BE-19. As telas da FE-15 foram entregues sobre `mock-api`.
-- [ ] Auditoria do administrador por `GET /audit` com filtros e paginação do servidor
+- [x] Auditoria do administrador por `GET /audit` com filtros e paginação do servidor
 - [ ] Dashboard pelo endpoint de métricas (depende de BE-19)
 - [ ] Busca global pelo endpoint de busca (depende de BE-19)
+
+Auditoria: filtros por usuário (`user_id`), categoria (`resource_type`, agrupado pelas categorias da tela), ação (`action`) e período (`start_date`), todos no servidor. A API não tem busca textual: em modo API a busca livre foi substituída pelo filtro por ação. Ainda não há eventos de login, upload/exclusão de mídia nem exportação gravados pelo backend, então a categoria "Autenticação" não tem `resource_type` para filtrar.
 
 ### FE-23 · Integração da compressão de vídeo com a API `[M4][frontend][feature][S]`
 Cobre RF-08, RN-18. Depende de WK-09, BE-27. As telas da FE-10 foram entregues sobre `mock-api`; em modo API a compressão está oculta.
@@ -649,10 +671,10 @@ Cobre RF-08, RN-18. Depende de WK-09, BE-27. As telas da FE-10 foram entregues s
 |---|---|---|
 | Documentação | 16 | ADRs e modelo de domínio em M0 |
 | Infraestrutura | 21 | HCP Terraform, Infisical e servidor em M0–M1 |
-| Backend | 28 | Auth e upload em M1, documentos em M3 |
+| Backend | 29 | Auth e upload em M1, documentos em M3 |
 | Workers | 11 | Transcrição em M2, IA de documentos em M3 |
 | Frontend | 23 | Upload e auth em M1, editor em M2–M3 |
-| **Total** | **99** | |
+| **Total** | **100** | |
 
 ## Caminho crítico recomendado (primeiras duas semanas)
 1. **Todos:** DOC-01, DOC-06 (spike do provedor de IA — destrava workers), DOC-08, DOC-10.

@@ -5,7 +5,7 @@ export const VIRTUALIZATION_THRESHOLD = 40
 export const VIRTUAL_ROW_HEIGHT = 132
 export const VIRTUAL_OVERSCAN = 5
 
-export type TranscriptExportFormat = "txt" | "docx" | "srt"
+export type TranscriptExportFormat = "txt" | "docx" | "srt" | "vtt"
 
 export interface VirtualWindow {
   isVirtualized: boolean
@@ -122,6 +122,15 @@ export function exportTranscriptToSrt(transcript: TranscriptItem): string {
     .join("\n\n")
 }
 
+export function exportTranscriptToVtt(transcript: TranscriptItem): string {
+  const cues = transcript.segments.map((seg, index) => {
+    const start = formatSrtTimestamp(seg.startTime).replace(",", ".")
+    const end = formatSrtTimestamp(seg.endTime).replace(",", ".")
+    return `${index + 1}\n${start} --> ${end}\n${seg.speaker}: ${seg.text}`
+  })
+  return ["WEBVTT", ...cues].join("\n\n")
+}
+
 export function exportTranscriptToDocxContent(
   transcript: TranscriptItem,
 ): string {
@@ -168,6 +177,13 @@ export function buildTranscriptExport(
       fileName: `${safeSlug || "transcricao"}.srt`,
       mimeType: "application/x-subrip;charset=utf-8",
       content: exportTranscriptToSrt(transcript),
+    }
+  }
+  if (format === "vtt") {
+    return {
+      fileName: `${safeSlug || "transcricao"}.vtt`,
+      mimeType: "text/vtt;charset=utf-8",
+      content: exportTranscriptToVtt(transcript),
     }
   }
   if (format === "docx") {

@@ -1,9 +1,16 @@
 import type {
+  AIProcessingConsentResponse,
+  AIProcessingConsentUpdate,
   AuditLogItemResponse,
   CompleteUploadRequest,
   CreateJobRequest,
+  CreateTemplateRequest,
   CreateUserRequest,
+  DocumentApprovalPolicyResponse,
+  DocumentApprovalPolicyUpdate,
   ForgotPasswordRequest,
+  InstitutionDetailResponse,
+  InstitutionProfileUpdate,
   JobListResponse,
   JobResponse,
   LivenessResponse,
@@ -14,8 +21,10 @@ import type {
   MediaListResponse,
   MediaShareRequest,
   MediaShareResponse,
+  MergeSpeakersRequest,
   MessageResponse,
   PaginatedAuditLogsResponse,
+  PaginatedTranscriptsResponse,
   PaginatedUsersResponse,
   PresignPartsRequest,
   PresignPartsResponse,
@@ -23,8 +32,22 @@ import type {
   RefreshRequest,
   RegistrationRequest,
   RegistrationResponse,
+  RenameSpeakerRequest,
   ResetPasswordRequest,
+  SegmentEditRequest,
+  SegmentResponse,
+  SpeakerResponse,
+  TemplateDetail,
+  TemplateListResponse,
+  TemplateMetadataPatch,
+  TemplateVersionInput,
+  TemplateVersionListResponse,
+  TemplateVersionResponse,
   TokenResponse,
+  TranscriptEditsResponse,
+  TranscriptResponse,
+  TranscriptSegmentsResponse,
+  TranscriptionRequest,
   UpdateUserRequest,
   UploadInitRequest,
   UploadInitResponse,
@@ -155,6 +178,24 @@ export type JobListQuery = NonNullable<
   operations["list_jobs_api_v1_jobs_get"]["parameters"]["query"]
 >
 
+export type TemplateListQuery = NonNullable<
+  operations["list_templates_api_v1_templates_get"]["parameters"]["query"]
+>
+
+export type TemplateVersionListQuery = NonNullable<
+  operations["list_versions_api_v1_templates__template_id__versions_get"]["parameters"]["query"]
+>
+
+export type TranscriptListQuery = NonNullable<
+  operations["list_transcripts_api_v1_transcripts_get"]["parameters"]["query"]
+>
+
+export type TranscriptSegmentsQuery = NonNullable<
+  operations["list_segments_api_v1_transcripts__transcript_id__segments_get"]["parameters"]["query"]
+>
+
+export type TranscriptExportFormat = "txt" | "docx" | "srt" | "vtt"
+
 export type UserListQuery = NonNullable<
   operations["list_users_api_v1_users_get"]["parameters"]["query"]
 >
@@ -174,6 +215,26 @@ export const docflowTypedApi = {
       body: RegistrationRequest,
     ): Promise<RegistrationResponse> =>
       openapiRequest("/api/v1/institutions/register", "post", { body }),
+    getInstitution: (): Promise<InstitutionDetailResponse> =>
+      openapiRequest("/api/v1/institution", "get"),
+    updateInstitution: (
+      body: InstitutionProfileUpdate,
+    ): Promise<InstitutionDetailResponse> =>
+      openapiRequest("/api/v1/institution", "patch", { body }),
+    getDocumentApprovalPolicy: (): Promise<DocumentApprovalPolicyResponse> =>
+      openapiRequest("/api/v1/institutions/document-approval-policy", "get"),
+    updateDocumentApprovalPolicy: (
+      body: DocumentApprovalPolicyUpdate,
+    ): Promise<DocumentApprovalPolicyResponse> =>
+      openapiRequest("/api/v1/institutions/document-approval-policy", "patch", {
+        body,
+      }),
+    updateAiProcessingConsent: (
+      body: AIProcessingConsentUpdate,
+    ): Promise<AIProcessingConsentResponse> =>
+      openapiRequest("/api/v1/institutions/ai-processing-consent", "patch", {
+        body,
+      }),
   },
   auth: {
     login: (body: LoginRequest): Promise<TokenResponse> =>
@@ -235,6 +296,56 @@ export const docflowTypedApi = {
         pathParams: { media_id: mediaId, user_id: userId },
       }),
   },
+  templates: {
+    listTemplates: (query?: TemplateListQuery): Promise<TemplateListResponse> =>
+      openapiRequest("/api/v1/templates", "get", { query }),
+    createTemplate: (body: CreateTemplateRequest): Promise<TemplateDetail> =>
+      openapiRequest("/api/v1/templates", "post", { body }),
+    getTemplate: (templateId: string): Promise<TemplateDetail> =>
+      openapiRequest("/api/v1/templates/{template_id}", "get", {
+        pathParams: { template_id: templateId },
+      }),
+    updateTemplate: (
+      templateId: string,
+      body: TemplateMetadataPatch,
+    ): Promise<TemplateDetail> =>
+      openapiRequest("/api/v1/templates/{template_id}", "patch", {
+        pathParams: { template_id: templateId },
+        body,
+      }),
+    /** Exclusão lógica: a API desativa o modelo e preserva as versões. */
+    deactivateTemplate: (templateId: string): Promise<void> =>
+      openapiRequest("/api/v1/templates/{template_id}", "delete", {
+        pathParams: { template_id: templateId },
+      }),
+    listVersions: (
+      templateId: string,
+      query?: TemplateVersionListQuery,
+    ): Promise<TemplateVersionListResponse> =>
+      openapiRequest("/api/v1/templates/{template_id}/versions", "get", {
+        pathParams: { template_id: templateId },
+        query,
+      }),
+    publishVersion: (
+      templateId: string,
+      body: TemplateVersionInput,
+    ): Promise<TemplateVersionResponse> =>
+      openapiRequest("/api/v1/templates/{template_id}/versions", "post", {
+        pathParams: { template_id: templateId },
+        body,
+      }),
+    getVersion: (
+      templateId: string,
+      versionNumber: number,
+    ): Promise<TemplateVersionResponse> =>
+      openapiRequest(
+        "/api/v1/templates/{template_id}/versions/{version_number}",
+        "get",
+        {
+          pathParams: { template_id: templateId, version_number: versionNumber },
+        },
+      ),
+  },
   jobs: {
     listJobs: (query?: JobListQuery): Promise<JobListResponse> =>
       openapiRequest("/api/v1/jobs", "get", { query }),
@@ -264,6 +375,88 @@ export const docflowTypedApi = {
       openapiRequest("/api/v1/jobs/{job_id}/reprocess", "post", {
         pathParams: { job_id: jobId },
       }),
+  },
+  transcripts: {
+    requestTranscription: (
+      mediaId: string,
+      body: TranscriptionRequest,
+      idempotencyKey?: string,
+    ): Promise<JobResponse> =>
+      openapiRequest("/api/v1/media/{media_id}/transcribe", "post", {
+        pathParams: { media_id: mediaId },
+        body,
+        headers: idempotencyKey
+          ? { "Idempotency-Key": idempotencyKey }
+          : undefined,
+      }),
+    listTranscripts: (
+      query?: TranscriptListQuery,
+    ): Promise<PaginatedTranscriptsResponse> =>
+      openapiRequest("/api/v1/transcripts", "get", { query }),
+    getTranscript: (transcriptId: string): Promise<TranscriptResponse> =>
+      openapiRequest("/api/v1/transcripts/{transcript_id}", "get", {
+        pathParams: { transcript_id: transcriptId },
+      }),
+    listSegments: (
+      transcriptId: string,
+      query?: TranscriptSegmentsQuery,
+    ): Promise<TranscriptSegmentsResponse> =>
+      openapiRequest("/api/v1/transcripts/{transcript_id}/segments", "get", {
+        pathParams: { transcript_id: transcriptId },
+        query,
+      }),
+    updateSegment: (
+      transcriptId: string,
+      segmentId: string,
+      body: SegmentEditRequest,
+    ): Promise<SegmentResponse> =>
+      openapiRequest(
+        "/api/v1/transcripts/{transcript_id}/segments/{segment_id}",
+        "patch",
+        {
+          pathParams: { transcript_id: transcriptId, segment_id: segmentId },
+          body,
+        },
+      ),
+    renameSpeaker: (
+      transcriptId: string,
+      speakerId: string,
+      body: RenameSpeakerRequest,
+    ): Promise<SpeakerResponse> =>
+      openapiRequest(
+        "/api/v1/transcripts/{transcript_id}/speakers/{speaker_id}",
+        "patch",
+        {
+          pathParams: { transcript_id: transcriptId, speaker_id: speakerId },
+          body,
+        },
+      ),
+    mergeSpeakers: (
+      transcriptId: string,
+      speakerId: string,
+      body: MergeSpeakersRequest,
+    ): Promise<SpeakerResponse> =>
+      openapiRequest(
+        "/api/v1/transcripts/{transcript_id}/speakers/{speaker_id}/merge",
+        "post",
+        {
+          pathParams: { transcript_id: transcriptId, speaker_id: speakerId },
+          body,
+        },
+      ),
+    listEdits: (transcriptId: string): Promise<TranscriptEditsResponse> =>
+      openapiRequest("/api/v1/transcripts/{transcript_id}/edits", "get", {
+        pathParams: { transcript_id: transcriptId },
+      }),
+    /** A exportação exige `Authorization`; por isso é baixada como blob. */
+    exportTranscript: (
+      transcriptId: string,
+      format: TranscriptExportFormat,
+    ): Promise<Blob> =>
+      httpRequest<Blob>(
+        `/api/v1/transcripts/${encodeURIComponent(transcriptId)}/export`,
+        { method: "GET", params: { format }, responseType: "blob" },
+      ),
   },
   audit: {
     listAuditLogs: (

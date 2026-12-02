@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from math import ceil, isfinite
+from uuid import UUID
 
 MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024 * 1024
 MAX_DURATION_SECONDS = 150 * 60
 PART_SIZE_BYTES = 50 * 1024 * 1024
+# Mesmo prazo da regra AbortIncompleteMultipartUpload do bucket media-raw no Silo.
+UPLOAD_SESSION_TTL = timedelta(hours=24)
 ALLOWED_EXTENSIONS = frozenset({"mp4", "mkv", "mov", "webm", "mp3", "wav", "m4a", "flac", "ogg"})
 ALLOWED_CONTENT_TYPES = frozenset(
     {
@@ -79,3 +83,22 @@ class UploadRequest:
             extension=extension,
             total_parts=ceil(size_bytes / PART_SIZE_BYTES),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class UploadSession:
+    """Sessão de upload multipart em andamento (ou recém-concluída) no storage."""
+
+    media_id: UUID
+    institution_id: UUID
+    request: UploadRequest
+    upload_id: str
+    key: str
+    status: str = "UPLOADING"
+    bucket: str = "media-raw"
+    author_id: UUID | None = None
+    created_at: datetime | None = None
+    expires_at: datetime | None = None
+
+    def is_expired(self, now: datetime) -> bool:
+        return self.expires_at is not None and self.expires_at <= now

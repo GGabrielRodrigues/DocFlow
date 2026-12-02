@@ -24,7 +24,11 @@ function titleFromFileName(fileName: string): string {
 }
 
 export function mapApiMedia(media: MediaResponse): MediaItem {
-  const status = STATUS_LABELS[media.status] ?? "Em processamento"
+  const latestTranscriptId = media.latest_transcript_id ?? undefined
+  const baseStatus = STATUS_LABELS[media.status] ?? "Em processamento"
+  // A mídia continua `READY` na API; com transcrição concluída, exibe "Transcrito".
+  const status =
+    baseStatus === "Pronto" && latestTranscriptId ? "Transcrito" : baseStatus
   return {
     id: media.id,
     institutionId: media.institution_id,
@@ -42,6 +46,7 @@ export function mapApiMedia(media: MediaResponse): MediaItem {
     errorMessage: media.validation_error ?? undefined,
     uploadedBy: media.author_id ?? "",
     createdAt: media.created_at,
+    latestTranscriptId,
   }
 }
 

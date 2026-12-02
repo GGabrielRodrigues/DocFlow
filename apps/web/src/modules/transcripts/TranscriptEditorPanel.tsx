@@ -1,8 +1,14 @@
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Icon } from "@/components/Icon"
 import { Button } from "@/components/ui"
+import { formatDateTime } from "@/lib/formatters"
 import { docflowApi, inferMediaKind } from "@/lib/mock-api"
-import type { MediaItem, TranscriptItem, User } from "@/lib/types"
+import type {
+  MediaItem,
+  TranscriptEditEntry,
+  TranscriptItem,
+  User,
+} from "@/lib/types"
 import {
   type TranscriptExportFormat,
   buildTranscriptExport,
@@ -12,8 +18,16 @@ import {
   isLowConfidence,
   parseTimestampToSeconds,
 } from "./transcript-utils"
+import { NO_SPEAKER_LABEL } from "./transcripts-api"
 
 const VIEWPORT_HEIGHT_PX = 440
+const MOCK_EXPORT_FORMATS: TranscriptExportFormat[] = ["txt", "docx", "srt"]
+const API_EXPORT_FORMATS: TranscriptExportFormat[] = [
+  "txt",
+  "docx",
+  "srt",
+  "vtt",
+]
 
 export interface TranscriptEditorPanelProps {
   transcript: TranscriptItem
@@ -36,6 +50,23 @@ export interface TranscriptEditorPanelProps {
     format: TranscriptExportFormat,
     fileName: string,
   ) => void
+  /** Exporta pelo servidor (API, FE-19). Sem ela, o arquivo é gerado no navegador. */
+  onExportFile?: (format: TranscriptExportFormat) => void
+  /** Resolve a URL assinada do player (API). Sem ela, usa o `mock-api`. */
+  resolveMediaUrl?: () => Promise<string>
+  /** Trechos paginados na API: há mais trechos a carregar. */
+  hasMoreSegments?: boolean
+  loadingMoreSegments?: boolean
+  onLoadMoreSegments?: () => void
+  /** Mescla o falante de origem no de destino (API). */
+  onMergeSpeakers?: (
+    transcriptId: string,
+    sourceSpeaker: string,
+    targetSpeaker: string,
+  ) => void
+  /** Histórico de edições (`GET /transcripts/{id}/edits`). */
+  edits?: TranscriptEditEntry[]
+  resolveEditorName?: (editorId: string) => string
 }
 
 export function TranscriptEditorPanel({
@@ -46,6 +77,14 @@ export function TranscriptEditorPanel({
   onUpdateSegment,
   onRenameSpeaker,
   onExport,
+  onExportFile,
+  resolveMediaUrl,
+  hasMoreSegments = false,
+  loadingMoreSegments = false,
+  onLoadMoreSegments,
+  onMergeSpeakers,
+  edits,
+  resolveEditorName,
 }: TranscriptEditorPanelProps) {
   const mediaRef = useRef<HTMLMediaElement | null>(null)
   const [activeSegmentId, setActiveSegmentId] = useState<string | null>(
@@ -64,9 +103,60 @@ export function TranscriptEditorPanel({
   const [renamingSpeaker, setRenamingSpeaker] = useState<string | null>(null)
   const [newSpeakerName, setNewSpeakerName] = useState("")
 
-  const speakers = useMemo(
-    () => getUniqueSpeakers(transcript.segments),
-    [transcript.segments],
+  // Mesclagem de falantes (API)
+  const [mergingSpeaker, setMergingSpeaker] = useState<string | null>(null)
+  const [mergeTarget, setMergeTarget] = useState("")
+
+  // URL assinada do player resolvida pela API
+  const resolveMediaUrlRef = useRef(resolveMediaUrl)
+  resolveMediaUrlRef.current = resolveMediaUrl
+  const usesApiMediaUrl = Boolean(resolveMediaUrl)
+  const [apiMediaUrl, setApiMediaUrl] = useState<string | undefined>()
+  const [mediaUrlError, setMediaUrlError] = useState("")
+
+  useEffect(() => {
+    const resolve = resolveMediaUrlRef.current
+    if (!usesApiMediaUrl || !resolve) return
+    let active = true
+    setApiMediaUrl(undefined)
+    setMediaUrlError("")
+    resolve()
+      .then((url) => {
+        if (active) setApiMediaUrl(url)
+      })
+      .catch((error: unknown) => {
+        if (!active) return
+        setMediaUrlError(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível carregar a mídia.",
+        )
+      })
+    return () => {
+      active = false
+    }
+  }, [usesApiMediaUrl, transcript.mediaId])
+
+  const speakers = useMemo(() => {
+    if (!transcript.speakers) return getUniqueSpeakers(transcript.segments)
+    const names = transcript.speakers.map((speaker) => speaker.name)
+    if (
+      transcript.segments.some(
+        (segment) => segment.speaker === NO_SPEAKER_LABEL,
+      )
+    ) {
+      names.push(NO_SPEAKER_LABEL)
+    }
+    return names
+  }, [transcript.segments, transcript.speakers])
+
+  const renamableSpeakers = transcript.speakers
+    ? speakers.filter((speaker) => speaker !== NO_SPEAKER_LABEL)
+    : speakers
+  const exportFormats = onExportFile ? API_EXPORT_FORMATS : MOCK_EXPORT_FORMATS
+  const totalSegments = Math.max(
+    transcript.segmentsCount ?? 0,
+    transcript.segments.length,
   )
 
   const lowConfidenceCount = useMemo(
@@ -101,11 +191,9 @@ export function TranscriptEditorPanel({
     ? mediaItem.kind || inferMediaKind(mediaItem.fileName, mediaItem.mimeType)
     : "Vídeo"
 
-  const signedMediaUrl = docflowApi.getSignedMediaUrl(
-    currentUser,
-    transcript.mediaId,
-    "preview",
-  )
+  const signedMediaUrl = usesApiMediaUrl
+    ? apiMediaUrl
+    : docflowApi.getSignedMediaUrl(currentUser, transcript.mediaId, "preview")
 
   const handleSeekToSegment = (segmentId: string, startTime: string) => {
     const targetSec = parseTimestampToSeconds(startTime)
@@ -152,7 +240,27 @@ export function TranscriptEditorPanel({
     setNewSpeakerName("")
   }
 
+  const startMergingSpeaker = (speaker: string) => {
+    setMergingSpeaker(speaker)
+    setMergeTarget(
+      renamableSpeakers.find((candidate) => candidate !== speaker) ?? "",
+    )
+  }
+
+  const submitSpeakerMerge = () => {
+    if (!mergingSpeaker || !mergeTarget || mergeTarget === mergingSpeaker) {
+      return
+    }
+    onMergeSpeakers?.(transcript.id, mergingSpeaker, mergeTarget)
+    setMergingSpeaker(null)
+    setMergeTarget("")
+  }
+
   const handleExport = (format: TranscriptExportFormat) => {
+    if (onExportFile) {
+      onExportFile(format)
+      return
+    }
     const artifact = buildTranscriptExport(transcript, format)
     if (typeof URL.createObjectURL === "function") {
       const blob = new Blob([artifact.content], { type: artifact.mimeType })
@@ -176,33 +284,25 @@ export function TranscriptEditorPanel({
           <span className="eyebrow">EDITOR SINCRONIZADO</span>
           <h2>{transcript.title}</h2>
           <p>
-            Idioma: {transcript.language} · {speakers.length} falantes ·{" "}
-            {transcript.segments.length} trechos · {lowConfidenceCount} com
-            baixa confiança
+            Idioma: {transcript.language} · {renamableSpeakers.length} falantes
+            ·{" "}
+            {totalSegments > transcript.segments.length
+              ? `${transcript.segments.length} de ${totalSegments} trechos carregados`
+              : `${transcript.segments.length} trechos`}{" "}
+            · {lowConfidenceCount} com baixa confiança
           </p>
         </div>
         <div className="form-actions">
-          <Button
-            variant="secondary"
-            icon="download"
-            onClick={() => handleExport("txt")}
-          >
-            Exportar TXT
-          </Button>
-          <Button
-            variant="secondary"
-            icon="download"
-            onClick={() => handleExport("docx")}
-          >
-            Exportar DOCX
-          </Button>
-          <Button
-            variant="secondary"
-            icon="download"
-            onClick={() => handleExport("srt")}
-          >
-            Exportar SRT
-          </Button>
+          {exportFormats.map((format) => (
+            <Button
+              key={format}
+              variant="secondary"
+              icon="download"
+              onClick={() => handleExport(format)}
+            >
+              Exportar {format.toUpperCase()}
+            </Button>
+          ))}
           <Button variant="secondary" icon="close" onClick={onClose}>
             Fechar editor
           </Button>
@@ -239,6 +339,11 @@ export function TranscriptEditorPanel({
                 Seu navegador não suporta reprodução de vídeo.
               </video>
             )}
+            {mediaUrlError && (
+              <small className="field__error" role="alert">
+                {mediaUrlError}
+              </small>
+            )}
             <small className="muted" data-testid="editor-current-time">
               Posição atual do player: {Math.floor(currentTimeSec)}s · Clique em
               um trecho para sincronizar
@@ -258,7 +363,31 @@ export function TranscriptEditorPanel({
             <div className="transcript-speakers__list">
               {speakers.map((speaker) => (
                 <div className="transcript-speaker-row" key={speaker}>
-                  {renamingSpeaker === speaker ? (
+                  {mergingSpeaker === speaker ? (
+                    <div className="transcript-speaker-row__edit">
+                      <select
+                        className="input"
+                        aria-label={`Mesclar ${speaker} em`}
+                        value={mergeTarget}
+                        onChange={(event) => setMergeTarget(event.target.value)}
+                      >
+                        {renamableSpeakers
+                          .filter((candidate) => candidate !== speaker)
+                          .map((candidate) => (
+                            <option key={candidate} value={candidate}>
+                              {candidate}
+                            </option>
+                          ))}
+                      </select>
+                      <Button onClick={submitSpeakerMerge}>Mesclar</Button>
+                      <Button
+                        variant="secondary"
+                        onClick={() => setMergingSpeaker(null)}
+                      >
+                        Cancelar
+                      </Button>
+                    </div>
+                  ) : renamingSpeaker === speaker ? (
                     <div className="transcript-speaker-row__edit">
                       <input
                         className="input"
@@ -291,20 +420,62 @@ export function TranscriptEditorPanel({
                           trechos)
                         </small>
                       </span>
-                      <button
-                        type="button"
-                        className="text-link"
-                        onClick={() => startRenamingSpeaker(speaker)}
-                        aria-label={`Renomear falante ${speaker}`}
-                      >
-                        Renomear
-                      </button>
+                      {renamableSpeakers.includes(speaker) && (
+                        <button
+                          type="button"
+                          className="text-link"
+                          onClick={() => startRenamingSpeaker(speaker)}
+                          aria-label={`Renomear falante ${speaker}`}
+                        >
+                          Renomear
+                        </button>
+                      )}
+                      {onMergeSpeakers &&
+                        renamableSpeakers.includes(speaker) &&
+                        renamableSpeakers.length > 1 && (
+                          <button
+                            type="button"
+                            className="text-link"
+                            onClick={() => startMergingSpeaker(speaker)}
+                            aria-label={`Mesclar falante ${speaker}`}
+                          >
+                            Mesclar
+                          </button>
+                        )}
                     </>
                   )}
                 </div>
               ))}
             </div>
           </div>
+
+          {edits && (
+            <div
+              className="transcript-speakers"
+              role="region"
+              aria-label="Histórico de edições"
+            >
+              <h3>Histórico de edições</h3>
+              {edits.length === 0 ? (
+                <p className="muted">Nenhuma edição registrada.</p>
+              ) : (
+                <ol className="transcript-speakers__list">
+                  {edits.map((edit) => (
+                    <li className="transcript-speaker-row" key={edit.id}>
+                      <span>
+                        <strong>Versão {edit.version}</strong> · {edit.summary}
+                        <small className="muted">
+                          {" "}
+                          {resolveEditorName?.(edit.editorId) ?? "Usuário"} ·{" "}
+                          {formatDateTime(edit.createdAt)}
+                        </small>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="transcript-editor__segments-col">
@@ -473,6 +644,23 @@ export function TranscriptEditorPanel({
               })}
             </div>
           </div>
+          {hasMoreSegments && onLoadMoreSegments && (
+            <div className="form-actions" style={{ marginTop: "12px" }}>
+              <small className="muted">
+                Exibindo {transcript.segments.length} de {totalSegments} trechos
+              </small>
+              <Button
+                variant="secondary"
+                icon="refresh"
+                disabled={loadingMoreSegments}
+                onClick={onLoadMoreSegments}
+              >
+                {loadingMoreSegments
+                  ? "Carregando trechos..."
+                  : "Carregar mais trechos"}
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     </section>

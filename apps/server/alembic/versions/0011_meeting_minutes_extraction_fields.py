@@ -58,6 +58,18 @@ _BODY_CONTENT = (
 
 def upgrade() -> None:
     bind = op.get_bind()
+    # O id desta revisão tem 38 caracteres e o Alembic cria `alembic_version.version_num`
+    # como VARCHAR(32): no Postgres, gravar a versão falhava e derrubava o upgrade inteiro.
+    # Amplia a coluna antes (no SQLite o tamanho não é imposto). O id não foi encurtado
+    # porque bancos SQLite locais já podem estar marcados com ele.
+    if bind.dialect.name == "postgresql":
+        op.alter_column(
+            "alembic_version",
+            "version_num",
+            existing_type=sa.String(32),
+            type_=sa.String(64),
+            existing_nullable=False,
+        )
     template_id = bind.execute(
         sa.text("SELECT id FROM templates WHERE system_key = :system_key"),
         {"system_key": "ATA"},
