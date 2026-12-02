@@ -364,8 +364,9 @@ Busca: documentos pelo título e seções da versão atual, mídias pelo nome do
 
 ### BE-20 · Cotas e consumo `[M4][backend][feature][M]`
 Cobre RN-16, RNF-16.
-- [ ] Registro de uso por instituição (minutos transcritos, GB armazenados, tokens)
-- [ ] Bloqueio de novos jobs ao exceder a cota e aviso ao administrador
+- [x] Registro de uso por instituição (minutos transcritos, GB armazenados, tokens) — lançamentos em `usage_records` (migração `0016_usage_quotas`, com carga inicial das mídias já gravadas); ponto genérico `QuotaService.record_media_stored` para a mídia gerada pela compressão (WK-09/BE-27)
+- [x] Bloqueio de novos jobs ao exceder a cota e aviso ao administrador — transcrição, geração/revisão/regeneração por IA e upload respondem `422` `quota-exceeded` (RFC 9457); e-mail aos administradores ativos a 80% e 100%, uma vez por métrica e mês. Cotas padrão por configuração (`DOCFLOW_QUOTA_*`: 600 min/mês, 5 M tokens/mês, 100 GB), sobrescritas por instituição nas colunas `quota_*`
+- [ ] Rota/tela para a operação da plataforma alterar a cota de uma instituição (hoje só por SQL)
 
 ### BE-21 · Retenção e direitos do titular (LGPD) `[M4][backend][security][L]`
 Cobre RF-30, RF-31, RN-14, RN-15, RNF-07.
@@ -399,7 +400,8 @@ Cobre RF-01. O contrato prevê `GET /api/v1/institution` e `PATCH /api/v1/instit
 - [x] `GET` para qualquer usuário da instituição e `PATCH` restrito ao administrador (nome, e-mail, telefone, endereço; CNPJ imutável)
 - [x] Auditoria da alteração; contrato e cliente TypeScript atualizados
 - [x] `GET /institution` também devolve `ai_processing_enabled` e `allow_author_self_approval` (o consentimento de IA não tinha leitura pela API); `PATCH` rejeita com `422` qualquer campo fora de nome/e-mail/telefone/endereço (inclusive `cnpj` e `institution_type`); telefone/endereço vazios limpam o valor; auditoria `institution_update` com o diff
-- [ ] Política de retenção e uso/cotas citados no contrato para `GET /institution` ainda não existem no modelo
+- [x] Uso/cotas no `GET /institution` (campo `usage`, BE-20)
+- [ ] Política de retenção citada no contrato para `GET /institution` ainda não existe no modelo (BE-21)
 
 ### BE-27 · Compressão: endpoint de solicitação `[M4][backend][feature][S]`
 Cobre RF-08, RN-18. Depende de WK-09. O contrato prevê `POST /api/v1/media/{media_id}/compress`, mas a rota não existe; a WK-09 cobre só o worker.
