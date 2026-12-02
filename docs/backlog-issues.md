@@ -90,9 +90,9 @@ Anonimizados, para uso como modelos padrão e conjunto de avaliação da IA.
 
 ### DOC-16 · Alinhar o contrato da API com a implementação `[M3][docs][chore][S]`
 O `contrato-api.md` e o `openapi.json` gerado do código divergem em rotas já implementadas. As telas integradas precisam de uma única referência.
-- [ ] Documentos: contrato prevê `PUT /documents/{id}/content`, `POST /documents/{id}/regenerate-section` e `POST /documents/{id}/versions/{n}/restore`; a API implementa `PATCH /documents/{id}`, `POST /documents/{id}/sections/{section_key}/regenerate`, `POST /documents/{id}/restore` e `GET /documents/{id}/diff`
-- [ ] Auditoria: contrato prevê `GET /audit-logs`; a API implementa `GET /audit` e `GET /audit/{log_id}`
-- [ ] Decidir caso a caso se muda o contrato ou o código e registrar no contrato
+- [x] Documentos: contrato prevê `PUT /documents/{id}/content`, `POST /documents/{id}/regenerate-section` e `POST /documents/{id}/versions/{n}/restore`; a API implementa `PATCH /documents/{id}`, `POST /documents/{id}/sections/{section_key}/regenerate`, `POST /documents/{id}/restore` e `GET /documents/{id}/diff`
+- [x] Auditoria: contrato prevê `GET /audit-logs`; a API implementa `GET /audit` e `GET /audit/{log_id}`
+- [x] Decidido manter o código nos quatro casos (rotas testadas e cliente TS gerado delas) e atualizar o contrato, que agora também lista `GET /documents/{id}/versions/{n}`, `GET /documents/{id}/diff` e `GET /audit/{log_id}`
 ---
 
 # 🏗️ INFRAESTRUTURA
@@ -280,6 +280,7 @@ Cobre RF-27, RN-11, RNF-09.
 - [x] Serviço `AuditLog` append-only (sem update/delete, inclusive por permissão do banco e interceptores ORM)
 - [x] Eventos: login, upload, geração, edição, aprovação, devolução, exportação, exclusão
 - [x] Endpoint paginado com filtros para administrador (`GET /api/v1/audit`) e isolamento estrito por tenant
+- [x] Correção de segurança: as rotas de auditoria não exigiam login e liam a instituição do cabeçalho `X-Institution-ID` (qualquer pessoa lia a trilha de outra instituição) e `POST /api/v1/audit` permitia gravar eventos falsos. Agora exigem administrador autenticado, a instituição vem do token e não há rota de escrita
 
 ### BE-08 · Mídia: upload multipart de até 10 GB `[M1][backend][feature][L]`
 Cobre RF-05, RF-06, RN-05, RNF-03. Depende de INF-06, DOC-09.
