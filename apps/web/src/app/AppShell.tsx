@@ -34,6 +34,8 @@ import type {
   User,
 } from "@/lib/types"
 import { ApiAuditPage } from "@/modules/admin/ApiAuditPage"
+import { ApiDashboardPage } from "@/modules/admin/ApiDashboardPage"
+import { ApiGlobalSearchModal } from "@/modules/admin/ApiGlobalSearchModal"
 import { AuditPage } from "@/modules/admin/AuditPage"
 import { DashboardPage } from "@/modules/admin/DashboardPage"
 import { GlobalSearchModal } from "@/modules/admin/GlobalSearchModal"
@@ -1007,16 +1009,24 @@ export function AppShell() {
             <Route
               path="/"
               element={
-                <DashboardPage
-                  documents={scopedDocuments}
-                  media={scopedMedia}
-                  users={scopedUsers}
-                  audits={scopedAudits}
-                  allUsers={knownUsers}
-                  user={currentUser}
-                  institution={institution}
-                  onNavigate={navigateToPage}
-                />
+                API_MODE ? (
+                  <ApiDashboardPage
+                    user={currentUser}
+                    institution={institution}
+                    onNavigate={navigateToPage}
+                  />
+                ) : (
+                  <DashboardPage
+                    documents={scopedDocuments}
+                    media={scopedMedia}
+                    users={scopedUsers}
+                    audits={scopedAudits}
+                    allUsers={knownUsers}
+                    user={currentUser}
+                    institution={institution}
+                    onNavigate={navigateToPage}
+                  />
+                )
               }
             />
             <Route
@@ -1282,7 +1292,13 @@ export function AppShell() {
           </Routes>
         </main>
       </div>
-      {searchOpen && (
+      {searchOpen && API_MODE && (
+        <ApiGlobalSearchModal
+          onNavigate={navigateToPage}
+          onClose={() => setSearchOpen(false)}
+        />
+      )}
+      {searchOpen && !API_MODE && (
         <GlobalSearchModal
           documents={scopedDocuments}
           media={scopedMedia}

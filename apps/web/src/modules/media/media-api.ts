@@ -14,6 +14,11 @@ const STATUS_LABELS: Record<string, MediaStatus> = {
   CANCELED: "Cancelado",
 }
 
+/** Rótulo da tela para o `status` de mídia da API (busca global e dashboard). */
+export function mediaStatusLabel(status: string): MediaStatus {
+  return STATUS_LABELS[status] ?? "Em processamento"
+}
+
 export const MEDIA_QUERY_KEY = ["api", "media"] as const
 
 /** A API aceita no máximo 200 itens por página (`GET /api/v1/media?limit=`). */
@@ -25,7 +30,7 @@ function titleFromFileName(fileName: string): string {
 
 export function mapApiMedia(media: MediaResponse): MediaItem {
   const latestTranscriptId = media.latest_transcript_id ?? undefined
-  const baseStatus = STATUS_LABELS[media.status] ?? "Em processamento"
+  const baseStatus = mediaStatusLabel(media.status)
   // A mídia continua `READY` na API; com transcrição concluída, exibe "Transcrito".
   const status =
     baseStatus === "Pronto" && latestTranscriptId ? "Transcrito" : baseStatus
