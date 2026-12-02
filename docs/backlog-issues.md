@@ -370,9 +370,14 @@ Cobre RN-16, RNF-16.
 
 ### BE-21 · Retenção e direitos do titular (LGPD) `[M4][backend][security][L]`
 Cobre RF-30, RF-31, RN-14, RN-15, RNF-07.
-- [ ] Política de retenção configurável por instituição, executada por rotina agendada
-- [ ] Exportação e exclusão de dados de um titular
-- [ ] Habilitação explícita de provedor de IA externo por instituição (RN-15)
+- [x] Política de retenção configurável por instituição, executada por rotina agendada — `Institution.retention_days` (padrão 90, entre 7 e 3650, via `PATCH /api/v1/institution`, migração `0018_retention_lgpd`) e tarefa Celery `docflow.tasks.io.purge_expired_media` (fila `io`), que a **WK-11 deve agendar** no Celery Beat (sugestão: diária)
+- [x] Exportação e exclusão de dados de um titular — `POST /api/v1/lgpd/data-subject-requests` (`EXPORT`/`DELETE`, ADMIN)
+- [x] Habilitação explícita de provedor de IA externo por instituição (RN-15) — trava também na transcrição (API e worker) e no reprocessamento de jobs de IA
+
+> **Decisões (BE-21):**
+> - **Retenção:** a expiração é calculada por `Media.created_at + retention_days` (sem coluna `expires_at`), então mudar o prazo vale também para mídias antigas. A rotina remove os objetos sob `<institution_id>/<media_id>/` em `media-raw` e `media-processed` e exclui transcrições, falantes, trechos, histórico de edição, compartilhamentos e sessão de upload; documentos (aprovados ou não) e versões ficam (RN-14) e a auditoria nunca é expurgada. Mídias geradas por compressão (`source_media_id`) expiram pela própria data de criação; ao expirar a original, a cópia só perde o vínculo. O armazenamento liberado volta à cota (BE-20), como na exclusão manual. Cada mídia gera `media.expired`. Se o storage falhar, a mídia fica no banco e volta na próxima execução; processa até 200 mídias por instituição por execução. No PostgreSQL, o trigger append-only de `transcript_edits` passa a aceitar exclusão só quando a transação liga `app.lgpd_purge` (feito apenas pela rotina).
+> - **RN-15:** o flag é o `ai_processing_enabled` já existente (o `ai_cloud_enabled` do documento de LGPD). Continua **desligado por padrão** e a migração **não** liga o flag das instituições existentes: ele já era o consentimento exigido para geração/regeneração, e ligá-lo em massa autorizaria envio ao LLM sem decisão do ADMIN. Efeito: instituições que transcreviam sem consentimento passam a receber `403` até o ADMIN habilitar.
+> - **Titular:** o titular é um usuário da instituição. A exclusão anonimiza (nome, e-mail não roteável, senha inutilizável, `INACTIVE`, `users.anonymized_at`) em vez de apagar, preservando autoria de documentos aprovados, versões, edições e auditoria (RN-04, Art. 16, I); remove compartilhamentos recebidos. O ADMIN não pode anonimizar a si mesmo nem o último ADMIN ativo (`409`). Participantes de reuniões que não são usuários (falantes, citações em documentos) e o pacote ZIP com mídias ficam fora do escopo.
 
 ### BE-22 · Segurança da API `[M4][backend][security][M]`
 - [ ] Cabeçalhos de segurança, CORS restrito, limite de tamanho de payload, validação rigorosa de entrada
@@ -485,7 +490,7 @@ Cobre RF-08, RN-18.
 Cobre RF-23. Preenche o modelo DOCX, converte para PDF e salva no storage.
 
 ### WK-11 · Tarefas agendadas `[M4][workers][feature][M]`
-- [ ] Celery Beat: retenção/expiração (BE-21), limpeza de uploads abandonados e de arquivos temporários, consolidação de uso (BE-20)
+- [ ] Celery Beat: retenção/expiração (BE-21: agendar `docflow.tasks.io.purge_expired_media`), limpeza de uploads abandonados e de arquivos temporários, consolidação de uso (BE-20)
 
 ---
 
