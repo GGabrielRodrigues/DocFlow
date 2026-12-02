@@ -10,7 +10,9 @@ config = context.config
 # (DOCFLOW_DATABASE_URL ou DATABASE_URL); o valor do alembic.ini é só o padrão SQLite local.
 ALEMBIC_INI_DEFAULT_URL = "sqlite:///./docflow.db"
 if config.get_main_option("sqlalchemy.url") == ALEMBIC_INI_DEFAULT_URL:
-    config.set_main_option("sqlalchemy.url", get_settings().database_url)
+    # O alembic guarda o valor num ConfigParser, que interpreta "%" como interpolação:
+    # senhas codificadas na URL (ex.: %40 para "@") precisam do "%" escapado.
+    config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 
