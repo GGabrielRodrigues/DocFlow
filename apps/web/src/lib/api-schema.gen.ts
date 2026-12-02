@@ -3,6 +3,13 @@
 
 export interface components {
   schemas: {
+    AIProcessingConsentResponse: {
+      institution_id: string
+      enabled: boolean
+    }
+    AIProcessingConsentUpdate: {
+      enabled: boolean
+    }
     AdministratorRegistrationData: {
       name: string
       email: string
@@ -47,6 +54,104 @@ export interface components {
       name: string
       email: string
       role: string
+    }
+    DocumentCreateRequest: {
+      title: string
+      sections: Record<string, string>
+      extracted_fields?: Record<string, unknown>
+      template_version_id?: string | null
+    }
+    DocumentDetail: {
+      id: string
+      title: string
+      status: components["schemas"]["DocumentStatus"]
+      current_version_number: number
+      author_id: string
+      template_version_id: string | null
+      created_at: string
+      updated_at: string
+      institution_id: string
+      current_version: components["schemas"]["DocumentVersionResponse"]
+    }
+    DocumentDiffResponse: {
+      document_id: string
+      from_version_number: number
+      to_version_number: number
+      title_before: string
+      title_after: string
+      title_diff: components["schemas"]["SectionDiff"] | null
+      changed_sections: Record<string, components["schemas"]["SectionDiff"]>
+    }
+    DocumentListItem: {
+      id: string
+      title: string
+      status: components["schemas"]["DocumentStatus"]
+      current_version_number: number
+      author_id: string
+      template_version_id: string | null
+      created_at: string
+      updated_at: string
+    }
+    DocumentListResponse: {
+      items: components["schemas"]["DocumentListItem"][]
+      total: number
+      page: number
+      page_size: number
+      total_pages: number
+    }
+    DocumentPatchRequest: {
+      expected_version_number: number
+      title?: string | null
+      sections?: Record<string, string> | null
+      change_note?: string | null
+    }
+    DocumentRestoreRequest: {
+      source_version_number: number
+      expected_version_number: number
+      change_note?: string | null
+    }
+    DocumentStatus: "DRAFT" | "IN_VALIDATION" | "APPROVED" | "RETURNED"
+    DocumentVersionListResponse: {
+      document_id: string
+      current_version_number: number
+      items: components["schemas"]["DocumentVersionSummary"][]
+      total: number
+      page: number
+      page_size: number
+      total_pages: number
+    }
+    DocumentVersionResponse: {
+      id: string
+      document_id: string
+      version_number: number
+      title: string
+      sections: Record<string, string>
+      extracted_fields: Record<string, unknown>
+      status: components["schemas"]["DocumentStatus"]
+      change_type: string
+      change_note: string | null
+      restored_from_version_number: number | null
+      llm_provider: string | null
+      llm_model: string | null
+      llm_input_tokens: number | null
+      llm_output_tokens: number | null
+      editor_id: string
+      created_at: string
+    }
+    DocumentVersionSummary: {
+      id: string
+      version_number: number
+      title: string
+      status: components["schemas"]["DocumentStatus"]
+      change_type: string
+      change_note: string | null
+      restored_from_version_number: number | null
+      llm_provider: string | null
+      llm_model: string | null
+      llm_input_tokens: number | null
+      llm_output_tokens: number | null
+      editor_id: string
+      created_at: string
     }
     ForgotPasswordRequest: {
       email: string
@@ -225,6 +330,16 @@ export interface components {
       new_password: string
     }
     Role: "ADMIN" | "EMPLOYEE"
+    SectionDiff: {
+      before: string | null
+      after: string | null
+      unified_diff: string
+    }
+    SectionRegenerationRequest: {
+      expected_version_number: number
+      instruction?: string | null
+      source_material?: string | null
+    }
     SegmentEditRequest: {
       text?: string | null
       speaker_id?: string | null
@@ -452,6 +567,30 @@ export interface operations {
       "201": {
         content: {
           "application/json": components["schemas"]["RegistrationResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  update_ai_processing_consent_api_v1_institutions_ai_processing_consent_patch: {
+    parameters: {
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AIProcessingConsentUpdate"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["AIProcessingConsentResponse"]
         }
       }
       "422": {
@@ -1487,6 +1626,237 @@ export interface operations {
       }
     }
   }
+  list_documents_api_v1_documents_get: {
+    parameters: {
+      query?: {
+        page?: number
+        page_size?: number
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentListResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  create_document_api_v1_documents_post: {
+    parameters: {
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentCreateRequest"]
+      }
+    }
+    responses: {
+      "201": {
+        content: {
+          "application/json": components["schemas"]["DocumentDetail"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  get_document_endpoint_api_v1_documents__document_id__get: {
+    parameters: {
+      path: {
+        document_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentDetail"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  update_document_api_v1_documents__document_id__patch: {
+    parameters: {
+      path: {
+        document_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentPatchRequest"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentDetail"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  regenerate_document_section_api_v1_documents__document_id__sections__section_key__regenerate_post: {
+    parameters: {
+      path: {
+        document_id: string
+        section_key: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SectionRegenerationRequest"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentDetail"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  list_document_versions_api_v1_documents__document_id__versions_get: {
+    parameters: {
+      path: {
+        document_id: string
+      }
+      query?: {
+        page?: number
+        page_size?: number
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentVersionListResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  get_document_version_api_v1_documents__document_id__versions__version_number__get: {
+    parameters: {
+      path: {
+        document_id: string
+        version_number: number
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentVersionResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  diff_document_versions_api_v1_documents__document_id__diff_get: {
+    parameters: {
+      path: {
+        document_id: string
+      }
+      query?: {
+        from_version: number
+        to_version: number
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentDiffResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  restore_document_version_api_v1_documents__document_id__restore_post: {
+    parameters: {
+      path: {
+        document_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentRestoreRequest"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentDetail"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
   list_users_api_v1_users_get: {
     parameters: {
       query?: {
@@ -1578,6 +1948,9 @@ export interface paths {
   }
   "/api/v1/institutions/register": {
     post: operations["register_institution_api_v1_institutions_register_post"]
+  }
+  "/api/v1/institutions/ai-processing-consent": {
+    patch: operations["update_ai_processing_consent_api_v1_institutions_ai_processing_consent_patch"]
   }
   "/api/v1/media/uploads/init": {
     post: operations["init_upload_api_v1_media_uploads_init_post"]
@@ -1689,6 +2062,29 @@ export interface paths {
   "/api/v1/templates/{template_id}/versions/{version_number}": {
     get: operations["get_version_endpoint_api_v1_templates__template_id__versions__version_number__get"]
   }
+  "/api/v1/documents": {
+    get: operations["list_documents_api_v1_documents_get"]
+    post: operations["create_document_api_v1_documents_post"]
+  }
+  "/api/v1/documents/{document_id}": {
+    get: operations["get_document_endpoint_api_v1_documents__document_id__get"]
+    patch: operations["update_document_api_v1_documents__document_id__patch"]
+  }
+  "/api/v1/documents/{document_id}/sections/{section_key}/regenerate": {
+    post: operations["regenerate_document_section_api_v1_documents__document_id__sections__section_key__regenerate_post"]
+  }
+  "/api/v1/documents/{document_id}/versions": {
+    get: operations["list_document_versions_api_v1_documents__document_id__versions_get"]
+  }
+  "/api/v1/documents/{document_id}/versions/{version_number}": {
+    get: operations["get_document_version_api_v1_documents__document_id__versions__version_number__get"]
+  }
+  "/api/v1/documents/{document_id}/diff": {
+    get: operations["diff_document_versions_api_v1_documents__document_id__diff_get"]
+  }
+  "/api/v1/documents/{document_id}/restore": {
+    post: operations["restore_document_version_api_v1_documents__document_id__restore_post"]
+  }
   "/api/v1/users": {
     get: operations["list_users_api_v1_users_get"]
     post: operations["create_user_api_v1_users_post"]
@@ -1698,6 +2094,8 @@ export interface paths {
   }
 }
 
+export type AIProcessingConsentResponse = components["schemas"]["AIProcessingConsentResponse"]
+export type AIProcessingConsentUpdate = components["schemas"]["AIProcessingConsentUpdate"]
 export type AdministratorRegistrationData = components["schemas"]["AdministratorRegistrationData"]
 export type AdministratorResponse = components["schemas"]["AdministratorResponse"]
 export type AuditLogItemResponse = components["schemas"]["AuditLogItemResponse"]
@@ -1705,6 +2103,17 @@ export type CompleteUploadRequest = components["schemas"]["CompleteUploadRequest
 export type CreateJobRequest = components["schemas"]["CreateJobRequest"]
 export type CreateTemplateRequest = components["schemas"]["CreateTemplateRequest"]
 export type CreateUserRequest = components["schemas"]["CreateUserRequest"]
+export type DocumentCreateRequest = components["schemas"]["DocumentCreateRequest"]
+export type DocumentDetail = components["schemas"]["DocumentDetail"]
+export type DocumentDiffResponse = components["schemas"]["DocumentDiffResponse"]
+export type DocumentListItem = components["schemas"]["DocumentListItem"]
+export type DocumentListResponse = components["schemas"]["DocumentListResponse"]
+export type DocumentPatchRequest = components["schemas"]["DocumentPatchRequest"]
+export type DocumentRestoreRequest = components["schemas"]["DocumentRestoreRequest"]
+export type DocumentStatus = components["schemas"]["DocumentStatus"]
+export type DocumentVersionListResponse = components["schemas"]["DocumentVersionListResponse"]
+export type DocumentVersionResponse = components["schemas"]["DocumentVersionResponse"]
+export type DocumentVersionSummary = components["schemas"]["DocumentVersionSummary"]
 export type ForgotPasswordRequest = components["schemas"]["ForgotPasswordRequest"]
 export type HTTPValidationError = components["schemas"]["HTTPValidationError"]
 export type InstitutionMeResponse = components["schemas"]["InstitutionMeResponse"]
@@ -1737,6 +2146,8 @@ export type RegistrationResponse = components["schemas"]["RegistrationResponse"]
 export type RenameSpeakerRequest = components["schemas"]["RenameSpeakerRequest"]
 export type ResetPasswordRequest = components["schemas"]["ResetPasswordRequest"]
 export type Role = components["schemas"]["Role"]
+export type SectionDiff = components["schemas"]["SectionDiff"]
+export type SectionRegenerationRequest = components["schemas"]["SectionRegenerationRequest"]
 export type SegmentEditRequest = components["schemas"]["SegmentEditRequest"]
 export type SegmentResponse = components["schemas"]["SegmentResponse"]
 export type SpeakerResponse = components["schemas"]["SpeakerResponse"]
