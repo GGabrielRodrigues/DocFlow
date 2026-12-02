@@ -449,7 +449,9 @@ describe("Integração da transcrição com a API (FE-19)", () => {
 
   it("baixa a exportação autenticada como blob", async () => {
     const { calls } = installFakeApi()
-    const createObjectURL = vi.fn(() => "blob:transcricao")
+    const createObjectURL = vi.fn<(blob: Blob) => string>(
+      () => "blob:transcricao",
+    )
     const revokeObjectURL = vi.fn()
     Object.assign(URL, { createObjectURL, revokeObjectURL })
     const click = vi
@@ -465,7 +467,10 @@ describe("Integração da transcrição com a API (FE-19)", () => {
     const exportCall = calls.find((call) => call.path.endsWith("/export"))
     expect(exportCall?.search.get("format")).toBe("vtt")
     expect(exportCall?.headers.get("Authorization")).toBe("Bearer access-1")
-    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    const downloadedBlob = createObjectURL.mock.calls[0]?.[0]
+    expect(downloadedBlob?.type).toBe("text/vtt")
+    expect(downloadedBlob?.size).toBeGreaterThan(0)
     expect(click).toHaveBeenCalled()
   })
 
