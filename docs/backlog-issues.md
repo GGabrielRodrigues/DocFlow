@@ -279,6 +279,7 @@ Cobre RF-03, RF-04, RN-02, RN-03, RN-04.
 Cobre RF-27, RN-11, RNF-09.
 - [x] Serviço `AuditLog` append-only (sem update/delete, inclusive por permissão do banco e interceptores ORM)
 - [x] Eventos: login, upload, geração, edição, aprovação, devolução, exportação, exclusão
+- [ ] Lacuna encontrada na FE-22: login, logout, upload e exclusão de mídia ainda não gravam evento (`AuditAction.LOGIN`/`UPLOAD`/`DELETE` existem, mas nenhum caso de uso os usa); exportação depende de BE-18
 - [x] Endpoint paginado com filtros para administrador (`GET /api/v1/audit`) e isolamento estrito por tenant
 - [x] Correção de segurança: as rotas de auditoria não exigiam login e liam a instituição do cabeçalho `X-Institution-ID` (qualquer pessoa lia a trilha de outra instituição) e `POST /api/v1/audit` permitia gravar eventos falsos. Agora exigem administrador autenticado, a instituição vem do token e não há rota de escrita
 
