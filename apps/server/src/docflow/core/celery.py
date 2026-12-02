@@ -24,6 +24,9 @@ class DocFlowTask(Task):  # type: ignore[misc]
     max_retries: int = 3
 
 
+# Nome da tarefa de retenção que o Celery Beat (WK-11) deve agendar.
+PURGE_EXPIRED_MEDIA_TASK = "docflow.tasks.io.purge_expired_media"
+
 DEFAULT_EXCHANGE = Exchange("docflow", type="direct")
 
 CELERY_QUEUES: tuple[Queue, ...] = (
@@ -81,6 +84,7 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
         docflow_storage_secret_key=cfg.storage_secret_key,
         docflow_storage_region=cfg.storage_region,
         docflow_storage_bucket_media_raw=cfg.storage_bucket_media_raw,
+        docflow_storage_bucket_media_processed=cfg.storage_bucket_media_processed,
         docflow_storage_bucket_documents=cfg.storage_bucket_documents,
         docflow_ffprobe_binary=cfg.ffprobe_binary,
         docflow_ffprobe_timeout_seconds=cfg.ffprobe_timeout_seconds,
@@ -139,6 +143,7 @@ def register_tasks(app: Celery) -> None:
     from docflow.tasks.compression import compress_video_impl
     from docflow.tasks.jobs import run_job_impl
     from docflow.tasks.media import validate_media_impl
+    from docflow.tasks.retention import purge_expired_media_impl
 
     app.task(
         _ping_worker_impl,
@@ -170,6 +175,13 @@ def register_tasks(app: Celery) -> None:
         base=DocFlowTask,
         bind=True,
     )
+    # Rotina de retenção (BE-21, RN-14). O agendamento no Celery Beat fica com a WK-11.
+    app.task(
+        purge_expired_media_impl,
+        name=PURGE_EXPIRED_MEDIA_TASK,
+        base=DocFlowTask,
+        bind=True,
+    )
 
 
 celery_app: Celery = create_celery_app()
@@ -179,6 +191,7 @@ __all__ = [
     "CELERY_QUEUES",
     "CELERY_TASK_ROUTES",
     "DEFAULT_EXCHANGE",
+    "PURGE_EXPIRED_MEDIA_TASK",
     "DocFlowTask",
     "JOB_RUN_TASK",
     "VIDEO_COMPRESSION_TASK",

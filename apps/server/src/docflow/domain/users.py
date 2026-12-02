@@ -64,6 +64,7 @@ class Permission(StrEnum):
     GENERATE_DOCUMENTS = "documents:generate"
     VALIDATE_OWN_DOCUMENTS = "documents:validate-own"
     VALIDATE_ANY_DOCUMENT = "documents:validate-any"
+    MANAGE_DATA_SUBJECT_REQUESTS = "lgpd:data-subject-requests"
 
 
 _EMPLOYEE_PERMISSIONS = frozenset(

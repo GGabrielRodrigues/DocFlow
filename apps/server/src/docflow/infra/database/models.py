@@ -23,6 +23,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, declared_attr, mapp
 
 from docflow.domain.audit import AuditLog, AuditLogImmutableError
 from docflow.domain.documents import DocumentVersionImmutableError
+from docflow.domain.lgpd import DEFAULT_RETENTION_DAYS
 from docflow.domain.templates import (
     SYSTEM_DEFAULT_TEMPLATES,
     TemplateVersionImmutableError,
@@ -53,6 +54,13 @@ class InstitutionModel(Base):
     quota_transcription_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     quota_llm_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     quota_storage_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Prazo de retenção de mídias e transcrições em dias (RN-14, BE-21).
+    retention_days: Mapped[int] = mapped_column(
+        Integer,
+        default=DEFAULT_RETENTION_DAYS,
+        server_default=str(DEFAULT_RETENTION_DAYS),
+        nullable=False,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -88,6 +96,8 @@ class UserModel(TenantScopedMixin, Base):
         default=lambda: datetime.now(UTC),
         nullable=False,
     )
+    # Preenchido quando os dados pessoais do usuário são anonimizados a pedido do titular (RF-31).
+    anonymized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class MediaModel(TenantScopedMixin, Base):

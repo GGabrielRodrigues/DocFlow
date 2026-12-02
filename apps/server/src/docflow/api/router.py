@@ -13,6 +13,7 @@ from docflow.api.routers.institutions import (
     create_institutions_router,
 )
 from docflow.api.routers.jobs import create_jobs_router
+from docflow.api.routers.lgpd import create_lgpd_router
 from docflow.api.routers.media import create_media_router
 from docflow.api.routers.search import create_search_router
 from docflow.api.routers.templates import create_templates_router
@@ -40,6 +41,7 @@ def create_api_router(
     router.include_router(health_router)
     router.include_router(create_institutions_router(session_factory))
     router.include_router(create_institution_profile_router(session_factory))
+    router.include_router(create_lgpd_router(session_factory))
     metadata_worker = None
     if isinstance(storage, S3ObjectStorage) and celery_app is not None:
         metadata_worker = CeleryMetadataValidationWorker(

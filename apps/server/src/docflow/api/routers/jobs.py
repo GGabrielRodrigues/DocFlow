@@ -16,6 +16,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.quotas import get_quota_service
 from docflow.api.routers.auth import get_current_user
+from docflow.application.ai_consent import (
+    AIProcessingDisabledError,
+    ensure_ai_processing_enabled,
+    is_cloud_ai_job,
+)
 from docflow.application.usage import QuotaService, media_transcription_seconds
 from docflow.core.celery import job_task_name
 from docflow.domain.compression import CompressionProfile
@@ -128,6 +133,15 @@ def create_jobs_router(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job não encontrado")
         return job
 
+    def ensure_ai_consent(db: Session, job_type: str, institution_id: str) -> None:
+        """RN-15: jobs que enviam conteúdo à IA em nuvem exigem a habilitação da instituição."""
+        if not is_cloud_ai_job(job_type):
+            return
+        try:
+            ensure_ai_processing_enabled(db, institution_id)
+        except AIProcessingDisabledError as error:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+
     def publish(job: JobModel) -> str:
         task = celery_app.tasks[job_task_name(job.type)]
         result = task.apply_async(args=[job.id, job.institution_id])
@@ -156,6 +170,7 @@ def create_jobs_router(
             )
             if media is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mídia não encontrada")
+            ensure_ai_consent(db, payload.type.value, institution_id)
 
             existing: JobModel | None = None
             if idempotency_key:
@@ -320,6 +335,7 @@ def create_jobs_router(
                     status_code=status.HTTP_409_CONFLICT,
                     detail=f"Job {job.state} não pode ser reprocessado",
                 )
+            ensure_ai_consent(db, job.type, current_user.institution_id)
             job.state = JobState.QUEUED.value
             job.progress = 0
             job.error = None

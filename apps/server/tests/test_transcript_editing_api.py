@@ -60,6 +60,7 @@ def _client_with_transcript(
                 institution_type="SCHOOL",
                 cnpj="11222333000181",
                 email="instituicao@example.com",
+                ai_processing_enabled=True,
             )
         )
         db.flush()
@@ -321,6 +322,7 @@ def test_transcription_request_persists_options_and_is_idempotent(tmp_path: Path
                 institution_type="SCHOOL",
                 cnpj="11222333000181",
                 email="instituicao@example.com",
+                ai_processing_enabled=True,
             )
         )
         db.flush()

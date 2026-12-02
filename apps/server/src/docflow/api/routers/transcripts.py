@@ -18,6 +18,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from docflow.api.quotas import get_quota_service
 from docflow.api.routers.auth import get_current_user
 from docflow.api.routers.jobs import JobResponse, job_response
+from docflow.application.ai_consent import (
+    AIProcessingDisabledError,
+    ensure_ai_processing_enabled,
+)
 from docflow.application.media_access import accessible_media_condition, can_access_media
 from docflow.application.usage import QuotaService, media_transcription_seconds
 from docflow.domain.jobs import JobState, JobType
@@ -841,6 +845,14 @@ def create_transcription_requests_router(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail="A mídia não contém áudio para transcrição",
                 )
+            try:
+                # RN-15: o áudio só vai ao provedor externo com a IA em nuvem habilitada.
+                ensure_ai_processing_enabled(db, institution_id)
+            except AIProcessingDisabledError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=str(error),
+                ) from error
 
             existing: JobModel | None = None
             if idempotency_key:

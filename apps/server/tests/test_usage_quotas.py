@@ -169,6 +169,8 @@ def _institution(institution_id: str, name: str, cnpj: str = "11222333000181") -
         institution_type="SCHOOL",
         cnpj=cnpj,
         email=f"contato@{institution_id[:4]}.org",
+        # Transcrição e geração exigem a IA em nuvem habilitada (RN-15, BE-21).
+        ai_processing_enabled=True,
     )
 
 

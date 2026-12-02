@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from celery import Task
 from sqlalchemy import select, text
 
+from docflow.application.ai_consent import AIProcessingDisabledError, ensure_ai_processing_enabled
 from docflow.application.email_service import EmailNotificationService
 from docflow.application.media_access import can_access_media
 from docflow.application.usage import QuotaService
@@ -1230,6 +1231,11 @@ def run_job_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]
                     "A mídia não está disponível ou não contém áudio validado"
                 )
             bucket, key = media.storage_bucket, media.storage_key
+            # RN-15: a habilitação pode ter sido revogada depois de o job entrar na fila.
+            try:
+                ensure_ai_processing_enabled(db, institution_id)
+            except AIProcessingDisabledError as error:
+                raise TranscriptionInputError(str(error)) from error
 
         if progress_result := _update_progress(self, session_factory, job_id, institution_id, 5):
             return {"job_id": job_id, "status": progress_result}

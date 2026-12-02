@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -19,6 +19,12 @@ from docflow.domain.identity import (
     DomainValidationError,
     InstitutionProfileChanges,
     RegistrationConflictError,
+)
+from docflow.domain.lgpd import (
+    MAX_RETENTION_DAYS,
+    MIN_RETENTION_DAYS,
+    RetentionPolicyError,
+    validate_retention_days,
 )
 from docflow.domain.usage import UsageMetric
 from docflow.infra.database.models import AuditLogModel, InstitutionModel, UserModel
@@ -161,6 +167,12 @@ class InstitutionDetailResponse(BaseModel):
     allow_author_self_approval: bool = Field(
         description="Se o autor pode aprovar o próprio documento (RN-07)"
     )
+    retention_days: int = Field(
+        description=(
+            "Prazo de retenção, em dias, de mídias e transcrições; ao expirar, a mídia original "
+            "e seus dados derivados são excluídos e os documentos permanecem (RN-14)"
+        )
+    )
     created_at: datetime
     usage: InstitutionUsageResponse | None = Field(
         default=None, description="Consumo e cotas da instituição (RN-16)"
@@ -184,6 +196,16 @@ class InstitutionProfileUpdate(BaseModel):
     email: str | None = Field(default=None, max_length=320)
     phone: str | None = Field(default=None, max_length=50, description="Vazio ou `null` limpa")
     address: str | None = Field(default=None, max_length=500, description="Vazio ou `null` limpa")
+    retention_days: int | None = Field(
+        default=None,
+        ge=MIN_RETENTION_DAYS,
+        le=MAX_RETENTION_DAYS,
+        strict=True,
+        description=(
+            f"Prazo de retenção de mídias e transcrições, entre {MIN_RETENTION_DAYS} e "
+            f"{MAX_RETENTION_DAYS} dias (RN-14); não aceita `null`"
+        ),
+    )
 
 
 def _scoped_institution(session: Session, institution_id: str) -> InstitutionModel:
@@ -221,7 +243,10 @@ def create_institution_profile_router(session_factory: sessionmaker[Session]) ->
     @router.patch(
         "",
         response_model=InstitutionDetailResponse,
-        summary="Atualiza nome, e-mail, telefone e endereço da instituição (CNPJ e tipo imutáveis)",
+        summary=(
+            "Atualiza nome, e-mail, telefone, endereço e prazo de retenção da instituição "
+            "(CNPJ e tipo imutáveis)"
+        ),
     )
     def update_institution(
         payload: InstitutionProfileUpdate,
@@ -234,9 +259,16 @@ def create_institution_profile_router(session_factory: sessionmaker[Session]) ->
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Somente administradores podem alterar os dados da instituição",
             )
+        fields = payload.model_dump(exclude_unset=True)
+        retention_requested = "retention_days" in fields
+        retention_days = fields.pop("retention_days", None)
         try:
-            changes = InstitutionProfileChanges.create(payload.model_dump(exclude_unset=True))
-        except DomainValidationError as error:
+            changes = InstitutionProfileChanges.create(fields)
+            if retention_requested:
+                if retention_days is None:
+                    raise RetentionPolicyError("O prazo de retenção não pode ser vazio")
+                validate_retention_days(retention_days)
+        except (DomainValidationError, RetentionPolicyError) as error:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=str(error),
@@ -245,7 +277,9 @@ def create_institution_profile_router(session_factory: sessionmaker[Session]) ->
         with session_factory() as session:
             institution = _scoped_institution(session, current_user.institution_id)
             current = {field: getattr(institution, field) for field in INSTITUTION_PROFILE_FIELDS}
-            diff = changes.diff(current)
+            diff: dict[str, dict[str, Any]] = dict(changes.diff(current))
+            if retention_requested and institution.retention_days != retention_days:
+                diff["retention_days"] = {"from": institution.retention_days, "to": retention_days}
             if diff:
                 for field, change in diff.items():
                     setattr(institution, field, change["to"])
