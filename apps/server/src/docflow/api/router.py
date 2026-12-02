@@ -27,6 +27,7 @@ def create_api_router(
     celery_app: Celery | None = None,
     *,
     llm_provider: LLMProvider,
+    documents_bucket: str = "documents",
 ) -> APIRouter:
     router = APIRouter()
     router.include_router(health_router)
@@ -55,7 +56,13 @@ def create_api_router(
         )
     v1_router.include_router(create_templates_router(session_factory))
     v1_router.include_router(
-        create_documents_router(session_factory, llm_provider, celery_app)
+        create_documents_router(
+            session_factory,
+            llm_provider,
+            celery_app,
+            storage=storage,
+            documents_bucket=documents_bucket,
+        )
     )
     v1_router.include_router(users_router)
     router.include_router(v1_router)

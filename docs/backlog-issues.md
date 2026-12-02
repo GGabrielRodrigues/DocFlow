@@ -350,8 +350,8 @@ Cobre RF-22. Depende de WK-06.
 
 ### BE-18 · Exportação de documento (DOCX/PDF) `[M3][backend][feature][M]`
 Cobre RF-23.
-- [ ] Renderizar DOCX a partir do modelo e converter para PDF (ex.: LibreOffice headless no worker)
-- [ ] Armazenar e entregar por URL assinada; registrar na auditoria
+- [x] Renderizar DOCX a partir do modelo e converter para PDF (ex.: LibreOffice headless no worker)
+- [x] Armazenar e entregar por URL assinada; registrar na auditoria
 
 ### BE-19 · Busca, filtros e dashboard `[M3][backend][feature][M]`
 Cobre RF-28, RF-29.

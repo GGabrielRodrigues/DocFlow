@@ -5,7 +5,7 @@ import json
 import re
 from datetime import datetime
 from math import ceil
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
 from celery import Celery
@@ -53,6 +53,7 @@ from docflow.infra.database.models import (
     UserModel,
 )
 from docflow.infra.email.smtp import SMTPEmailSender
+from docflow.infra.storage import ObjectStorage, StorageError
 
 _SECTION_KEY = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 _MAX_SECTION_LENGTH = 100_000
@@ -136,6 +137,25 @@ class SectionRegenerationRequest(BaseModel):
     expected_version_number: int = Field(ge=1)
     instruction: str | None = Field(default=None, max_length=2000)
     source_material: str | None = Field(default=None, max_length=_MAX_SOURCE_LENGTH)
+
+
+class DocumentExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version_number: int = Field(ge=1)
+    format: Literal["DOCX", "PDF"]
+
+
+class DocumentExportResponse(BaseModel):
+    job_id: UUID
+    document_id: UUID
+    state: JobState
+    progress: int
+    version_number: int
+    format: Literal["DOCX", "PDF"]
+    download_url: str | None = None
+    expires_in: int | None = None
+    error: str | None = None
 
 
 class DocumentReviewRequest(BaseModel):
@@ -351,6 +371,9 @@ def create_documents_router(
     session_factory: sessionmaker[Session],
     llm_provider: LLMProvider,
     celery_app: Celery | None = None,
+    *,
+    storage: ObjectStorage | None = None,
+    documents_bucket: str = "documents",
 ) -> APIRouter:
     router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -1334,6 +1357,226 @@ def create_documents_router(
             summary=review.value.summary,
             findings=review.value.findings,
         )
+
+    @router.post(
+        "/{document_id}/exports",
+        response_model=DocumentExportResponse,
+        status_code=status.HTTP_202_ACCEPTED,
+    )
+    def request_document_export(
+        document_id: UUID,
+        payload: DocumentExportRequest,
+        request: Request,
+        current_user: UserModel = Depends(get_current_user),
+        idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+    ) -> DocumentExportResponse:
+        if celery_app is None or storage is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="O serviço de exportação está indisponível",
+            )
+        if idempotency_key is not None and not 1 <= len(idempotency_key) <= 255:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="A chave de idempotência deve ter entre 1 e 255 caracteres",
+            )
+
+        with session_factory() as db:
+            set_tenant_context(db, current_user.institution_id)
+            document = get_document(db, document_id, current_user, lock=True)
+            ensure_expected_version(document, payload.expected_version_number)
+            current_version = get_version(db, document, document.current_version_number)
+
+            existing: JobModel | None = None
+            if idempotency_key:
+                existing = db.scalar(
+                    select(JobModel).where(
+                        JobModel.institution_id == current_user.institution_id,
+                        JobModel.idempotency_key == idempotency_key,
+                    )
+                )
+                if existing is not None:
+                    existing_payload = existing.payload or {}
+                    if (
+                        existing.type != JobType.DOCUMENT_EXPORT.value
+                        or existing.resource_type != "DOCUMENT"
+                        or existing.resource_id != document.id
+                        or existing_payload.get("format") != payload.format
+                        or existing_payload.get("version_number")
+                        != payload.expected_version_number
+                    ):
+                        raise HTTPException(
+                            status_code=status.HTTP_409_CONFLICT,
+                            detail="Chave de idempotência já utilizada para outra exportação",
+                        )
+                    return DocumentExportResponse(
+                        job_id=UUID(existing.id),
+                        document_id=document_id,
+                        state=JobState(existing.state),
+                        progress=existing.progress,
+                        version_number=payload.expected_version_number,
+                        format=payload.format,
+                        error=existing.error,
+                    )
+
+            job_id = str(uuid4())
+            filename_stem = re.sub(
+                r"[^A-Za-z0-9._-]+",
+                "-",
+                current_version.title,
+            ).strip(".-")[:80] or "documento"
+            filename = (
+                f"{filename_stem}-v{payload.expected_version_number}."
+                f"{payload.format.lower()}"
+            )
+            storage_key = (
+                f"{current_user.institution_id}/documents/{document.id}/exports/"
+                f"{payload.expected_version_number}/{job_id}.{payload.format.lower()}"
+            )
+            job = JobModel(
+                id=job_id,
+                institution_id=current_user.institution_id,
+                requested_by_id=current_user.id,
+                type=JobType.DOCUMENT_EXPORT.value,
+                state=JobState.QUEUED.value,
+                progress=0,
+                error=None,
+                attempts=1,
+                resource_type="DOCUMENT",
+                resource_id=document.id,
+                payload={
+                    "format": payload.format,
+                    "version_number": payload.expected_version_number,
+                    "template_version_id": document.template_version_id,
+                    "storage_bucket": documents_bucket,
+                    "storage_key": storage_key,
+                    "filename": filename,
+                },
+                idempotency_key=idempotency_key,
+            )
+            db.add(job)
+            add_audit(
+                db,
+                document,
+                current_user,
+                request,
+                "document.export_requested",
+                {
+                    "job_id": job_id,
+                    "version": payload.expected_version_number,
+                    "format": payload.format,
+                },
+            )
+            try:
+                db.commit()
+            except IntegrityError as error:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="A exportação entrou em conflito com outra solicitação",
+                ) from error
+            db.refresh(job)
+
+            task_result = celery_app.tasks["docflow.tasks.jobs.run"].apply_async(
+                args=[job.id, job.institution_id],
+                queue="cpu",
+            )
+            job.celery_task_id = task_result.id
+            db.commit()
+
+            return DocumentExportResponse(
+                job_id=UUID(job.id),
+                document_id=document_id,
+                state=JobState(job.state),
+                progress=job.progress,
+                version_number=payload.expected_version_number,
+                format=payload.format,
+                error=job.error,
+            )
+
+    @router.get(
+        "/{document_id}/exports/{job_id}",
+        response_model=DocumentExportResponse,
+    )
+    def get_document_export(
+        document_id: UUID,
+        job_id: UUID,
+        current_user: UserModel = Depends(get_current_user),
+    ) -> DocumentExportResponse:
+        with session_factory() as db:
+            set_tenant_context(db, current_user.institution_id)
+            document = get_document(db, document_id, current_user)
+            job = db.scalar(
+                select(JobModel).where(
+                    JobModel.id == str(job_id),
+                    JobModel.institution_id == current_user.institution_id,
+                    JobModel.type == JobType.DOCUMENT_EXPORT.value,
+                    JobModel.resource_type == "DOCUMENT",
+                    JobModel.resource_id == document.id,
+                )
+            )
+            if job is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Exportação não encontrada",
+                )
+            export_payload = job.payload or {}
+            export_format = export_payload.get("format")
+            version_number = export_payload.get("version_number")
+            bucket = export_payload.get("storage_bucket")
+            key = export_payload.get("storage_key")
+            filename = export_payload.get("filename")
+            if (
+                export_format not in {"DOCX", "PDF"}
+                or not isinstance(version_number, int)
+                or isinstance(version_number, bool)
+                or not isinstance(bucket, str)
+                or bucket != documents_bucket
+                or not isinstance(key, str)
+                or not key.startswith(
+                    f"{current_user.institution_id}/documents/{document.id}/exports/"
+                )
+                or not isinstance(filename, str)
+                or re.fullmatch(r"[A-Za-z0-9._-]{1,120}", filename) is None
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Os dados da exportação são inválidos",
+                )
+
+            download_url = None
+            expires_in = None
+            if job.state == JobState.COMPLETED.value:
+                if storage is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail="O storage está indisponível",
+                    )
+                expires_in = 900
+                try:
+                    download_url = storage.presign_object(
+                        bucket=bucket,
+                        key=key,
+                        expires_seconds=expires_in,
+                        download_filename=filename,
+                    )
+                except (StorageError, NotImplementedError) as error:
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail="Storage temporariamente indisponível",
+                    ) from error
+
+            return DocumentExportResponse(
+                job_id=UUID(job.id),
+                document_id=document_id,
+                state=JobState(job.state),
+                progress=job.progress,
+                version_number=version_number,
+                format=cast(Literal["DOCX", "PDF"], export_format),
+                download_url=download_url,
+                expires_in=expires_in,
+                error=job.error,
+            )
 
     @router.patch("/{document_id}", response_model=DocumentDetail)
     def update_document(

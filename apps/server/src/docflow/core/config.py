@@ -58,6 +58,10 @@ class Settings(BaseSettings):
         default="media-raw",
         validation_alias=AliasChoices("DOCFLOW_STORAGE_BUCKET_MEDIA_RAW", "S3_BUCKET_MEDIA_RAW"),
     )
+    storage_bucket_documents: str = Field(
+        default="documents",
+        validation_alias=AliasChoices("DOCFLOW_STORAGE_BUCKET_DOCUMENTS", "S3_BUCKET_DOCUMENTS"),
+    )
     ffprobe_binary: str = "ffprobe"
     ffprobe_timeout_seconds: float = 120
     ffmpeg_binary: str = "ffmpeg"

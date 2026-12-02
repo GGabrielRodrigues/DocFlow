@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Callable, Coroutine
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -56,6 +57,10 @@ from docflow.infra.email.smtp import SMTPEmailSender
 from docflow.infra.llm import create_llm_provider
 from docflow.infra.storage import S3ObjectStorage
 from docflow.infra.transcription import create_transcription_provider
+from docflow.tasks.document_export import (
+    DocumentExportRenderError,
+    render_document_export,
+)
 from docflow.tasks.document_generation_agent import (
     DocumentGenerationChunkingError,
     DocumentGenerationRequests,
@@ -67,10 +72,15 @@ from docflow.tasks.document_generation_agent import (
 logger = logging.getLogger("docflow.jobs")
 MAX_TRANSCRIPTION_RETRIES = 3
 MAX_DOCUMENT_GENERATION_RETRIES = 3
+MAX_DOCUMENT_EXPORT_RETRIES = 3
 PRESIGNED_MEDIA_URL_TTL_SECONDS = 18_000
 
 
 class DocumentGenerationInputError(ValueError):
+    pass
+
+
+class DocumentExportInputError(ValueError):
     pass
 
 
@@ -831,6 +841,274 @@ def _run_document_generation_job(
         raise self.retry(exc=exc, countdown=countdown) from exc
 
 
+def _run_document_export_job(
+    self: Task,
+    settings: Settings,
+    session_factory: Any,
+    job_id: str,
+    institution_id: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    retry_number = int(getattr(self.request, "retries", 0))
+    storage: S3ObjectStorage | None = None
+    storage_bucket: str | None = None
+    storage_key: str | None = None
+    try:
+        export_format = payload.get("format")
+        version_number = payload.get("version_number")
+        storage_bucket_value = payload.get("storage_bucket")
+        storage_key_value = payload.get("storage_key")
+        filename = payload.get("filename")
+        template_version_id = payload.get("template_version_id")
+        if (
+            export_format not in {"DOCX", "PDF"}
+            or isinstance(version_number, bool)
+            or not isinstance(version_number, int)
+            or version_number < 1
+            or not isinstance(storage_bucket_value, str)
+            or storage_bucket_value != settings.storage_bucket_documents
+            or not isinstance(storage_key_value, str)
+            or not isinstance(filename, str)
+            or re.fullmatch(r"[A-Za-z0-9._-]{1,120}", filename) is None
+            or (
+                template_version_id is not None
+                and not isinstance(template_version_id, str)
+            )
+        ):
+            raise DocumentExportInputError("Os dados do job de exportação são inválidos")
+
+        with session_factory() as db:
+            _set_tenant_context(db, institution_id)
+            job = db.scalar(
+                select(JobModel).where(
+                    JobModel.id == job_id,
+                    JobModel.institution_id == institution_id,
+                    JobModel.type == JobType.DOCUMENT_EXPORT.value,
+                    JobModel.resource_type == "DOCUMENT",
+                )
+            )
+            if job is None:
+                raise DocumentExportInputError("Job de exportação não encontrado")
+            if job.state == JobState.CANCELED.value:
+                return {"job_id": job_id, "status": "canceled"}
+            if job.state == JobState.COMPLETED.value:
+                return {"job_id": job_id, "status": "completed", "progress": 100}
+
+            document = db.scalar(
+                select(DocumentModel).where(
+                    DocumentModel.id == job.resource_id,
+                    DocumentModel.institution_id == institution_id,
+                )
+            )
+            user = db.get(UserModel, job.requested_by_id)
+            if document is None or user is None or user.institution_id != institution_id:
+                raise DocumentExportInputError("Documento ou solicitante da exportação não encontrado")
+            if (
+                document.author_id != user.id
+                and user.role.strip().upper() != "ADMIN"
+                and document.status != DocumentStatus.IN_VALIDATION.value
+            ):
+                raise DocumentExportInputError(
+                    "O solicitante não tem mais acesso ao documento exportado"
+                )
+            key_prefix = (
+                f"{institution_id}/documents/{document.id}/exports/{version_number}/"
+            )
+            if not storage_key_value.startswith(key_prefix) or not storage_key_value.endswith(
+                f"/{job_id}.{export_format.lower()}"
+            ):
+                raise DocumentExportInputError("A chave de storage da exportação é inválida")
+
+            document_version = db.scalar(
+                select(DocumentVersionModel).where(
+                    DocumentVersionModel.document_id == document.id,
+                    DocumentVersionModel.institution_id == institution_id,
+                    DocumentVersionModel.version_number == version_number,
+                )
+            )
+            if document_version is None:
+                raise DocumentExportInputError("A versão solicitada do documento não existe")
+            if template_version_id != document.template_version_id:
+                raise DocumentExportInputError(
+                    "A versão do modelo mudou desde a solicitação de exportação"
+                )
+
+            template_format: str | None = None
+            template_content: bytes | None = None
+            if template_version_id is not None:
+                template_version = db.scalar(
+                    select(TemplateVersionModel).where(
+                        TemplateVersionModel.id == template_version_id,
+                        (TemplateVersionModel.institution_id == institution_id)
+                        | (TemplateVersionModel.institution_id.is_(None)),
+                    )
+                )
+                if template_version is None:
+                    raise DocumentExportInputError("A versão do modelo não existe")
+                template = db.scalar(
+                    select(TemplateModel).where(
+                        TemplateModel.id == template_version.template_id,
+                        (TemplateModel.institution_id == institution_id)
+                        | (TemplateModel.institution_id.is_(None)),
+                    )
+                )
+                if template is None:
+                    raise DocumentExportInputError("O modelo do documento não existe")
+                template_format = template_version.body_format
+                template_content = template_version.body_content
+
+            title = document_version.title
+            sections = document_version.sections
+            extracted_fields = document_version.extracted_fields
+            document_id = document.id
+
+        if not settings.storage_endpoint or not settings.storage_access_key or not settings.storage_secret_key:
+            raise DocumentExportInputError("Storage S3 não configurado para exportação")
+
+        if progress_result := _update_progress(
+            self, session_factory, job_id, institution_id, 10
+        ):
+            return {"job_id": job_id, "status": progress_result}
+        storage = S3ObjectStorage(
+            endpoint=settings.storage_endpoint,
+            access_key=settings.storage_access_key,
+            secret_key=settings.storage_secret_key,
+            region=settings.storage_region,
+        )
+        storage_bucket = storage_bucket_value
+        storage_key = storage_key_value
+
+        rendered_content = render_document_export(
+            title=title,
+            sections=sections,
+            extracted_fields=extracted_fields,
+            template_format=template_format,
+            template_content=template_content,
+            export_format=export_format,
+        )
+        if progress_result := _update_progress(
+            self, session_factory, job_id, institution_id, 85
+        ):
+            return {"job_id": job_id, "status": progress_result}
+        if _is_job_canceled(session_factory, job_id, institution_id):
+            return {"job_id": job_id, "status": "canceled"}
+
+        content_type = (
+            "application/pdf"
+            if export_format == "PDF"
+            else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+        storage.put_object(
+            bucket=storage_bucket,
+            key=storage_key,
+            body=rendered_content,
+            content_type=content_type,
+        )
+        with session_factory() as db:
+            _set_tenant_context(db, institution_id)
+            job = db.scalar(
+                select(JobModel)
+                .where(
+                    JobModel.id == job_id,
+                    JobModel.institution_id == institution_id,
+                )
+                .with_for_update()
+            )
+            if job is None:
+                return {"job_id": job_id, "status": "not_found"}
+            if job.state == JobState.CANCELED.value:
+                storage.delete_object(bucket=storage_bucket, key=storage_key)
+                return {"job_id": job_id, "status": "canceled"}
+            if job.state == JobState.COMPLETED.value:
+                return {"job_id": job_id, "status": "completed", "progress": 100}
+
+            user = db.get(UserModel, job.requested_by_id)
+            if user is None or user.institution_id != institution_id:
+                raise DocumentExportInputError("Solicitante da exportação não encontrado")
+            job.state = JobState.COMPLETED.value
+            job.progress = 100
+            job.error = None
+            job.attempts = max(job.attempts, retry_number + 1)
+            db.add(
+                AuditLogModel(
+                    institution_id=institution_id,
+                    user_id=user.id,
+                    action="document.exported",
+                    resource_type="document",
+                    resource_id=document_id,
+                    details={
+                        "job_id": job_id,
+                        "version": version_number,
+                        "format": export_format,
+                        "storage_key": storage_key,
+                    },
+                )
+            )
+            db.commit()
+
+        self.update_state(
+            task_id=self.request.id,
+            state="PROGRESS",
+            meta={
+                "job_id": job_id,
+                "progress": 100,
+                "document_id": document_id,
+            },
+        )
+        _notify_job_result(settings, session_factory, job, is_success=True)
+        return {
+            "job_id": job_id,
+            "status": "completed",
+            "progress": 100,
+            "document_id": document_id,
+        }
+    except (DocumentExportInputError, DocumentExportRenderError) as exc:
+        failed_job = _mark_failed(
+            session_factory,
+            job_id,
+            institution_id,
+            exc,
+            retry_number + 1,
+        )
+        if failed_job is None:
+            return {"job_id": job_id, "status": "not_found"}
+        if failed_job.state == JobState.CANCELED.value:
+            return {"job_id": job_id, "status": "canceled"}
+        _notify_job_result(settings, session_factory, failed_job, is_success=False)
+        return {"job_id": job_id, "status": "failed", "error": str(exc)}
+    except Exception as exc:
+        if _is_job_canceled(session_factory, job_id, institution_id):
+            return {"job_id": job_id, "status": "canceled"}
+        if retry_number >= MAX_DOCUMENT_EXPORT_RETRIES:
+            failed_job = _mark_failed(
+                session_factory,
+                job_id,
+                institution_id,
+                exc,
+                retry_number + 1,
+            )
+            if failed_job is None:
+                return {"job_id": job_id, "status": "not_found"}
+            if failed_job.state == JobState.CANCELED.value:
+                return {"job_id": job_id, "status": "canceled"}
+            _notify_job_result(settings, session_factory, failed_job, is_success=False)
+            return {"job_id": job_id, "status": "failed", "error": str(exc)}
+
+        with session_factory() as db:
+            _set_tenant_context(db, institution_id)
+            job = db.get(JobModel, job_id)
+            if job is None or job.institution_id != institution_id:
+                return {"job_id": job_id, "status": "not_found"}
+            if job.state == JobState.CANCELED.value:
+                return {"job_id": job_id, "status": "canceled"}
+            job.state = JobState.QUEUED.value
+            job.attempts = max(job.attempts, retry_number + 1)
+            job.error = str(exc)[:2000]
+            db.commit()
+        countdown = min(30 * (2**retry_number), 600)
+        raise self.retry(exc=exc, countdown=countdown) from exc
+
+
 def run_job_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]:
     app_config = self.app.conf
     settings = Settings(
@@ -840,6 +1118,7 @@ def run_job_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]
         storage_secret_key=app_config.docflow_storage_secret_key,
         storage_region=str(app_config.docflow_storage_region),
         storage_bucket_media_raw=str(app_config.docflow_storage_bucket_media_raw),
+        storage_bucket_documents=str(app_config.docflow_storage_bucket_documents),
         ffmpeg_binary=str(app_config.docflow_ffmpeg_binary),
         ffmpeg_timeout_seconds=float(app_config.docflow_ffmpeg_timeout_seconds),
         transcription_provider=str(app_config.docflow_transcription_provider),
@@ -874,6 +1153,15 @@ def run_job_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]
         db.commit()
 
     retry_number = int(getattr(self.request, "retries", 0))
+    if job_type == JobType.DOCUMENT_EXPORT.value:
+        return _run_document_export_job(
+            self,
+            settings,
+            session_factory,
+            job_id,
+            institution_id,
+            payload,
+        )
     if job_type == JobType.DOCUMENT_GENERATION.value:
         return _run_document_generation_job(
             self,

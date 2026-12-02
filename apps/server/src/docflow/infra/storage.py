@@ -22,6 +22,16 @@ class StorageError(RuntimeError):
 
 
 class ObjectStorage:
+    def put_object(
+        self,
+        *,
+        bucket: str,
+        key: str,
+        body: bytes,
+        content_type: str,
+    ) -> None:
+        raise NotImplementedError
+
     def create_multipart_upload(self, *, bucket: str, key: str, content_type: str) -> str:
         raise NotImplementedError
 
@@ -74,6 +84,22 @@ class S3ObjectStorage(ObjectStorage):
         self.secret_key = secret_key
         self.region = region
         self.presign_expiry_seconds = presign_expiry_seconds
+
+    def put_object(
+        self,
+        *,
+        bucket: str,
+        key: str,
+        body: bytes,
+        content_type: str,
+    ) -> None:
+        self._request(
+            "PUT",
+            bucket,
+            key,
+            headers={"Content-Type": content_type},
+            body=body,
+        )
 
     def create_multipart_upload(self, *, bucket: str, key: str, content_type: str) -> str:
         response = cast(
@@ -284,6 +310,20 @@ class _Upload:
 class InMemoryObjectStorage(ObjectStorage):
     uploads: dict[str, _Upload] = field(default_factory=dict)
     objects: dict[tuple[str, str], dict[str, object]] = field(default_factory=dict)
+
+    def put_object(
+        self,
+        *,
+        bucket: str,
+        key: str,
+        body: bytes,
+        content_type: str,
+    ) -> None:
+        self.objects[(bucket, key)] = {
+            "body": body,
+            "content_type": content_type,
+            "content_length": len(body),
+        }
 
     def create_multipart_upload(self, *, bucket: str, key: str, content_type: str) -> str:
         upload_id = str(uuid4())

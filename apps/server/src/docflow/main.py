@@ -81,6 +81,7 @@ def create_app(
             app_settings.storage_bucket_media_raw,
             celery_app or create_celery_app(app_settings),
             llm_provider=llm_provider or create_llm_provider(app_settings),
+            documents_bucket=app_settings.storage_bucket_documents,
         )
     )
     return app

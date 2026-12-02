@@ -69,6 +69,7 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
         docflow_storage_secret_key=cfg.storage_secret_key,
         docflow_storage_region=cfg.storage_region,
         docflow_storage_bucket_media_raw=cfg.storage_bucket_media_raw,
+        docflow_storage_bucket_documents=cfg.storage_bucket_documents,
         docflow_ffprobe_binary=cfg.ffprobe_binary,
         docflow_ffprobe_timeout_seconds=cfg.ffprobe_timeout_seconds,
         docflow_ffmpeg_binary=cfg.ffmpeg_binary,

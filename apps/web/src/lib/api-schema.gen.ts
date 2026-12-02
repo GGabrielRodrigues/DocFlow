@@ -93,6 +93,21 @@ export interface components {
       title_diff: components["schemas"]["SectionDiff"] | null
       changed_sections: Record<string, components["schemas"]["SectionDiff"]>
     }
+    DocumentExportRequest: {
+      expected_version_number: number
+      format: "DOCX" | "PDF"
+    }
+    DocumentExportResponse: {
+      job_id: string
+      document_id: string
+      state: components["schemas"]["JobState"]
+      progress: number
+      version_number: number
+      format: "DOCX" | "PDF"
+      download_url?: string | null
+      expires_in?: number | null
+      error?: string | null
+    }
     DocumentGenerationRequest: {
       template_id: string
       transcript_ids: string[]
@@ -1931,6 +1946,58 @@ export interface operations {
       }
     }
   }
+  request_document_export_api_v1_documents__document_id__exports_post: {
+    parameters: {
+      path: {
+        document_id: string
+      }
+      header?: {
+        "Idempotency-Key"?: string | null
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentExportRequest"]
+      }
+    }
+    responses: {
+      "202": {
+        content: {
+          "application/json": components["schemas"]["DocumentExportResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  get_document_export_api_v1_documents__document_id__exports__job_id__get: {
+    parameters: {
+      path: {
+        document_id: string
+        job_id: string
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DocumentExportResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
   complete_document_field_api_v1_documents__document_id__fields__field_key__patch: {
     parameters: {
       path: {
@@ -2326,6 +2393,12 @@ export interface paths {
   "/api/v1/documents/{document_id}/review": {
     post: operations["review_document_api_v1_documents__document_id__review_post"]
   }
+  "/api/v1/documents/{document_id}/exports": {
+    post: operations["request_document_export_api_v1_documents__document_id__exports_post"]
+  }
+  "/api/v1/documents/{document_id}/exports/{job_id}": {
+    get: operations["get_document_export_api_v1_documents__document_id__exports__job_id__get"]
+  }
   "/api/v1/documents/{document_id}/fields/{field_key}": {
     patch: operations["complete_document_field_api_v1_documents__document_id__fields__field_key__patch"]
   }
@@ -2368,6 +2441,8 @@ export type DocumentApprovalPolicyUpdate = components["schemas"]["DocumentApprov
 export type DocumentCreateRequest = components["schemas"]["DocumentCreateRequest"]
 export type DocumentDetail = components["schemas"]["DocumentDetail"]
 export type DocumentDiffResponse = components["schemas"]["DocumentDiffResponse"]
+export type DocumentExportRequest = components["schemas"]["DocumentExportRequest"]
+export type DocumentExportResponse = components["schemas"]["DocumentExportResponse"]
 export type DocumentGenerationRequest = components["schemas"]["DocumentGenerationRequest"]
 export type DocumentListItem = components["schemas"]["DocumentListItem"]
 export type DocumentListResponse = components["schemas"]["DocumentListResponse"]

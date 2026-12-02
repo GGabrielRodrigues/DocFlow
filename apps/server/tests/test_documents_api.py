@@ -31,7 +31,9 @@ from docflow.infra.database.models import (
 from docflow.infra.database.session import create_session_factory
 from docflow.infra.email.memory import FakeEmailSender
 from docflow.infra.llm import FakeLLMProvider
+from docflow.infra.storage import InMemoryObjectStorage
 from docflow.main import create_app
+from docflow.tasks import jobs as jobs_task
 
 
 def _client(
@@ -39,6 +41,7 @@ def _client(
     *,
     role: str = "ADMIN",
     provider: FakeLLMProvider | None = None,
+    storage: InMemoryObjectStorage | None = None,
 ) -> tuple[TestClient, UserModel, sessionmaker[Session], str, FakeLLMProvider]:
     institution_id = str(uuid4())
     user = UserModel(
@@ -51,10 +54,16 @@ def _client(
         status="ACTIVE",
     )
     settings = Settings(
-        database_url=f"sqlite:///{(tmp_path / 'documents.db').resolve().as_posix()}"
+        database_url=f"sqlite:///{(tmp_path / 'documents.db').resolve().as_posix()}",
+        celery_task_always_eager=storage is not None,
+        celery_broker_url="memory://",
+        celery_result_backend="cache+memory://",
+        storage_endpoint="http://storage.example.test" if storage is not None else None,
+        storage_access_key="test-key" if storage is not None else None,
+        storage_secret_key="test-secret" if storage is not None else None,
     )
     llm_provider = provider or FakeLLMProvider()
-    app = create_app(settings, llm_provider=llm_provider)
+    app = create_app(settings, storage=storage, llm_provider=llm_provider)
     email_sender = FakeEmailSender()
     app.dependency_overrides[get_document_email_service] = lambda: EmailNotificationService(
         email_sender
@@ -88,6 +97,75 @@ def _create_document(client: TestClient) -> dict:
     )
     assert response.status_code == 201
     return response.json()
+
+
+@pytest.mark.parametrize(
+    ("export_format", "content_type", "rendered_content"),
+    [
+        (
+            "DOCX",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            b"docx-content",
+        ),
+        ("PDF", "application/pdf", b"%PDF-1.7"),
+    ],
+)
+def test_document_export_job_stores_file_and_returns_signed_url(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    export_format: str,
+    content_type: str,
+    rendered_content: bytes,
+) -> None:
+    storage = InMemoryObjectStorage()
+    client, _, factory, _, _ = _client(tmp_path, storage=storage)
+    monkeypatch.setattr(
+        jobs_task,
+        "render_document_export",
+        lambda **kwargs: rendered_content,
+    )
+    monkeypatch.setattr(jobs_task, "S3ObjectStorage", lambda **kwargs: storage)
+    monkeypatch.setattr(jobs_task, "_notify_job_result", lambda *args, **kwargs: None)
+    document = _create_document(client)
+
+    requested = client.post(
+        f"/api/v1/documents/{document['id']}/exports",
+        headers={"Idempotency-Key": "document-export-1"},
+        json={"expected_version_number": 1, "format": export_format},
+    )
+    assert requested.status_code == 202
+    job_id = requested.json()["job_id"]
+
+    status_response = client.get(
+        f"/api/v1/documents/{document['id']}/exports/{job_id}"
+    )
+    assert status_response.status_code == 200
+    assert status_response.json()["state"] == "COMPLETED"
+    assert status_response.json()["download_url"].startswith("memory://documents/")
+    assert status_response.json()["expires_in"] == 900
+
+    repeated = client.post(
+        f"/api/v1/documents/{document['id']}/exports",
+        headers={"Idempotency-Key": "document-export-1"},
+        json={"expected_version_number": 1, "format": export_format},
+    )
+    assert repeated.status_code == 202
+    assert repeated.json()["job_id"] == job_id
+    assert len(storage.objects) == 1
+    stored_object = next(iter(storage.objects.values()))
+    assert stored_object["body"] == rendered_content
+    assert stored_object["content_type"] == content_type
+
+    with factory() as db:
+        audit_actions = set(
+            db.scalars(
+                select(AuditLogModel.action).where(
+                    AuditLogModel.resource_id == document["id"]
+                )
+            )
+        )
+    assert "document.export_requested" in audit_actions
+    assert "document.exported" in audit_actions
 
 
 def test_document_edit_history_diff_restore_and_immutable_versions(tmp_path: Path) -> None:

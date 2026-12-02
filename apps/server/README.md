@@ -20,7 +20,7 @@ Em vez de separar o sistema em vários microsserviços (o que exigiria duplicar 
 - `media`: upload multipart no S3/Silo, extração de metadados (`ffprobe`) e compressão de vídeo (`ffmpeg`)
 - `transcription`: pipeline de transcrição em português com diarização de falantes (`TranscriptionProvider`)
 - `templates`: catálogo e versionamento de modelos de documentos institucionais
-- `documents`: edição versionada, regeneração de seção por `LLMProvider`, histórico, diff e restauração; geração inicial, revisão e exportação seguem em outros itens do backlog
+- `documents`: edição versionada, regeneração de seção por `LLMProvider`, histórico, diff e restauração; geração inicial e revisão seguem em outros itens do backlog
 - `audit`: trilha de auditoria imutável (*append-only*)
 - `shared`: configurações (`pydantic-settings`), conexão com banco (SQLAlchemy 2 + Alembic), Celery, segurança e utilitários transversais
 
@@ -72,7 +72,7 @@ Com `DOCFLOW_DEBUG=true`, a documentação interativa fica disponível em
   - `celery -A docflow.worker worker -Q cpu`: inicia worker para a fila `cpu` (processamento de CPU e conversão de documentos).
   - `celery -A docflow.worker worker -Q ai`: inicia worker para a fila `ai` (normalização FFmpeg e transcrição).
   - `docflow-worker`: alias do entrypoint CLI configurado em `pyproject.toml`.
-  - `Dockerfile` produz a imagem Python 3.12 do backend e instala `ffmpeg` (incluindo `ffprobe`) para os workers.
+  - `Dockerfile` produz a imagem Python 3.12 do backend e instala `ffmpeg`/`ffprobe` para mídia e LibreOffice Writer para exportação DOCX/PDF.
   - O worker da fila `io` requer o executável `ffprobe` disponível no `PATH` para validar mídias.
   - O worker da fila `ai` requer o executável `ffmpeg` disponível no `PATH`. O pipeline lê a mídia da URL S3 assinada,
     grava somente o áudio FLAC mono/16 kHz em disco temporário e o remove após a transcrição. O provedor recebe
@@ -101,6 +101,7 @@ comportamento implementado, evitando pastas vazias e camadas artificiais.
 - `POST` e `GET /api/v1/documents`: criação inicial em Rascunho e listagem.
 - `PATCH /api/v1/documents/{id}`: edição com `expected_version_number`; cada alteração cria um snapshot novo.
 - `POST /api/v1/documents/{id}/review`: revisão automática de uma versão, com sugestões estruturadas de inconsistências, ortografia e divergências do modelo; exige consentimento institucional e não altera o documento.
+- `POST /api/v1/documents/{id}/exports`: solicita exportação assíncrona de uma versão em DOCX ou PDF; `GET /api/v1/documents/{id}/exports/{job_id}` consulta o job e disponibiliza URL assinada por 15 minutos após a conclusão.
 - `POST /api/v1/documents/{id}/sections/{section_key}/regenerate`: regeneração estruturada de uma seção.
 - `GET /api/v1/documents/{id}/versions` e `GET /api/v1/documents/{id}/versions/{version_number}`: histórico.
 - `GET /api/v1/documents/{id}/diff?from_version=1&to_version=2`: comparação de título e seções.
@@ -110,6 +111,8 @@ Versões históricas são append-only. A edição de um documento aprovado cria 
 snapshot em Rascunho; documentos em validação não podem ser editados. A regeneração
 usa Gemini 2.5 Flash por padrão e só envia conteúdo ao provedor após um administrador
 habilitar o consentimento em `PATCH /api/v1/institutions/ai-processing-consent`.
+As exportações são executadas na fila `cpu`, armazenadas no bucket `documents` (configurável
+por `S3_BUCKET_DOCUMENTS`/`DOCFLOW_STORAGE_BUCKET_DOCUMENTS`) e registradas na auditoria.
 Consulte [`docs/provedores-ia.md`](./docs/provedores-ia.md) para as variáveis de
 configuração, limites e contabilização de tokens.
 
@@ -123,7 +126,7 @@ Na raiz do monorepo:
 ```bash
 make up          # sobe Postgres, Redis, Silo (com buckets e usuário da aplicação) e Mailpit
 make api-dev     # aplica as migrações e inicia a API em http://localhost:8000
-make worker-dev  # worker Celery (filas io, cpu e ai); requer ffprobe no PATH
+make worker-dev  # worker Celery (filas io, cpu e ai); requer ffprobe e LibreOffice no PATH
 make web-dev     # front em http://localhost:8443
 ```
 

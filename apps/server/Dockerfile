@@ -22,9 +22,9 @@ RUN poetry install --only main
 
 FROM python:3.12-slim AS runtime
 
-# ffprobe/ffmpeg: validação de metadados (WK-02) e compressão de vídeo.
+# ffprobe/ffmpeg: mídia; LibreOffice: conversão de documentos para DOCX/PDF (BE-18).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
+    && apt-get install -y --no-install-recommends ffmpeg libreoffice-writer fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --system docflow && useradd --system --gid docflow --home /app docflow
