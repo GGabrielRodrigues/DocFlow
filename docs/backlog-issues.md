@@ -392,8 +392,10 @@ Cobre RF-10, RF-14, RF-18. Lacuna encontrada ao testar a transcrição em produ�
 
 ### BE-26 · Instituição: consultar e editar dados cadastrais `[M1][backend][feature][S]`
 Cobre RF-01. O contrato prevê `GET /api/v1/institution` e `PATCH /api/v1/institution`, mas a API não implementa; hoje a tela "Dados institucionais" só salva no `mock-api`.
-- [ ] `GET` para qualquer usuário da instituição e `PATCH` restrito ao administrador (nome, e-mail, telefone, endereço; CNPJ imutável)
-- [ ] Auditoria da alteração; contrato e cliente TypeScript atualizados
+- [x] `GET` para qualquer usuário da instituição e `PATCH` restrito ao administrador (nome, e-mail, telefone, endereço; CNPJ imutável)
+- [x] Auditoria da alteração; contrato e cliente TypeScript atualizados
+- [x] `GET /institution` também devolve `ai_processing_enabled` e `allow_author_self_approval` (o consentimento de IA não tinha leitura pela API); `PATCH` rejeita com `422` qualquer campo fora de nome/e-mail/telefone/endereço (inclusive `cnpj` e `institution_type`); telefone/endereço vazios limpam o valor; auditoria `institution_update` com o diff
+- [ ] Política de retenção e uso/cotas citados no contrato para `GET /institution` ainda não existem no modelo
 
 ### BE-27 · Compressão: endpoint de solicitação `[M4][backend][feature][S]`
 Cobre RF-08, RN-18. Depende de WK-09. O contrato prevê `POST /api/v1/media/{media_id}/compress`, mas a rota não existe; a WK-09 cobre só o worker.
@@ -624,9 +626,10 @@ Cobre RF-09 a RF-14. Depende de BE-11, BE-12, BE-25. As telas da FE-08 e FE-09 f
 
 ### FE-20 · Integração de usuários e instituição com a API `[M1][frontend][feature][M]`
 Cobre RF-01, RF-03, RN-02, RN-07, RN-15. Depende de BE-06, BE-26. As telas da FE-05 e "Dados institucionais" foram entregues sobre `mock-api`.
-- [ ] Equipe: listar, convidar, editar perfil e ativar/inativar por `GET/POST/PATCH /users`, com as mensagens de bloqueio do último administrador
-- [ ] Dados da instituição por `GET/PATCH /institution` (BE-26)
-- [ ] Política de autoaprovação (`/institutions/document-approval-policy`) e consentimento de IA (`/institutions/ai-processing-consent`) configuráveis pelo administrador
+- [x] Equipe: listar, convidar, editar perfil e ativar/inativar por `GET/POST/PATCH /users`, com as mensagens de bloqueio do último administrador
+- [x] Dados da instituição por `GET/PATCH /institution` (BE-26)
+- [x] Política de autoaprovação (`/institutions/document-approval-policy`) e consentimento de IA (`/institutions/ai-processing-consent`) configuráveis pelo administrador
+- [x] Em modo API: novo usuário recebe convite por e-mail (sem senha no formulário), e-mail não editável, CNPJ e tipo bloqueados; após salvar, a instituição da sessão é atualizada; erros do backend exibidos com `request_id`. Modo `mock` inalterado
 
 ### FE-21 · Integração da biblioteca de modelos com a API `[M3][frontend][feature][M]`
 Cobre RF-15, RF-16, RN-12. Depende de BE-13. As telas da FE-11 foram entregues sobre `mock-api`.
