@@ -97,9 +97,9 @@ O domínio e os casos de uso do DocFlow conhecem **apenas os protocolos internos
 
 ```python
 from docflow.domain.ports.transcription import TranscriptionProvider
-from docflow.domain.transcription import TranscriptionResult
-from typing import Protocol, TypeVar
+from docflow.domain.llm import LLMGenerationResult
 from pydantic import BaseModel
+from typing import Protocol, TypeVar
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -112,8 +112,13 @@ class LLMProvider(Protocol):
         user_content: str,
         response_model: type[T],
         temperature: float = 0.1,
-    ) -> T: ...
+    ) -> LLMGenerationResult[T]: ...
 ```
+
+`LLMGenerationResult[T]` contém a saída validada por Pydantic, o provedor/modelo,
+os tokens de entrada e saída acumulados (inclusive tentativas de reparo) e o número
+de tentativas. O adaptador Gemini impõe timeout e limite de tokens de saída; respostas
+inválidas são reenviadas com feedback de validação até o máximo configurado.
 
 `TranscriptionResult` contém texto e duração, uma lista de `TranscriptionSpeaker` com IDs internos e nomes neutros (`Falante 1`, `Falante 2`...) e segmentos com timestamps em milissegundos, `speaker_id` e confiança entre 0 e 1. O Deepgram identifica automaticamente a quantidade de falantes; `expected_speakers` é uma dica do contrato e não é suportada como parâmetro pela API do Deepgram.
 
@@ -121,8 +126,18 @@ class LLMProvider(Protocol):
 A seleção disponível no código é controlada por variáveis de ambiente no Infisical, sem necessidade de alterar regras de negócio:
 
 - `TRANSCRIPTION_PROVIDER=deepgram` *(valores implementados: `deepgram`, `fake`; AssemblyAI e Google STT seguem como provedores planejados)*
-- `LLM_PROVIDER=gemini` *(valores suportados: `gemini`, `openai`, `fake`)*
+- `LLM_PROVIDER=gemini` *(valores implementados: `gemini`, `fake`; OpenAI permanece como provedor reserva planejado)*
 - `DEEPGRAM_API_KEY`: chave do adaptador Deepgram.
+- `GEMINI_API_KEY`: chave do adaptador Gemini.
+- `GEMINI_MODEL=gemini-2.5-flash`, `LLM_TIMEOUT_SECONDS=120`,
+  `LLM_MAX_RETRIES=2` e `LLM_MAX_OUTPUT_TOKENS=4096` configuram modelo, timeout,
+  tentativas para corrigir JSON inválido e limite de custo por saída. Os equivalentes
+  com prefixo `DOCFLOW_` também são aceitos.
+
+O processamento de documentos por IA exige consentimento explícito da instituição.
+Um administrador pode habilitar ou revogar o consentimento em
+`PATCH /api/v1/institutions/ai-processing-consent`; cada mudança é auditada. A
+regeneração de seção verifica esse consentimento antes de enviar o conteúdo ao provedor.
 
 O adaptador Deepgram usa o endpoint REST oficial com `nova-3`, `pt-BR`, diarização e utterances; envia o arquivo local em streaming e rejeita áudio acima de 2 GB. Rate limits são expostos como `TranscriptionRateLimitError` com o `Retry-After` quando fornecido, para que o worker aplique retentativas sem bloquear a chamada do provedor.
 

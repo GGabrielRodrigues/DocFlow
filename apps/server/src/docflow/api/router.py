@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from docflow.api.routers.audit import router as audit_router
 from docflow.api.routers.auth import router as auth_router
+from docflow.api.routers.documents import create_documents_router
 from docflow.api.routers.health import router as health_router
 from docflow.api.routers.institutions import create_institutions_router
 from docflow.api.routers.jobs import create_jobs_router
@@ -15,6 +16,7 @@ from docflow.api.routers.transcripts import (
 )
 from docflow.api.routers.users import router as users_router
 from docflow.application.media import CeleryMetadataValidationWorker, MediaUploadService
+from docflow.domain.ports.llm import LLMProvider
 from docflow.infra.storage import ObjectStorage, S3ObjectStorage
 
 
@@ -23,6 +25,8 @@ def create_api_router(
     storage: ObjectStorage,
     media_bucket: str = "media-raw",
     celery_app: Celery | None = None,
+    *,
+    llm_provider: LLMProvider,
 ) -> APIRouter:
     router = APIRouter()
     router.include_router(health_router)
@@ -50,6 +54,7 @@ def create_api_router(
             create_transcription_requests_router(session_factory, celery_app)
         )
     v1_router.include_router(create_templates_router(session_factory))
+    v1_router.include_router(create_documents_router(session_factory, llm_provider))
     v1_router.include_router(users_router)
     router.include_router(v1_router)
     return router

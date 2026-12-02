@@ -20,7 +20,7 @@ Em vez de separar o sistema em vários microsserviços (o que exigiria duplicar 
 - `media`: upload multipart no S3/Silo, extração de metadados (`ffprobe`) e compressão de vídeo (`ffmpeg`)
 - `transcription`: pipeline de transcrição em português com diarização de falantes (`TranscriptionProvider`)
 - `templates`: catálogo e versionamento de modelos de documentos institucionais
-- `documents`: geração assistida por IA (`LLMProvider`), revisão automática, fluxo de validação e exportação (DOCX/PDF)
+- `documents`: edição versionada, regeneração de seção por `LLMProvider`, histórico, diff e restauração; geração inicial, revisão e exportação seguem em outros itens do backlog
 - `audit`: trilha de auditoria imutável (*append-only*)
 - `shared`: configurações (`pydantic-settings`), conexão com banco (SQLAlchemy 2 + Alembic), Celery, segurança e utilitários transversais
 
@@ -95,6 +95,22 @@ retorna `503` até que PostgreSQL, Redis e Silo sejam integrados; isso evita
 reportar uma aplicação operacional quando suas dependências ainda não existem.
 Novos módulos de negócio devem seguir essas camadas somente quando houver
 comportamento implementado, evitando pastas vazias e camadas artificiais.
+
+### Documentos versionados
+
+- `POST` e `GET /api/v1/documents`: criação inicial em Rascunho e listagem.
+- `PATCH /api/v1/documents/{id}`: edição com `expected_version_number`; cada alteração cria um snapshot novo.
+- `POST /api/v1/documents/{id}/sections/{section_key}/regenerate`: regeneração estruturada de uma seção.
+- `GET /api/v1/documents/{id}/versions` e `GET /api/v1/documents/{id}/versions/{version_number}`: histórico.
+- `GET /api/v1/documents/{id}/diff?from_version=1&to_version=2`: comparação de título e seções.
+- `POST /api/v1/documents/{id}/restore`: restaura o conteúdo como uma nova versão em Rascunho.
+
+Versões históricas são append-only. A edição de um documento aprovado cria outro
+snapshot em Rascunho; documentos em validação não podem ser editados. A regeneração
+usa Gemini 2.5 Flash por padrão e só envia conteúdo ao provedor após um administrador
+habilitar o consentimento em `PATCH /api/v1/institutions/ai-processing-consent`.
+Consulte [`docs/provedores-ia.md`](./docs/provedores-ia.md) para as variáveis de
+configuração, limites e contabilização de tokens.
 
 Cada requisição HTTP também gera um log JSON com `request_id`, método, caminho,
 status e duração. O nível pode ser configurado com `DOCFLOW_LOG_LEVEL`.

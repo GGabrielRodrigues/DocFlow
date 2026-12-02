@@ -20,6 +20,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, declared_attr, mapped_column
 
 from docflow.domain.audit import AuditLog, AuditLogImmutableError
+from docflow.domain.documents import DocumentVersionImmutableError
 from docflow.domain.templates import (
     SYSTEM_DEFAULT_TEMPLATES,
     TemplateVersionImmutableError,
@@ -44,6 +45,7 @@ class InstitutionModel(Base):
     email: Mapped[str] = mapped_column(String(320), nullable=False)
     phone: Mapped[str | None] = mapped_column(String(50))
     address: Mapped[str | None] = mapped_column(String(500))
+    ai_processing_enabled: Mapped[bool] = mapped_column(default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -377,6 +379,104 @@ class TemplateVersionModel(Base):
     )
 
 
+class DocumentModel(TenantScopedMixin, Base):
+    __tablename__ = "documents"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('DRAFT', 'IN_VALIDATION', 'APPROVED', 'RETURNED')",
+            name="ck_documents_status",
+        ),
+        CheckConstraint(
+            "current_version_number > 0",
+            name="ck_documents_current_version_positive",
+        ),
+    )
+
+    id: Mapped[Id] = mapped_column(default=lambda: str(uuid4()))
+    author_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id"),
+        nullable=False,
+        index=True,
+    )
+    template_version_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("template_versions.id"),
+        nullable=True,
+        index=True,
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False)
+    current_version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+
+class DocumentVersionModel(TenantScopedMixin, Base):
+    __tablename__ = "document_versions"
+    __table_args__ = (
+        CheckConstraint("version_number > 0", name="ck_document_versions_number_positive"),
+        CheckConstraint(
+            "change_type IN ('CREATED', 'EDITED', 'SECTION_REGENERATED', 'RESTORED')",
+            name="ck_document_versions_change_type",
+        ),
+        CheckConstraint(
+            "status IN ('DRAFT', 'IN_VALIDATION', 'APPROVED', 'RETURNED')",
+            name="ck_document_versions_status",
+        ),
+        CheckConstraint(
+            "(llm_input_tokens IS NULL OR llm_input_tokens >= 0) AND "
+            "(llm_output_tokens IS NULL OR llm_output_tokens >= 0)",
+            name="ck_document_versions_llm_tokens_nonnegative",
+        ),
+        UniqueConstraint(
+            "document_id",
+            "version_number",
+            name="uq_document_versions_document_number",
+        ),
+    )
+
+    id: Mapped[Id] = mapped_column(default=lambda: str(uuid4()))
+    document_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    editor_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id"),
+        nullable=False,
+        index=True,
+    )
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    sections: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False)
+    extracted_fields: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False)
+    change_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    change_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    restored_from_version_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    llm_provider: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    llm_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    llm_input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    llm_output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+
 class AuditLogModel(TenantScopedMixin, Base):
     __tablename__ = "audit_logs"
 
@@ -479,6 +579,16 @@ def _prevent_template_version_delete(mapper: Any, connection: Any, target: Any) 
     raise TemplateVersionImmutableError("Versões publicadas de modelos são imutáveis.")
 
 
+@event.listens_for(DocumentVersionModel, "before_update")
+def _prevent_document_version_update(mapper: Any, connection: Any, target: Any) -> None:
+    raise DocumentVersionImmutableError("Versões de documentos são imutáveis.")
+
+
+@event.listens_for(DocumentVersionModel, "before_delete")
+def _prevent_document_version_delete(mapper: Any, connection: Any, target: Any) -> None:
+    raise DocumentVersionImmutableError("Versões de documentos são imutáveis.")
+
+
 @event.listens_for(Session, "do_orm_execute")
 def _prevent_audit_log_bulk_mutation(orm_execute_state: Any) -> None:
     if orm_execute_state.is_delete or orm_execute_state.is_update:
@@ -493,6 +603,8 @@ def _prevent_audit_log_bulk_mutation(orm_execute_state: Any) -> None:
                 raise TranscriptEditImmutableError(
                     "Operações em lote de alteração ou exclusão no histórico de transcrições são proibidas."
                 )
+            if issubclass(bind_mapper.class_, DocumentVersionModel):
+                raise DocumentVersionImmutableError("Versões de documentos são imutáveis.")
 
 
 def seed_system_templates(session_factory: Any) -> None:
@@ -550,6 +662,28 @@ def ensure_sqlite_template_version_triggers(engine: Any) -> None:
             BEFORE DELETE ON template_versions
             BEGIN
                 SELECT RAISE(ABORT, 'Published template versions are immutable');
+            END
+            """
+        )
+
+
+def ensure_sqlite_document_version_triggers(engine: Any) -> None:
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_document_versions_prevent_update
+            BEFORE UPDATE ON document_versions
+            BEGIN
+                SELECT RAISE(ABORT, 'Document versions are immutable');
+            END
+            """
+        )
+        connection.exec_driver_sql(
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_document_versions_prevent_delete
+            BEFORE DELETE ON document_versions
+            BEGIN
+                SELECT RAISE(ABORT, 'Document versions are immutable');
             END
             """
         )

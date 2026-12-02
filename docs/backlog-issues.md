@@ -324,9 +324,9 @@ Cobre RF-18, RF-19, RF-20, RN-06, RN-08. Depende de BE-13, WK-05.
 
 ### BE-15 · Documento: edição, regeneração de seções e versões `[M3][backend][feature][L]`
 Cobre RF-21, RF-26, RN-09.
-- [ ] Edição do conteúdo; regenerar uma seção
-- [ ] Histórico de versões, diff e restauração
-- [ ] Aprovado é imutável; edição cria nova versão em Rascunho
+- [x] Edição do conteúdo; regenerar uma seção
+- [x] Histórico de versões, diff e restauração
+- [x] Aprovado é imutável; edição cria nova versão em Rascunho
 
 ### BE-16 · Fluxo de validação e aprovação `[M3][backend][feature][M]`
 Cobre RF-24, RF-25, RN-06, RN-07, RN-08, RN-10.
@@ -406,9 +406,9 @@ Cobre RF-09, RF-10, RNF-01. Depende de WK-02, WK-03.
 
 ### WK-05 · Interface `LLMProvider` + saída estruturada `[M3][workers][feature][L]`
 Cobre RNF-12. Depende de DOC-06.
-- [ ] Interface com **fake** e adaptador do provedor escolhido
-- [ ] Saída estruturada validada por Pydantic (reparo/retentativa em caso de saída inválida)
-- [ ] Controle de custo (contagem de tokens) e *timeouts*
+- [x] Interface com **fake** e adaptador do provedor escolhido
+- [x] Saída estruturada validada por Pydantic (reparo/retentativa em caso de saída inválida)
+- [x] Controle de custo (contagem de tokens) e *timeouts*
 
 ### WK-06 · Agente de geração de documentos `[M3][workers][feature][L]`
 Cobre RF-18, RF-19, RF-20, RN-08. Depende de WK-05.

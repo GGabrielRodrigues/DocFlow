@@ -2,12 +2,15 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
+from docflow.api.routers.auth import get_current_user
 from docflow.application.identity import RegisterInstitution
 from docflow.domain.identity import DomainValidationError, RegistrationConflictError
+from docflow.infra.database.models import AuditLogModel, InstitutionModel, UserModel
 from docflow.infra.identity import SqlAlchemyRegistrationRepository
 
 
@@ -59,6 +62,15 @@ class RegistrationResponse(BaseModel):
     administrator: AdministratorResponse
 
 
+class AIProcessingConsentUpdate(BaseModel):
+    enabled: bool
+
+
+class AIProcessingConsentResponse(BaseModel):
+    institution_id: UUID
+    enabled: bool
+
+
 def create_institutions_router(session_factory: sessionmaker[Session]) -> APIRouter:
     router = APIRouter(prefix="/api/v1/institutions", tags=["identity"])
 
@@ -73,6 +85,54 @@ def create_institutions_router(session_factory: sessionmaker[Session]) -> APIRou
             repository = SqlAlchemyRegistrationRepository(session)
             register = RegisterInstitution(repository)
             return _register(payload, register)
+
+    @router.patch(
+        "/ai-processing-consent",
+        response_model=AIProcessingConsentResponse,
+        summary="Atualiza o consentimento institucional para processamento por IA",
+    )
+    def update_ai_processing_consent(
+        payload: AIProcessingConsentUpdate,
+        request: Request,
+        current_user: UserModel = Depends(get_current_user),
+    ) -> AIProcessingConsentResponse:
+        if current_user.role.strip().upper() != "ADMIN":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Somente administradores podem alterar o consentimento da instituição",
+            )
+        with session_factory() as session:
+            if session.get_bind().dialect.name == "postgresql":
+                session.execute(
+                    text(
+                        "SELECT set_config('app.current_institution_id', :institution_id, true)"
+                    ),
+                    {"institution_id": current_user.institution_id},
+                )
+            institution = session.get(InstitutionModel, current_user.institution_id)
+            if institution is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Instituição não encontrada",
+                )
+            if institution.ai_processing_enabled != payload.enabled:
+                institution.ai_processing_enabled = payload.enabled
+                session.add(
+                    AuditLogModel(
+                        institution_id=current_user.institution_id,
+                        user_id=current_user.id,
+                        action="institution.ai_processing_consent_changed",
+                        resource_type="institution",
+                        resource_id=institution.id,
+                        details={"enabled": payload.enabled},
+                        ip_address=request.client.host if request.client else None,
+                    )
+                )
+                session.commit()
+            return AIProcessingConsentResponse(
+                institution_id=UUID(institution.id),
+                enabled=institution.ai_processing_enabled,
+            )
 
     def _register(
         payload: RegistrationRequest, use_case: RegisterInstitution

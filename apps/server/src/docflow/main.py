@@ -10,12 +10,15 @@ from docflow.core.celery import create_celery_app
 from docflow.core.config import Settings, get_settings
 from docflow.core.logging import configure_logging
 from docflow.core.middleware import RequestIdMiddleware
+from docflow.domain.ports.llm import LLMProvider
 from docflow.infra.database.models import (
     Base,
+    ensure_sqlite_document_version_triggers,
     ensure_sqlite_template_version_triggers,
     seed_system_templates,
 )
 from docflow.infra.database.session import create_session_factory
+from docflow.infra.llm import create_llm_provider
 from docflow.infra.storage import InMemoryObjectStorage, ObjectStorage, S3ObjectStorage
 
 
@@ -23,6 +26,7 @@ def create_app(
     settings: Settings | None = None,
     storage: ObjectStorage | None = None,
     celery_app: Celery | None = None,
+    llm_provider: LLMProvider | None = None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
     session_factory = create_session_factory(app_settings)
@@ -31,6 +35,7 @@ def create_app(
         Base.metadata.create_all(engine)
         seed_system_templates(session_factory)
         ensure_sqlite_template_version_triggers(engine)
+        ensure_sqlite_document_version_triggers(engine)
     configure_logging(app_settings.log_level)
     app = FastAPI(
         title="DocFlow API",
@@ -68,6 +73,7 @@ def create_app(
             configured_storage or InMemoryObjectStorage(),
             app_settings.storage_bucket_media_raw,
             celery_app or create_celery_app(app_settings),
+            llm_provider=llm_provider or create_llm_provider(app_settings),
         )
     )
     return app

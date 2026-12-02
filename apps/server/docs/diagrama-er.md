@@ -25,7 +25,7 @@ erDiagram
     string email
     string phone
     string address
-    boolean ai_cloud_enabled "RN-15 consentimento IA nuvem"
+    boolean ai_processing_enabled "RN-15 consentimento IA nuvem"
     int retention_days "RN-14 prazo retencao midias"
     int quota_transcription_minutes "RN-16 limite mensal"
     bigint quota_storage_bytes "RN-16 limite storage"
@@ -218,11 +218,8 @@ erDiagram
     uuid template_version_id FK "Versao exata usada (RN-12)"
     uuid author_id FK "Solicitante e validador (RN-07)"
     string title
-    string category "ATA | OFICIO | MEMORANDO | PRESTACAO_CONTAS"
     string status "DRAFT | IN_VALIDATION | APPROVED | RETURNED"
     int current_version_number
-    text return_justification "Obrigatorio se RETURNED (RN-10)"
-    timestamp approved_at
     timestamp created_at
     timestamp updated_at
   }
@@ -231,14 +228,24 @@ erDiagram
     uuid id PK
     uuid institution_id FK
     uuid document_id FK
-    uuid created_by_id FK
+    uuid editor_id FK
     int version_number
-    jsonb extracted_fields "Valor, status (FILLED/PENDING/AMBIGUOUS), confianca e evidencias"
-    text rendered_content "Conteudo textual das secoes"
-    jsonb ai_review_suggestions "Sugestoes de revisao (RF-22)"
-    string docx_storage_key "DOCX exportado no Silo"
-    string pdf_storage_key "PDF exportado no Silo"
-    string change_summary "Resumo da versao"
+    string title
+    jsonb sections "Conteudo textual por secao"
+    jsonb extracted_fields "Campos estruturados e evidencias"
+    string status "Estado ao criar o snapshot"
+    string change_type "CREATED | EDITED | SECTION_REGENERATED | RESTORED"
+    text change_note
+    int restored_from_version_number
+    string llm_provider
+    string llm_model
+    int llm_input_tokens
+    int llm_output_tokens
     timestamp created_at
   }
 ```
+
+`DOCUMENT_VERSION` é append-only no ORM e protegido por triggers no banco. A
+restauração copia um snapshot anterior para uma nova versão `DRAFT`; jamais altera
+o conteúdo histórico. A regeneração de uma seção exige consentimento institucional
+para IA e registra provedor/modelo e tokens sem incluir o conteúdo privado na auditoria.

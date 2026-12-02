@@ -58,6 +58,41 @@ class Settings(BaseSettings):
     deepgram_api_url: str = "https://api.deepgram.com/v1/listen"
     deepgram_model: str = "nova-3"
     deepgram_timeout_seconds: float = Field(default=600, gt=0)
+    llm_provider: str = Field(
+        default="gemini",
+        validation_alias=AliasChoices("DOCFLOW_LLM_PROVIDER", "LLM_PROVIDER"),
+    )
+    gemini_api_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("DOCFLOW_GEMINI_API_KEY", "GEMINI_API_KEY"),
+    )
+    gemini_model: str = Field(
+        default="gemini-2.5-flash",
+        validation_alias=AliasChoices("DOCFLOW_GEMINI_MODEL", "GEMINI_MODEL"),
+    )
+    llm_timeout_seconds: float = Field(
+        default=120,
+        gt=0,
+        validation_alias=AliasChoices(
+            "DOCFLOW_LLM_TIMEOUT_SECONDS",
+            "LLM_TIMEOUT_SECONDS",
+        ),
+    )
+    llm_max_retries: int = Field(
+        default=2,
+        ge=0,
+        le=5,
+        validation_alias=AliasChoices("DOCFLOW_LLM_MAX_RETRIES", "LLM_MAX_RETRIES"),
+    )
+    llm_max_output_tokens: int = Field(
+        default=4096,
+        ge=1,
+        le=65536,
+        validation_alias=AliasChoices(
+            "DOCFLOW_LLM_MAX_OUTPUT_TOKENS",
+            "LLM_MAX_OUTPUT_TOKENS",
+        ),
+    )
 
     # SMTP / E-mail
     smtp_host: str = Field(
