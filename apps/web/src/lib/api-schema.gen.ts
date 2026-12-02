@@ -295,6 +295,9 @@ export interface components {
       ai_processing_enabled: boolean
       allow_author_self_approval: boolean
       retention_days: number
+      quota_transcription_minutes?: number | null
+      quota_llm_tokens?: number | null
+      quota_storage_bytes?: number | null
       created_at: string
       usage?: components["schemas"]["InstitutionUsageResponse"] | null
     }
@@ -314,6 +317,9 @@ export interface components {
       phone?: string | null
       address?: string | null
       retention_days?: number | null
+      quota_transcription_minutes?: number | null
+      quota_llm_tokens?: number | null
+      quota_storage_bytes?: number | null
     }
     InstitutionRegistrationData: {
       name: string
@@ -467,6 +473,7 @@ export interface components {
     QuotaMetricResponse: {
       used: number
       limit: number
+      default_limit: number
       unit: "minutes" | "tokens" | "bytes"
       percent_used: number
       exceeded: boolean

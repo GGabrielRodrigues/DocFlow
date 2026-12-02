@@ -1,6 +1,7 @@
 import { docflowTypedApi } from "@/lib/api-client"
 import type {
   InstitutionDetailResponse,
+  InstitutionProfileUpdate,
   InstitutionUsageResponse,
   QuotaMetricResponse,
   UpdateUserRequest,
@@ -31,15 +32,37 @@ export interface InstitutionSettings {
   allowAuthorSelfApproval: boolean
   /** Consumo e cotas (BE-20, RN-16); ausente se a API não informar. */
   usage?: InstitutionUsage
+  /** Cotas próprias da instituição; `null` usa o padrão da plataforma. */
+  quotas: InstitutionQuotas
 }
 
 export interface QuotaUsage {
   used: number
+  /** Cota efetiva (própria ou padrão). */
   limit: number
+  /** Cota padrão da plataforma, na mesma unidade. */
+  defaultLimit: number
   unit: QuotaMetricResponse["unit"]
   percentUsed: number
   exceeded: boolean
 }
+
+/**
+ * Cotas próprias nas unidades da API (minutos, tokens e bytes); `null` volta ao padrão.
+ * Usado também na alteração: só os campos presentes são enviados no PATCH.
+ */
+export interface InstitutionQuotas {
+  transcriptionMinutes: number | null
+  llmTokens: number | null
+  storageBytes: number | null
+}
+
+/** Limites aceitos pela API (`PATCH /api/v1/institution`, BE-20). */
+export const QUOTA_MAX = {
+  transcriptionMinutes: 1_000_000,
+  llmTokens: 10_000_000_000,
+  storageBytes: 100 * 1024 ** 4,
+} as const satisfies Record<keyof InstitutionQuotas, number>
 
 export interface InstitutionUsage {
   /** Renovação das cotas mensais (transcrição e tokens). */
@@ -53,6 +76,7 @@ function mapQuota(metric: QuotaMetricResponse): QuotaUsage {
   return {
     used: metric.used,
     limit: metric.limit,
+    defaultLimit: metric.default_limit,
     unit: metric.unit,
     percentUsed: metric.percent_used,
     exceeded: metric.exceeded,
@@ -97,6 +121,11 @@ export function mapApiInstitutionSettings(
     usage: institution.usage
       ? mapApiInstitutionUsage(institution.usage)
       : undefined,
+    quotas: {
+      transcriptionMinutes: institution.quota_transcription_minutes ?? null,
+      llmTokens: institution.quota_llm_tokens ?? null,
+      storageBytes: institution.quota_storage_bytes ?? null,
+    },
   }
 }
 
@@ -162,6 +191,25 @@ export async function updateApiInstitution(
       phone: updated.phone.trim() || null,
       address: updated.address.trim() || null,
     }),
+  )
+}
+
+/** Altera as cotas próprias (ADMIN); `null` volta ao padrão da plataforma (BE-20). */
+export async function updateApiInstitutionQuotas(
+  quotas: Partial<InstitutionQuotas>,
+): Promise<InstitutionSettings> {
+  const changes: InstitutionProfileUpdate = {}
+  if (quotas.transcriptionMinutes !== undefined) {
+    changes.quota_transcription_minutes = quotas.transcriptionMinutes
+  }
+  if (quotas.llmTokens !== undefined) {
+    changes.quota_llm_tokens = quotas.llmTokens
+  }
+  if (quotas.storageBytes !== undefined) {
+    changes.quota_storage_bytes = quotas.storageBytes
+  }
+  return mapApiInstitutionSettings(
+    await docflowTypedApi.identity.updateInstitution(changes),
   )
 }
 

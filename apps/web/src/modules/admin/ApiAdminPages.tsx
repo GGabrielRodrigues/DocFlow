@@ -24,6 +24,7 @@ import {
   updateApiAiProcessingConsent,
   updateApiDocumentApprovalPolicy,
   updateApiInstitution,
+  updateApiInstitutionQuotas,
 } from "./admin-api"
 
 /** Telas de equipe e instituição ligadas à API real (FE-20). */
@@ -137,6 +138,14 @@ export function ApiInstitutionPage({
     },
   })
 
+  const quotasMutation = useMutation({
+    mutationFn: updateApiInstitutionQuotas,
+    onSuccess: (next) => {
+      storeSettings(next)
+      notify("Cotas da instituição atualizadas.")
+    },
+  })
+
   const approvalMutation = useMutation({
     mutationFn: updateApiDocumentApprovalPolicy,
     onSuccess: (allowAuthorSelfApproval) => {
@@ -181,6 +190,8 @@ export function ApiInstitutionPage({
           : undefined
       }
       usage={settings?.usage}
+      quotas={settings?.quotas}
+      saveQuotas={(changes) => quotasMutation.mutateAsync(changes)}
     />
   )
 }

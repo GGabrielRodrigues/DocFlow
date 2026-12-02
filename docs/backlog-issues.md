@@ -366,7 +366,7 @@ Busca: documentos pelo título e seções da versão atual, mídias pelo nome do
 Cobre RN-16, RNF-16.
 - [x] Registro de uso por instituição (minutos transcritos, GB armazenados, tokens) — lançamentos em `usage_records` (migração `0016_usage_quotas`, com carga inicial das mídias já gravadas); ponto genérico `QuotaService.record_media_stored` para a mídia gerada pela compressão (WK-09/BE-27)
 - [x] Bloqueio de novos jobs ao exceder a cota e aviso ao administrador — transcrição, geração/revisão/regeneração por IA e upload respondem `422` `quota-exceeded` (RFC 9457); e-mail aos administradores ativos a 80% e 100%, uma vez por métrica e mês. Cotas padrão por configuração (`DOCFLOW_QUOTA_*`: 600 min/mês, 5 M tokens/mês, 100 GB), sobrescritas por instituição nas colunas `quota_*`
-- [ ] Rota/tela para a operação da plataforma alterar a cota de uma instituição (hoje só por SQL)
+- [x] Rota/tela para alterar a cota de uma instituição — decisão de produto: o `ADMIN` altera as cotas da própria instituição em `PATCH /api/v1/institution` (`quota_transcription_minutes`, `quota_llm_tokens`, `quota_storage_bytes`, nas unidades de `usage`; `null` volta ao padrão; diff em `institution_update`) e no painel "Consumo e cotas" da tela da instituição. Ao alterar, os avisos do mês que o consumo deixou de atingir com o novo limite são liberados para voltar a disparar
 
 ### BE-21 · Retenção e direitos do titular (LGPD) `[M4][backend][security][L]`
 Cobre RF-30, RF-31, RN-14, RN-15, RNF-07.
