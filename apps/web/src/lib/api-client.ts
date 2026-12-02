@@ -6,6 +6,7 @@ import type {
   CreateJobRequest,
   CreateTemplateRequest,
   CreateUserRequest,
+  DashboardSummaryResponse,
   DocumentApprovalPolicyResponse,
   DocumentApprovalPolicyUpdate,
   ForgotPasswordRequest,
@@ -34,6 +35,7 @@ import type {
   RegistrationResponse,
   RenameSpeakerRequest,
   ResetPasswordRequest,
+  SearchResponse,
   SegmentEditRequest,
   SegmentResponse,
   SpeakerResponse,
@@ -195,6 +197,10 @@ export type TranscriptSegmentsQuery = NonNullable<
 >
 
 export type TranscriptExportFormat = "txt" | "docx" | "srt" | "vtt"
+
+export type SearchQuery = NonNullable<
+  operations["search_api_v1_search_get"]["parameters"]["query"]
+>
 
 export type UserListQuery = NonNullable<
   operations["list_users_api_v1_users_get"]["parameters"]["query"]
@@ -467,6 +473,14 @@ export const docflowTypedApi = {
       openapiRequest("/api/v1/audit/{log_id}", "get", {
         pathParams: { log_id: logId },
       }),
+  },
+  search: {
+    search: (query: SearchQuery): Promise<SearchResponse> =>
+      openapiRequest("/api/v1/search", "get", { query }),
+  },
+  dashboard: {
+    getSummary: (): Promise<DashboardSummaryResponse> =>
+      openapiRequest("/api/v1/dashboard/summary", "get"),
   },
   users: {
     listUsers: (query?: UserListQuery): Promise<PaginatedUsersResponse> =>

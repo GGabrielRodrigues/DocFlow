@@ -59,6 +59,43 @@ export interface components {
       email: string
       role: string
     }
+    DashboardActivity: {
+      id: string
+      action: string
+      resource_type: string
+      resource_id?: string | null
+      user_id?: string | null
+      user_name?: string | null
+      details: Record<string, unknown>
+      created_at: string
+    }
+    DashboardDocumentsByStatus: {
+      DRAFT: number
+      IN_VALIDATION: number
+      APPROVED: number
+      RETURNED: number
+    }
+    DashboardProcessingJob: {
+      id: string
+      type: string
+      state: string
+      progress_percent: number
+      resource_type: string
+      resource_id: string
+      resource_name?: string | null
+      created_at: string
+    }
+    DashboardSummaryResponse: {
+      documents_by_status: components["schemas"]["DashboardDocumentsByStatus"]
+      documents_total: number
+      media_by_status: Record<string, number>
+      media_total: number
+      media_processing: number
+      jobs_in_progress: number
+      processing_jobs: components["schemas"]["DashboardProcessingJob"][]
+      recent_activity: components["schemas"]["DashboardActivity"][]
+      activity_scope: "institution" | "user"
+    }
     DocumentApprovalPolicyResponse: {
       institution_id: string
       allow_author_self_approval: boolean
@@ -405,6 +442,29 @@ export interface components {
       new_password: string
     }
     Role: "ADMIN" | "EMPLOYEE"
+    SearchCounts: {
+      document: number
+      media: number
+      transcript: number
+    }
+    SearchResponse: {
+      items: components["schemas"]["SearchResultItem"][]
+      total: number
+      page: number
+      page_size: number
+      total_pages: number
+      counts: components["schemas"]["SearchCounts"]
+    }
+    SearchResultItem: {
+      type: "document" | "media" | "transcript"
+      id: string
+      title: string
+      snippet?: string | null
+      status?: string | null
+      media_id?: string | null
+      segment_start_ms?: number | null
+      updated_at: string
+    }
     SectionDiff: {
       before: string | null
       after: string | null
@@ -2349,6 +2409,52 @@ export interface operations {
       }
     }
   }
+  search_api_v1_search_get: {
+    parameters: {
+      query?: {
+        q: string
+        types?: string | null
+        page?: number
+        page_size?: number
+      }
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["SearchResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  dashboard_summary_api_v1_dashboard_summary_get: {
+    parameters: {
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody?: never
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DashboardSummaryResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
 }
 
 export interface paths {
@@ -2541,6 +2647,12 @@ export interface paths {
   "/api/v1/users/{user_id}": {
     patch: operations["update_user_api_v1_users__user_id__patch"]
   }
+  "/api/v1/search": {
+    get: operations["search_api_v1_search_get"]
+  }
+  "/api/v1/dashboard/summary": {
+    get: operations["dashboard_summary_api_v1_dashboard_summary_get"]
+  }
 }
 
 export type AIProcessingConsentResponse = components["schemas"]["AIProcessingConsentResponse"]
@@ -2553,6 +2665,10 @@ export type CompleteUploadRequest = components["schemas"]["CompleteUploadRequest
 export type CreateJobRequest = components["schemas"]["CreateJobRequest"]
 export type CreateTemplateRequest = components["schemas"]["CreateTemplateRequest"]
 export type CreateUserRequest = components["schemas"]["CreateUserRequest"]
+export type DashboardActivity = components["schemas"]["DashboardActivity"]
+export type DashboardDocumentsByStatus = components["schemas"]["DashboardDocumentsByStatus"]
+export type DashboardProcessingJob = components["schemas"]["DashboardProcessingJob"]
+export type DashboardSummaryResponse = components["schemas"]["DashboardSummaryResponse"]
 export type DocumentApprovalPolicyResponse = components["schemas"]["DocumentApprovalPolicyResponse"]
 export type DocumentApprovalPolicyUpdate = components["schemas"]["DocumentApprovalPolicyUpdate"]
 export type DocumentCreateRequest = components["schemas"]["DocumentCreateRequest"]
@@ -2608,6 +2724,9 @@ export type RegistrationResponse = components["schemas"]["RegistrationResponse"]
 export type RenameSpeakerRequest = components["schemas"]["RenameSpeakerRequest"]
 export type ResetPasswordRequest = components["schemas"]["ResetPasswordRequest"]
 export type Role = components["schemas"]["Role"]
+export type SearchCounts = components["schemas"]["SearchCounts"]
+export type SearchResponse = components["schemas"]["SearchResponse"]
+export type SearchResultItem = components["schemas"]["SearchResultItem"]
 export type SectionDiff = components["schemas"]["SectionDiff"]
 export type SectionRegenerationRequest = components["schemas"]["SectionRegenerationRequest"]
 export type SegmentEditRequest = components["schemas"]["SegmentEditRequest"]
