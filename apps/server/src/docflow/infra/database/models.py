@@ -115,6 +115,13 @@ class MediaModel(TenantScopedMixin, Base):
     storage_key: Mapped[str] = mapped_column(String(1024), nullable=False)
     multipart_upload_id: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False)
+    # Mídia gerada por compressão (WK-09) aponta para a original, que nunca é alterada.
+    source_media_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("media.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=datetime.utcnow,
@@ -199,6 +206,8 @@ class JobModel(TenantScopedMixin, Base):
     resource_type: Mapped[str] = mapped_column(String(50), nullable=False)
     resource_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     payload: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    # Saída do job ao concluir (ex.: compressão → nova mídia e tamanhos antes/depois).
+    result: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     celery_task_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

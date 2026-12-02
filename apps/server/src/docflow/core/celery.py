@@ -40,6 +40,18 @@ CELERY_TASK_ROUTES: dict[str, dict[str, str]] = {
     "docflow.tasks.jobs.*": {"queue": "ai"},
 }
 
+JOB_RUN_TASK = "docflow.tasks.jobs.run"
+VIDEO_COMPRESSION_TASK = "docflow.tasks.cpu.compress_video"
+# Margem do Celery sobre o tempo limite do FFmpeg (envio ao storage e ffprobe da saída).
+COMPRESSION_TIME_LIMIT_MARGIN_SECONDS = 1800
+
+
+def job_task_name(job_type: str) -> str:
+    """Task que executa um job: a compressão vai para a fila `cpu`; o resto, para `ai`."""
+    if job_type == "VIDEO_COMPRESSION":
+        return VIDEO_COMPRESSION_TASK
+    return JOB_RUN_TASK
+
 
 def _ping_worker_impl(self: Task, message: str = "pong") -> dict[str, Any]:
     delivery_info = getattr(self.request, "delivery_info", None) or {}
@@ -74,6 +86,8 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
         docflow_ffprobe_timeout_seconds=cfg.ffprobe_timeout_seconds,
         docflow_ffmpeg_binary=cfg.ffmpeg_binary,
         docflow_ffmpeg_timeout_seconds=cfg.ffmpeg_timeout_seconds,
+        docflow_compression_timeout_seconds=cfg.compression_timeout_seconds,
+        docflow_compression_threads=cfg.compression_threads,
         docflow_transcription_provider=cfg.transcription_provider,
         docflow_deepgram_api_key=cfg.deepgram_api_key,
         docflow_deepgram_api_url=cfg.deepgram_api_url,
@@ -122,6 +136,7 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
 
 def register_tasks(app: Celery) -> None:
     """Registra as tarefas padrão do sistema no Celery App."""
+    from docflow.tasks.compression import compress_video_impl
     from docflow.tasks.jobs import run_job_impl
     from docflow.tasks.media import validate_media_impl
 
@@ -136,6 +151,18 @@ def register_tasks(app: Celery) -> None:
         name="docflow.tasks.jobs.run",
         base=DocFlowTask,
         bind=True,
+    )
+    compression_soft_limit = (
+        float(app.conf.get("docflow_compression_timeout_seconds", 14_400))
+        + COMPRESSION_TIME_LIMIT_MARGIN_SECONDS
+    )
+    app.task(
+        compress_video_impl,
+        name=VIDEO_COMPRESSION_TASK,
+        base=DocFlowTask,
+        bind=True,
+        soft_time_limit=compression_soft_limit,
+        time_limit=compression_soft_limit + 60,
     )
     app.task(
         validate_media_impl,
@@ -153,8 +180,11 @@ __all__ = [
     "CELERY_TASK_ROUTES",
     "DEFAULT_EXCHANGE",
     "DocFlowTask",
+    "JOB_RUN_TASK",
+    "VIDEO_COMPRESSION_TASK",
     "celery_app",
     "create_celery_app",
+    "job_task_name",
     "ping_worker",
     "register_tasks",
 ]

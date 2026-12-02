@@ -1183,6 +1183,12 @@ def run_job_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]
         db.commit()
 
     retry_number = int(getattr(self.request, "retries", 0))
+    if job_type == JobType.VIDEO_COMPRESSION.value:
+        # A compressão tem task própria na fila `cpu` (WK-09); isto só cobre mensagens
+        # publicadas na task genérica.
+        from docflow.tasks.compression import compress_video_impl
+
+        return compress_video_impl(self, job_id, institution_id)
     if job_type == JobType.DOCUMENT_EXPORT.value:
         return _run_document_export_job(
             self,

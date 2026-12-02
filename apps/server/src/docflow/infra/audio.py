@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 
 class AudioNormalizationError(RuntimeError):
@@ -79,7 +80,7 @@ class FFmpegAudioNormalizer:
             yield output_path
 
 
-def _stop_process(process: subprocess.Popen[bytes]) -> None:
+def _stop_process(process: subprocess.Popen[Any]) -> None:
     if process.poll() is not None:
         return
     try:

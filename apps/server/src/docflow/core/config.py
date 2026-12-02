@@ -66,6 +66,10 @@ class Settings(BaseSettings):
     ffprobe_timeout_seconds: float = 120
     ffmpeg_binary: str = "ffmpeg"
     ffmpeg_timeout_seconds: float = Field(default=14_400, gt=0)
+    # Compressão de vídeo (WK-09), na fila `cpu`: tempo máximo do FFmpeg por job e
+    # threads do encoder (0 deixa o FFmpeg decidir).
+    compression_timeout_seconds: float = Field(default=14_400, gt=0)
+    compression_threads: int = Field(default=2, ge=0)
     transcription_provider: str = Field(
         default="deepgram",
         validation_alias=AliasChoices(
