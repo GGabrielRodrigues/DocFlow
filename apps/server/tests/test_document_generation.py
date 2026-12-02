@@ -309,6 +309,7 @@ def test_document_generation_job_creates_draft_and_completes_pending_fields(
         )
         assert audit is not None
         assert audit.details["input_tokens"] == 42
+        assert audit.details["prompt_version"] == "wk06-ata-v1"
 
     invalid_value = client.patch(
         f"/api/v1/documents/{job_payload['resource_id']}/fields/responsavel",

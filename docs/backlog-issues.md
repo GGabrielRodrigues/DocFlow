@@ -412,11 +412,11 @@ Cobre RNF-12. Depende de DOC-06.
 
 ### WK-06 · Agente de geração de documentos `[M3][workers][feature][L]`
 Cobre RF-18, RF-19, RF-20, RN-08. Depende de WK-05.
-- [ ] Prompts versionados por tipo de documento (ata, ofício, prestação de contas)
-- [ ] Extração de participantes, pauta, decisões, responsáveis, prazos e encaminhamentos
-- [ ] Cada campo com evidência (timestamps/trechos); **sem evidência → `pendente`**, nunca valor inventado
-- [ ] Transcrições longas: segmentação (map-reduce) respeitando o contexto do modelo
-- [ ] Proteção contra *prompt injection* vindo da transcrição (conteúdo tratado como dado)
+- [x] Prompts versionados por tipo de documento (ata, ofício, prestação de contas)
+- [x] Extração de participantes, pauta, decisões, responsáveis, prazos e encaminhamentos
+- [x] Cada campo com evidência (timestamps/trechos); **sem evidência → `pendente`**, nunca valor inventado
+- [x] Transcrições longas: segmentação (map-reduce) respeitando o contexto do modelo
+- [x] Proteção contra *prompt injection* vindo da transcrição (conteúdo tratado como dado)
 
 ### WK-07 · Agente de revisão `[M3][workers][feature][M]`
 Cobre RF-22. Verifica inconsistências, ortografia e aderência ao modelo, devolvendo sugestões estruturadas.

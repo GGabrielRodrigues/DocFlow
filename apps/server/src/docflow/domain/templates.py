@@ -232,6 +232,14 @@ SYSTEM_DEFAULT_TEMPLATES: tuple[dict[str, Any], ...] = (
                 "required": True,
                 "validation": {"min_items": 1},
             },
+            {"key": "responsaveis", "label": "Responsáveis", "type": "list", "required": False},
+            {"key": "prazos", "label": "Prazos", "type": "list", "required": False},
+            {
+                "key": "encaminhamentos",
+                "label": "Encaminhamentos",
+                "type": "list",
+                "required": False,
+            },
         ],
         "body_format": "HTML",
         "body_content": (
@@ -239,6 +247,12 @@ SYSTEM_DEFAULT_TEMPLATES: tuple[dict[str, Any], ...] = (
             "<h2>Participantes</h2><p>{{ participantes | join(', ') }}</p>"
             "<h2>Pauta</h2><p>{{ pauta }}</p><h2>Deliberações</h2>"
             "<ul>{% for item in deliberacoes %}<li>{{ item }}</li>{% endfor %}</ul>"
+            "{% if responsaveis %}<h2>Responsáveis</h2><ul>"
+            "{% for item in responsaveis %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}"
+            "{% if prazos %}<h2>Prazos</h2><ul>"
+            "{% for item in prazos %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}"
+            "{% if encaminhamentos %}<h2>Encaminhamentos</h2><ul>"
+            "{% for item in encaminhamentos %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}"
         ),
     },
     {

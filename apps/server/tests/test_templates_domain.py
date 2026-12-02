@@ -21,6 +21,19 @@ def test_system_defaults_have_valid_typed_fields_and_version_one_bodies() -> Non
         assert template["body_format"] == "HTML"
         assert template["body_content"]
 
+    meeting_template = next(
+        template for template in SYSTEM_DEFAULT_TEMPLATES if template["system_key"] == "ATA"
+    )
+    meeting_field_keys = {field["key"] for field in meeting_template["fields_schema"]}
+    assert {
+        "participantes",
+        "pauta",
+        "deliberacoes",
+        "responsaveis",
+        "prazos",
+        "encaminhamentos",
+    } <= meeting_field_keys
+
 
 def test_template_version_sequence_only_publishes_next_version() -> None:
     sequence = TemplateVersionSequence()
