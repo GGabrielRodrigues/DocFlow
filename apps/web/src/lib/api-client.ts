@@ -3,6 +3,7 @@ import type {
   AIProcessingConsentUpdate,
   AuditLogItemResponse,
   CompleteUploadRequest,
+  CompressionRequest,
   CreateJobRequest,
   CreateTemplateRequest,
   CreateUserRequest,
@@ -288,6 +289,19 @@ export const docflowTypedApi = {
     deleteMedia: (mediaId: string): Promise<void> =>
       openapiRequest("/api/v1/media/{media_id}", "delete", {
         pathParams: { media_id: mediaId },
+      }),
+    /** Compressão de vídeo (BE-27): a saída é sempre uma nova mídia (RN-18). */
+    requestCompression: (
+      mediaId: string,
+      body: CompressionRequest,
+      idempotencyKey?: string,
+    ): Promise<JobResponse> =>
+      openapiRequest("/api/v1/media/{media_id}/compress", "post", {
+        pathParams: { media_id: mediaId },
+        body,
+        headers: idempotencyKey
+          ? { "Idempotency-Key": idempotencyKey }
+          : undefined,
       }),
     shareMedia: (
       mediaId: string,

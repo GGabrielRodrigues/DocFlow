@@ -364,14 +364,20 @@ Busca: documentos pelo título e seções da versão atual, mídias pelo nome do
 
 ### BE-20 · Cotas e consumo `[M4][backend][feature][M]`
 Cobre RN-16, RNF-16.
-- [ ] Registro de uso por instituição (minutos transcritos, GB armazenados, tokens)
-- [ ] Bloqueio de novos jobs ao exceder a cota e aviso ao administrador
+- [x] Registro de uso por instituição (minutos transcritos, GB armazenados, tokens) — lançamentos em `usage_records` (migração `0016_usage_quotas`, com carga inicial das mídias já gravadas); ponto genérico `QuotaService.record_media_stored` para a mídia gerada pela compressão (WK-09/BE-27)
+- [x] Bloqueio de novos jobs ao exceder a cota e aviso ao administrador — transcrição, geração/revisão/regeneração por IA e upload respondem `422` `quota-exceeded` (RFC 9457); e-mail aos administradores ativos a 80% e 100%, uma vez por métrica e mês. Cotas padrão por configuração (`DOCFLOW_QUOTA_*`: 600 min/mês, 5 M tokens/mês, 100 GB), sobrescritas por instituição nas colunas `quota_*`
+- [x] Rota/tela para alterar a cota de uma instituição — decisão de produto: o `ADMIN` altera as cotas da própria instituição em `PATCH /api/v1/institution` (`quota_transcription_minutes`, `quota_llm_tokens`, `quota_storage_bytes`, nas unidades de `usage`; `null` volta ao padrão; diff em `institution_update`) e no painel "Consumo e cotas" da tela da instituição. Ao alterar, os avisos do mês que o consumo deixou de atingir com o novo limite são liberados para voltar a disparar
 
 ### BE-21 · Retenção e direitos do titular (LGPD) `[M4][backend][security][L]`
 Cobre RF-30, RF-31, RN-14, RN-15, RNF-07.
-- [ ] Política de retenção configurável por instituição, executada por rotina agendada
-- [ ] Exportação e exclusão de dados de um titular
-- [ ] Habilitação explícita de provedor de IA externo por instituição (RN-15)
+- [x] Política de retenção configurável por instituição, executada por rotina agendada — `Institution.retention_days` (padrão 90, entre 7 e 3650, via `PATCH /api/v1/institution`, migração `0018_retention_lgpd`) e tarefa Celery `docflow.tasks.io.purge_expired_media` (fila `io`), que a **WK-11 deve agendar** no Celery Beat (sugestão: diária)
+- [x] Exportação e exclusão de dados de um titular — `POST /api/v1/lgpd/data-subject-requests` (`EXPORT`/`DELETE`, ADMIN)
+- [x] Habilitação explícita de provedor de IA externo por instituição (RN-15) — trava também na transcrição (API e worker) e no reprocessamento de jobs de IA
+
+> **Decisões (BE-21):**
+> - **Retenção:** a expiração é calculada por `Media.created_at + retention_days` (sem coluna `expires_at`), então mudar o prazo vale também para mídias antigas. A rotina remove os objetos sob `<institution_id>/<media_id>/` em `media-raw` e `media-processed` e exclui transcrições, falantes, trechos, histórico de edição, compartilhamentos e sessão de upload; documentos (aprovados ou não) e versões ficam (RN-14) e a auditoria nunca é expurgada. Mídias geradas por compressão (`source_media_id`) expiram pela própria data de criação; ao expirar a original, a cópia só perde o vínculo. O armazenamento liberado volta à cota (BE-20), como na exclusão manual. Cada mídia gera `media.expired`. Se o storage falhar, a mídia fica no banco e volta na próxima execução; processa até 200 mídias por instituição por execução. No PostgreSQL, o trigger append-only de `transcript_edits` passa a aceitar exclusão só quando a transação liga `app.lgpd_purge` (feito apenas pela rotina).
+> - **RN-15:** o flag é o `ai_processing_enabled` já existente (o `ai_cloud_enabled` do documento de LGPD). Continua **desligado por padrão** e a migração **não** liga o flag das instituições existentes: ele já era o consentimento exigido para geração/regeneração, e ligá-lo em massa autorizaria envio ao LLM sem decisão do ADMIN. Efeito: instituições que transcreviam sem consentimento passam a receber `403` até o ADMIN habilitar.
+> - **Titular:** o titular é um usuário da instituição. A exclusão anonimiza (nome, e-mail não roteável, senha inutilizável, `INACTIVE`, `users.anonymized_at`) em vez de apagar, preservando autoria de documentos aprovados, versões, edições e auditoria (RN-04, Art. 16, I); remove compartilhamentos recebidos. O ADMIN não pode anonimizar a si mesmo nem o último ADMIN ativo (`409`). Participantes de reuniões que não são usuários (falantes, citações em documentos) e o pacote ZIP com mídias ficam fora do escopo.
 
 ### BE-22 · Segurança da API `[M4][backend][security][M]`
 - [x] Cabeçalhos de segurança, CORS restrito, limite de tamanho de payload, validação rigorosa de entrada
@@ -399,12 +405,14 @@ Cobre RF-01. O contrato prevê `GET /api/v1/institution` e `PATCH /api/v1/instit
 - [x] `GET` para qualquer usuário da instituição e `PATCH` restrito ao administrador (nome, e-mail, telefone, endereço; CNPJ imutável)
 - [x] Auditoria da alteração; contrato e cliente TypeScript atualizados
 - [x] `GET /institution` também devolve `ai_processing_enabled` e `allow_author_self_approval` (o consentimento de IA não tinha leitura pela API); `PATCH` rejeita com `422` qualquer campo fora de nome/e-mail/telefone/endereço (inclusive `cnpj` e `institution_type`); telefone/endereço vazios limpam o valor; auditoria `institution_update` com o diff
-- [ ] Política de retenção e uso/cotas citados no contrato para `GET /institution` ainda não existem no modelo
+- [x] Uso/cotas no `GET /institution` (campo `usage`, BE-20)
+- [x] Política de retenção citada no contrato para `GET /institution` (`retention_days`, entregue na BE-21)
 
 ### BE-27 · Compressão: endpoint de solicitação `[M4][backend][feature][S]`
 Cobre RF-08, RN-18. Depende de WK-09. O contrato prevê `POST /api/v1/media/{media_id}/compress`, mas a rota não existe; a WK-09 cobre só o worker.
-- [ ] Enfileirar o job com perfil (`LIGHT`, `HIGH_QUALITY`, `AUDIO_ONLY`), com idempotência, devolvendo `202` com o `Job`
-- [ ] Ao concluir, o job aponta para a nova mídia gerada (original nunca sobrescrito); tamanhos antes/depois disponíveis
+- [x] Enfileirar o job com perfil (`LIGHT`, `HIGH_QUALITY`, `AUDIO_ONLY`), com idempotência (`Idempotency-Key`; sem ela, mesma mídia + mesmo perfil devolve o job ativo/concluído), exigindo acesso à mídia (`can_access_media`), devolvendo `202` com o `Job`; `409` para mídia fora de `READY`, `422` para perfil incompatível
+- [x] Ao concluir, o job aponta para a nova mídia gerada (original nunca sobrescrito); tamanhos antes/depois disponíveis — campo `compression` do `Job` (`profile`, `original_size_bytes`, `output_media_id`, `output_filename`, `output_size_bytes`); o job continua com `resource_id` = mídia original, então `GET /jobs?media_id=` não muda; `source_media_id` na resposta de mídia
+- [x] Reprocessar/retentar um job de compressão volta para a fila `cpu`; `POST /jobs` com `VIDEO_COMPRESSION` retorna `422` (o perfil só é informado pela rota da mídia)
 
 ### BE-28 · Mídia: sessões de upload persistentes `[M1][backend][feature][S]`
 Cobre RF-05, RNF-03. As sessões de upload multipart ficam num dicionário em memória do processo da API: um deploy ou reinício no meio do envio perde a sessão e a retomada da FE-06 deixa de funcionar; também impede mais de uma réplica.
@@ -473,16 +481,16 @@ Cobre RNF-12. Depende de DOC-14.
 
 ### WK-09 · Worker de compressão de vídeo `[M4][workers][feature][L]`
 Cobre RF-08, RN-18.
-- [ ] Perfis predefinidos (leve, alta qualidade, somente áudio) com FFmpeg
-- [ ] Progresso por parse de saída do FFmpeg; saída como novo arquivo (nunca sobrescreve o original)
-- [ ] Mostrar tamanho antes/depois; limites de CPU/tempo; fila `cpu` isolada
-- [ ] Testes com vídeos pequenos de fixture
+- [x] Perfis predefinidos com FFmpeg: `LIGHT` (H.264 até 720p, CRF 28, AAC 96k → `-leve.mp4`), `HIGH_QUALITY` (H.264 até 1080p, CRF 22, AAC 160k → `-alta-qualidade.mp4`) e `AUDIO_ONLY` (AAC 128k → `-somente-audio.m4a`); nunca amplia a resolução
+- [x] Progresso por parse de `-progress pipe:1` (`out_time_us`) sobre a duração da mídia; leitura do original por URL assinada interna e saída em diretório temporário removido ao fim; saída enviada como NOVA mídia (`READY`, `source_media_id` = original, prefixo próprio no storage, multipart acima de 50 MB) — o original nunca é sobrescrito (RN-18)
+- [x] Tamanho antes/depois em `jobs.result` (migração `0014_media_compression`, que também cria `media.source_media_id`); limites: `COMPRESSION_TIMEOUT_SECONDS` (padrão 4 h, sem retentativa ao estourar), `soft_time_limit` do Celery com margem e `COMPRESSION_THREADS` (padrão 2); task `docflow.tasks.cpu.compress_video` na fila `cpu` (container `docflow-worker-cpu`); cancelamento interrompe o FFmpeg e descarta saída parcial; auditoria `media.compressed`; a nova mídia entra na cota de armazenamento (`QuotaService.record_media_stored`, BE-20) — a compressão em si não tem cota (RN-16)
+- [x] Testes com vídeos pequenos gerados pelo ffmpeg em tempo de teste (os três perfis), cancelamento, tempo limite e upload multipart
 
 ### WK-10 · Worker de exportação (DOCX/PDF) `[M3][workers][feature][M]`
 Cobre RF-23. Preenche o modelo DOCX, converte para PDF e salva no storage.
 
 ### WK-11 · Tarefas agendadas `[M4][workers][feature][M]`
-- [ ] Celery Beat: retenção/expiração (BE-21), limpeza de uploads abandonados e de arquivos temporários, consolidação de uso (BE-20)
+- [ ] Celery Beat: retenção/expiração (BE-21: agendar `docflow.tasks.io.purge_expired_media`), limpeza de uploads abandonados e de arquivos temporários, consolidação de uso (BE-20)
 
 ---
 
@@ -668,8 +676,11 @@ Dashboard e busca: em modo API, `ApiDashboardPage` usa `GET /dashboard/summary` 
 
 ### FE-23 · Integração da compressão de vídeo com a API `[M4][frontend][feature][S]`
 Cobre RF-08, RN-18. Depende de WK-09, BE-27. As telas da FE-10 foram entregues sobre `mock-api`; em modo API a compressão está oculta.
-- [ ] Solicitar compressão por perfil e acompanhar o job por polling, com cancelar/reprocessar
-- [ ] Comparativo antes/depois e download da nova mídia pela API
+- [x] Solicitar compressão por perfil (`POST /media/{id}/compress` com `Idempotency-Key`) e acompanhar o job por polling (`GET /jobs/{id}`; a lista inicial vem de `GET /jobs?job_type=VIDEO_COMPRESSION`), com cancelar/reprocessar (`/jobs/{id}/cancel` e `/reprocess`); erros da API pelo tratamento global (`ApiProblemError`)
+- [x] Comparativo antes/depois (campo `compression` do `Job`) e download da nova mídia pela API (URL assinada de `GET /media/{output_media_id}`); ao concluir, a biblioteca é recarregada e a nova mídia aparece nela
+- [x] Modo `mock` inalterado; o botão "Comprimir vídeo" do cabeçalho só aparece quando a compressão está disponível
+
+Limitações: o job não expõe o solicitante (a coluna fica sem autor); a tela não sabe o codec da mídia, então um "vídeo" sem faixa de vídeo só é recusado pela API (`422`, exibido com `request_id`).
 ---
 
 # Resumo

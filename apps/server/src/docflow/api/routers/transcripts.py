@@ -15,11 +15,18 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from docflow.api.quotas import get_quota_service
 from docflow.api.routers.auth import get_current_user
 from docflow.api.routers.jobs import JobResponse, job_response
 from docflow.api.schemas import APIRequestModel
+from docflow.application.ai_consent import (
+    AIProcessingDisabledError,
+    ensure_ai_processing_enabled,
+)
 from docflow.application.media_access import accessible_media_condition, can_access_media
+from docflow.application.usage import QuotaService, media_transcription_seconds
 from docflow.domain.jobs import JobState, JobType
+from docflow.domain.usage import UsageMetric
 from docflow.infra.database.models import (
     AuditLogModel,
     JobModel,
@@ -794,6 +801,7 @@ def create_transcription_requests_router(
         payload: TranscriptionRequest,
         current_user: UserModel = Depends(get_current_user),
         idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+        quotas: QuotaService = Depends(get_quota_service),
     ) -> JobResponse:
         institution_id = current_user.institution_id
         job_payload: dict[str, object] = {
@@ -838,6 +846,14 @@ def create_transcription_requests_router(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail="A mídia não contém áudio para transcrição",
                 )
+            try:
+                # RN-15: o áudio só vai ao provedor externo com a IA em nuvem habilitada.
+                ensure_ai_processing_enabled(db, institution_id)
+            except AIProcessingDisabledError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=str(error),
+                ) from error
 
             existing: JobModel | None = None
             if idempotency_key:
@@ -883,6 +899,12 @@ def create_transcription_requests_router(
             if existing is not None:
                 return job_response(existing)
 
+            quotas.ensure_available(
+                db,
+                institution_id,
+                UsageMetric.TRANSCRIPTION_SECONDS,
+                requested=media_transcription_seconds(media),
+            )
             job = JobModel(
                 id=str(uuid4()),
                 institution_id=institution_id,

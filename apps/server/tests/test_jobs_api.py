@@ -9,6 +9,7 @@ from docflow.core.config import Settings
 from docflow.domain.jobs import InvalidJobTransitionError, Job, JobState, JobType
 from docflow.infra.database.models import (
     Base,
+    InstitutionModel,
     JobModel,
     MediaModel,
     SpeakerModel,
@@ -34,6 +35,22 @@ def _pipeline_settings(database_url: str) -> Settings:
         storage_secret_key="test-secret-key",
         transcription_provider="fake",
     )
+
+
+def _add_consenting_institution(factory, institution_id: str) -> None:
+    """Instituição com IA em nuvem habilitada: a transcrição exige o consentimento (RN-15)."""
+    with factory() as db:
+        db.add(
+            InstitutionModel(
+                id=institution_id,
+                name="Instituição",
+                institution_type="SCHOOL",
+                cnpj=f"{abs(hash(institution_id)) % 10**14:014d}",
+                email="instituicao@example.com",
+                ai_processing_enabled=True,
+            )
+        )
+        db.commit()
 
 
 def _patch_job_pipeline(monkeypatch, tmp_path: Path) -> list[FakeTranscriptionProvider]:
@@ -156,6 +173,7 @@ def test_job_create_status_idempotency_and_sse(tmp_path, monkeypatch) -> None:
     celery_app = create_celery_app(settings)
     app = create_app(settings, storage=InMemoryObjectStorage(), celery_app=celery_app)
     app.dependency_overrides[get_current_user] = lambda: author
+    _add_consenting_institution(create_session_factory(settings), institution_id)
     client = TestClient(app)
 
     init = client.post(
@@ -242,6 +260,7 @@ def test_job_cancel_list_and_reprocess(tmp_path: Path, monkeypatch) -> None:
     app.dependency_overrides[get_current_user] = lambda: user
     factory = create_session_factory(settings)
     Base.metadata.create_all(factory.kw["bind"])
+    _add_consenting_institution(factory, institution_id)
     media_id = str(uuid4())
     with factory() as db:
         db.add(
@@ -301,6 +320,7 @@ def test_job_worker_persists_failed_state_after_retries(
     celery_app = create_celery_app(settings)
     factory = create_session_factory(settings)
     Base.metadata.create_all(factory.kw["bind"])
+    _add_consenting_institution(factory, institution_id)
     media_id = str(uuid4())
     with factory() as db:
         db.add(

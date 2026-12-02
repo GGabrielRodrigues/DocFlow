@@ -9,12 +9,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from docflow.api.quotas import get_quota_service, notify_quota_alerts
 from docflow.api.routers.auth import get_current_user
 from docflow.api.schemas import APIRequestModel
 from docflow.application.media import MediaUploadService, MetadataEnqueueError, UploadSession
 from docflow.application.media_access import can_access_media, latest_transcript_ids
+from docflow.application.usage import QuotaService
 from docflow.domain.audit import AuditAction, AuditResourceType
 from docflow.domain.media import MediaValidationError, UploadRequest
+from docflow.domain.usage import QuotaAlert, UsageMetric
 from docflow.infra.database.models import (
     AuditLogModel,
     MediaModel,
@@ -85,6 +88,8 @@ class MediaResponse(BaseModel):
     status: str
     created_at: datetime
     latest_transcript_id: UUID | None = None
+    # Mídia gerada por compressão (WK-09): aponta para a original, preservada (RN-18).
+    source_media_id: UUID | None = None
 
 
 class MediaDetailResponse(MediaResponse):
@@ -160,9 +165,22 @@ def create_media_router(
     async def init_upload(
         payload: UploadInitRequest,
         current_user: UserModel = Depends(get_current_user),
+        quotas: QuotaService = Depends(get_quota_service),
     ) -> UploadInitResponse:
         try:
             request = UploadRequest.create(**payload.model_dump())
+        except MediaValidationError as error:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            ) from error
+        with session_factory() as db:
+            quotas.ensure_available(
+                db,
+                current_user.institution_id,
+                UsageMetric.STORAGE_BYTES,
+                requested=request.size_bytes,
+            )
+        try:
             institution_id = UUID(current_user.institution_id)
             session = upload_service.start(institution_id, request, UUID(current_user.id))
         except MediaValidationError as error:
@@ -221,6 +239,7 @@ def create_media_router(
         payload: CompleteUploadRequest,
         request: Request,
         current_user: UserModel = Depends(get_current_user),
+        quotas: QuotaService = Depends(get_quota_service),
     ) -> UploadStatusResponse:
         session = upload_service.find(media_id)
         if session is None or session.institution_id != UUID(current_user.institution_id):
@@ -238,6 +257,7 @@ def create_media_router(
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
             ) from error
+        alerts: list[QuotaAlert] = []
         with session_factory() as db:
             media = db.get(MediaModel, str(media_id))
             if media is not None:
@@ -245,7 +265,11 @@ def create_media_router(
                 # O objeto já está no storage: o upload conta como concluído mesmo que a
                 # validação de metadados falhe depois (essa falha fica no status da mídia).
                 db.add(media_audit_event(AuditAction.MEDIA_UPLOADED, media, current_user, request))
+                alerts = quotas.record_media_stored(
+                    db, media.institution_id, media.id, media.size_bytes
+                )
                 db.commit()
+        await notify_quota_alerts(quotas, alerts)
         try:
             upload_service.enqueue_validation(media_id)
         except MetadataEnqueueError as error:
@@ -424,6 +448,7 @@ def create_media_router(
                 status=media.status,
                 created_at=media.created_at,
                 latest_transcript_id=_optional_uuid(latest.get(media.id)),
+                source_media_id=_optional_uuid(media.source_media_id),
                 preview_url=preview_url,
                 download_url=download_url,
                 expires_in=expires_in,
@@ -434,6 +459,7 @@ def create_media_router(
         media_id: UUID,
         request: Request,
         current_user: UserModel = Depends(get_current_user),
+        quotas: QuotaService = Depends(get_quota_service),
     ) -> None:
         with session_factory() as db:
             media = db.get(MediaModel, str(media_id))
@@ -456,6 +482,7 @@ def create_media_router(
                 ) from error
             db.query(MediaShareModel).filter(MediaShareModel.media_id == media.id).delete()
             db.add(media_audit_event(AuditAction.MEDIA_DELETED, media, current_user, request))
+            quotas.record_media_released(db, media.institution_id, media.id)
             db.delete(media)
             db.commit()
 

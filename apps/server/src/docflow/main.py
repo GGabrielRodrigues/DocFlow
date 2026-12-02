@@ -5,7 +5,9 @@ from celery import Celery
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from docflow.api.quotas import install_quota_support
 from docflow.api.router import create_api_router
+from docflow.application.usage import QuotaService
 from docflow.core.celery import create_celery_app
 from docflow.core.config import Settings, get_settings
 from docflow.core.logging import configure_logging
@@ -14,6 +16,7 @@ from docflow.core.middleware import (
     RequestIdMiddleware,
     SecurityHeadersMiddleware,
 )
+from docflow.domain.ports.email import EmailSender
 from docflow.domain.ports.llm import LLMProvider
 from docflow.infra.database.models import (
     Base,
@@ -22,6 +25,7 @@ from docflow.infra.database.models import (
     seed_system_templates,
 )
 from docflow.infra.database.session import create_session_factory
+from docflow.infra.email.smtp import SMTPEmailSender
 from docflow.infra.llm import create_llm_provider
 from docflow.infra.storage import InMemoryObjectStorage, ObjectStorage, S3ObjectStorage
 
@@ -31,6 +35,7 @@ def create_app(
     storage: ObjectStorage | None = None,
     celery_app: Celery | None = None,
     llm_provider: LLMProvider | None = None,
+    email_sender: EmailSender | None = None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
     session_factory = create_session_factory(app_settings)
@@ -52,6 +57,14 @@ def create_app(
     app.add_middleware(
         RequestBodyLimitMiddleware,
         max_body_bytes=app_settings.max_request_body_bytes,
+    )
+    install_quota_support(
+        app,
+        QuotaService(
+            app_settings,
+            session_factory,
+            email_sender or SMTPEmailSender(app_settings),
+        ),
     )
     app.add_middleware(RequestIdMiddleware)
     # CORS envolve o request ID e o limite de corpo para expor também respostas de erro.

@@ -14,15 +14,39 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from docflow.api.quotas import get_quota_service
 from docflow.api.routers.auth import get_current_user
 from docflow.api.schemas import APIRequestModel
+from docflow.application.ai_consent import (
+    AIProcessingDisabledError,
+    ensure_ai_processing_enabled,
+    is_cloud_ai_job,
+)
+from docflow.application.usage import QuotaService, media_transcription_seconds
+from docflow.core.celery import job_task_name
+from docflow.domain.compression import CompressionProfile
 from docflow.domain.jobs import JobState, JobType
+from docflow.domain.usage import UsageMetric
 from docflow.infra.database.models import JobModel, MediaModel, UserModel
 
 
 class CreateJobRequest(APIRequestModel):
     type: JobType
     media_id: UUID
+
+
+class VideoCompressionDetails(BaseModel):
+    """Perfil e tamanhos antes/depois de um job `VIDEO_COMPRESSION` (WK-09, BE-27).
+
+    `output_*` só aparecem quando o job conclui; a nova mídia é um recurso próprio
+    (`GET /api/v1/media/{output_media_id}`) e o original não é alterado (RN-18).
+    """
+
+    profile: CompressionProfile
+    original_size_bytes: int
+    output_media_id: UUID | None = None
+    output_filename: str | None = None
+    output_size_bytes: int | None = None
 
 
 class JobResponse(BaseModel):
@@ -41,11 +65,37 @@ class JobResponse(BaseModel):
     celery_task_id: str | None
     created_at: datetime
     updated_at: datetime
+    compression: VideoCompressionDetails | None = None
 
 
 class JobListResponse(BaseModel):
     items: list[JobResponse]
     total: int
+
+
+def _compression_details(job: JobModel) -> VideoCompressionDetails | None:
+    if job.type != JobType.VIDEO_COMPRESSION.value:
+        return None
+    payload = job.payload or {}
+    result = job.result or {}
+    profile = payload.get("profile")
+    original_size = result.get("original_size_bytes", payload.get("original_size_bytes"))
+    if (
+        not isinstance(profile, str)
+        or profile not in CompressionProfile.__members__
+        or not isinstance(original_size, int)
+    ):
+        return None
+    output_media_id = result.get("output_media_id")
+    output_filename = result.get("output_filename")
+    output_size = result.get("output_size_bytes")
+    return VideoCompressionDetails(
+        profile=CompressionProfile(profile),
+        original_size_bytes=original_size,
+        output_media_id=UUID(output_media_id) if isinstance(output_media_id, str) else None,
+        output_filename=output_filename if isinstance(output_filename, str) else None,
+        output_size_bytes=output_size if isinstance(output_size, int) else None,
+    )
 
 
 def job_response(job: JobModel) -> JobResponse:
@@ -63,6 +113,7 @@ def job_response(job: JobModel) -> JobResponse:
         celery_task_id=job.celery_task_id,
         created_at=job.created_at,
         updated_at=job.updated_at,
+        compression=_compression_details(job),
     )
 
 
@@ -83,8 +134,17 @@ def create_jobs_router(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job não encontrado")
         return job
 
+    def ensure_ai_consent(db: Session, job_type: str, institution_id: str) -> None:
+        """RN-15: jobs que enviam conteúdo à IA em nuvem exigem a habilitação da instituição."""
+        if not is_cloud_ai_job(job_type):
+            return
+        try:
+            ensure_ai_processing_enabled(db, institution_id)
+        except AIProcessingDisabledError as error:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+
     def publish(job: JobModel) -> str:
-        task = celery_app.tasks["docflow.tasks.jobs.run"]
+        task = celery_app.tasks[job_task_name(job.type)]
         result = task.apply_async(args=[job.id, job.institution_id])
         job.celery_task_id = result.id
         return str(result.id)
@@ -94,7 +154,13 @@ def create_jobs_router(
         payload: CreateJobRequest,
         current_user: UserModel = Depends(get_current_user),
         idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+        quotas: QuotaService = Depends(get_quota_service),
     ) -> JobResponse:
+        if payload.type == JobType.VIDEO_COMPRESSION:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Use POST /api/v1/media/{media_id}/compress para escolher o perfil",
+            )
         institution_id = current_user.institution_id
         with session_factory() as db:
             media = db.scalar(
@@ -105,6 +171,7 @@ def create_jobs_router(
             )
             if media is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mídia não encontrada")
+            ensure_ai_consent(db, payload.type.value, institution_id)
 
             existing: JobModel | None = None
             if idempotency_key:
@@ -137,6 +204,13 @@ def create_jobs_router(
             if existing is not None:
                 return job_response(existing)
 
+            if payload.type == JobType.TRANSCRIPTION:
+                quotas.ensure_available(
+                    db,
+                    institution_id,
+                    UsageMetric.TRANSCRIPTION_SECONDS,
+                    requested=media_transcription_seconds(media),
+                )
             job = JobModel(
                 id=str(uuid4()),
                 institution_id=institution_id,
@@ -262,6 +336,7 @@ def create_jobs_router(
                     status_code=status.HTTP_409_CONFLICT,
                     detail=f"Job {job.state} não pode ser reprocessado",
                 )
+            ensure_ai_consent(db, job.type, current_user.institution_id)
             job.state = JobState.QUEUED.value
             job.progress = 0
             job.error = None

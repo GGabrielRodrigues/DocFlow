@@ -41,6 +41,10 @@ export interface components {
     CompleteUploadRequest: {
       parts: components["schemas"]["UploadPartRequest"][]
     }
+    CompressionProfile: "LIGHT" | "HIGH_QUALITY" | "AUDIO_ONLY"
+    CompressionRequest: {
+      profile: components["schemas"]["CompressionProfile"]
+    }
     CreateJobRequest: {
       type: components["schemas"]["JobType"]
       media_id: string
@@ -96,6 +100,35 @@ export interface components {
       recent_activity: components["schemas"]["DashboardActivity"][]
       activity_scope: "institution" | "user"
     }
+    DataSubjectErasure: {
+      anonymized_at: string
+      already_anonymized: boolean
+      media_shares_removed: number
+      retained: string[]
+    }
+    DataSubjectExport: {
+      user: components["schemas"]["SubjectProfile"]
+      media: components["schemas"]["SubjectMedia"][]
+      shared_media_ids: string[]
+      documents: components["schemas"]["SubjectDocument"][]
+      document_versions: components["schemas"]["SubjectDocumentVersion"][]
+      transcript_edits: components["schemas"]["SubjectTranscriptEdit"][]
+      jobs: components["schemas"]["SubjectJob"][]
+      templates: components["schemas"]["SubjectTemplate"][]
+      audit_events: components["schemas"]["SubjectAuditEvent"][]
+    }
+    DataSubjectRequestCreate: {
+      request_type: components["schemas"]["DataSubjectRequestType"]
+      subject_user_id: string
+    }
+    DataSubjectRequestResponse: {
+      request_type: components["schemas"]["DataSubjectRequestType"]
+      subject_user_id: string
+      processed_at: string
+      export?: components["schemas"]["DataSubjectExport"] | null
+      erasure?: components["schemas"]["DataSubjectErasure"] | null
+    }
+    DataSubjectRequestType: "EXPORT" | "DELETE"
     DocumentApprovalPolicyResponse: {
       institution_id: string
       allow_author_self_approval: boolean
@@ -261,7 +294,12 @@ export interface components {
       address: string | null
       ai_processing_enabled: boolean
       allow_author_self_approval: boolean
+      retention_days: number
+      quota_transcription_minutes?: number | null
+      quota_llm_tokens?: number | null
+      quota_storage_bytes?: number | null
       created_at: string
+      usage?: components["schemas"]["InstitutionUsageResponse"] | null
     }
     InstitutionMeResponse: {
       id: string
@@ -278,6 +316,10 @@ export interface components {
       email?: string | null
       phone?: string | null
       address?: string | null
+      retention_days?: number | null
+      quota_transcription_minutes?: number | null
+      quota_llm_tokens?: number | null
+      quota_storage_bytes?: number | null
     }
     InstitutionRegistrationData: {
       name: string
@@ -297,6 +339,13 @@ export interface components {
       address: string | null
       allow_author_self_approval?: boolean
     }
+    InstitutionUsageResponse: {
+      period_start: string
+      period_end: string
+      transcription_minutes: components["schemas"]["QuotaMetricResponse"]
+      llm_tokens: components["schemas"]["QuotaMetricResponse"]
+      storage_bytes: components["schemas"]["QuotaMetricResponse"]
+    }
     JobListResponse: {
       items: components["schemas"]["JobResponse"][]
       total: number
@@ -315,6 +364,7 @@ export interface components {
       celery_task_id: string | null
       created_at: string
       updated_at: string
+      compression?: components["schemas"]["VideoCompressionDetails"] | null
     }
     JobState: "QUEUED" | "PROCESSING" | "COMPLETED" | "FAILED" | "CANCELED"
     JobType: "METADATA_EXTRACTION" | "VIDEO_COMPRESSION" | "TRANSCRIPTION" | "DOCUMENT_GENERATION" | "DOCUMENT_REVIEW" | "DOCUMENT_EXPORT"
@@ -351,6 +401,7 @@ export interface components {
       status: string
       created_at: string
       latest_transcript_id?: string | null
+      source_media_id?: string | null
       preview_url: string | null
       download_url: string | null
       expires_in: number
@@ -377,6 +428,7 @@ export interface components {
       status: string
       created_at: string
       latest_transcript_id?: string | null
+      source_media_id?: string | null
     }
     MediaShareRequest: {
       user_id: string
@@ -417,6 +469,14 @@ export interface components {
     }
     PresignPartsResponse: {
       parts: Record<string, unknown>[]
+    }
+    QuotaMetricResponse: {
+      used: number
+      limit: number
+      default_limit: number
+      unit: "minutes" | "tokens" | "bytes"
+      percent_used: number
+      exceeded: boolean
     }
     ReadinessResponse: {
       status: string
@@ -492,6 +552,63 @@ export interface components {
     SpeakerResponse: {
       id: string
       name: string
+    }
+    SubjectAuditEvent: {
+      id: string
+      action: string
+      resource_type: string
+      resource_id: string | null
+      ip_address: string | null
+      created_at: string
+    }
+    SubjectDocument: {
+      id: string
+      title: string
+      status: string
+      current_version_number: number
+      created_at: string
+      updated_at: string
+    }
+    SubjectDocumentVersion: {
+      document_id: string
+      version_number: number
+      status: string
+      change_type: string
+      created_at: string
+    }
+    SubjectJob: {
+      id: string
+      type: string
+      state: string
+      created_at: string
+    }
+    SubjectMedia: {
+      id: string
+      original_filename: string
+      content_type: string
+      size_bytes: number
+      status: string
+      created_at: string
+    }
+    SubjectProfile: {
+      id: string
+      name: string
+      email: string
+      role: string
+      status: string
+      created_at: string
+      anonymized_at: string | null
+    }
+    SubjectTemplate: {
+      id: string
+      name: string
+      created_at: string
+    }
+    SubjectTranscriptEdit: {
+      transcript_id: string
+      version: number
+      action: string
+      created_at: string
     }
     TemplateBodyFormat: "HTML" | "DOCX"
     TemplateDetail: {
@@ -680,6 +797,13 @@ export interface components {
       input?: unknown
       ctx?: Record<string, unknown>
     }
+    VideoCompressionDetails: {
+      profile: components["schemas"]["CompressionProfile"]
+      original_size_bytes: number
+      output_media_id?: string | null
+      output_filename?: string | null
+      output_size_bytes?: number | null
+    }
   }
 }
 
@@ -829,6 +953,30 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["InstitutionDetailResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  create_data_subject_request_api_v1_lgpd_data_subject_requests_post: {
+    parameters: {
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DataSubjectRequestCreate"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DataSubjectRequestResponse"]
         }
       }
       "422": {
@@ -1666,6 +1814,34 @@ export interface operations {
       }
     }
   }
+  request_compression_api_v1_media__media_id__compress_post: {
+    parameters: {
+      path: {
+        media_id: string
+      }
+      header?: {
+        "Idempotency-Key"?: string | null
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CompressionRequest"]
+      }
+    }
+    responses: {
+      "202": {
+        content: {
+          "application/json": components["schemas"]["JobResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
   list_templates_api_v1_templates_get: {
     parameters: {
       query?: {
@@ -2482,6 +2658,9 @@ export interface paths {
     get: operations["get_institution_api_v1_institution_get"]
     patch: operations["update_institution_api_v1_institution_patch"]
   }
+  "/api/v1/lgpd/data-subject-requests": {
+    post: operations["create_data_subject_request_api_v1_lgpd_data_subject_requests_post"]
+  }
   "/api/v1/media/uploads/init": {
     post: operations["init_upload_api_v1_media_uploads_init_post"]
   }
@@ -2578,6 +2757,9 @@ export interface paths {
   "/api/v1/media/{media_id}/transcribe": {
     post: operations["request_transcription_api_v1_media__media_id__transcribe_post"]
   }
+  "/api/v1/media/{media_id}/compress": {
+    post: operations["request_compression_api_v1_media__media_id__compress_post"]
+  }
   "/api/v1/templates": {
     get: operations["list_templates_api_v1_templates_get"]
     post: operations["create_template_api_v1_templates_post"]
@@ -2666,6 +2848,8 @@ export type AdministratorResponse = components["schemas"]["AdministratorResponse
 export type AuditLogItemResponse = components["schemas"]["AuditLogItemResponse"]
 export type CompleteDocumentFieldRequest = components["schemas"]["CompleteDocumentFieldRequest"]
 export type CompleteUploadRequest = components["schemas"]["CompleteUploadRequest"]
+export type CompressionProfile = components["schemas"]["CompressionProfile"]
+export type CompressionRequest = components["schemas"]["CompressionRequest"]
 export type CreateJobRequest = components["schemas"]["CreateJobRequest"]
 export type CreateTemplateRequest = components["schemas"]["CreateTemplateRequest"]
 export type CreateUserRequest = components["schemas"]["CreateUserRequest"]
@@ -2673,6 +2857,11 @@ export type DashboardActivity = components["schemas"]["DashboardActivity"]
 export type DashboardDocumentsByStatus = components["schemas"]["DashboardDocumentsByStatus"]
 export type DashboardProcessingJob = components["schemas"]["DashboardProcessingJob"]
 export type DashboardSummaryResponse = components["schemas"]["DashboardSummaryResponse"]
+export type DataSubjectErasure = components["schemas"]["DataSubjectErasure"]
+export type DataSubjectExport = components["schemas"]["DataSubjectExport"]
+export type DataSubjectRequestCreate = components["schemas"]["DataSubjectRequestCreate"]
+export type DataSubjectRequestResponse = components["schemas"]["DataSubjectRequestResponse"]
+export type DataSubjectRequestType = components["schemas"]["DataSubjectRequestType"]
 export type DocumentApprovalPolicyResponse = components["schemas"]["DocumentApprovalPolicyResponse"]
 export type DocumentApprovalPolicyUpdate = components["schemas"]["DocumentApprovalPolicyUpdate"]
 export type DocumentCreateRequest = components["schemas"]["DocumentCreateRequest"]
@@ -2701,6 +2890,7 @@ export type InstitutionMeResponse = components["schemas"]["InstitutionMeResponse
 export type InstitutionProfileUpdate = components["schemas"]["InstitutionProfileUpdate"]
 export type InstitutionRegistrationData = components["schemas"]["InstitutionRegistrationData"]
 export type InstitutionResponse = components["schemas"]["InstitutionResponse"]
+export type InstitutionUsageResponse = components["schemas"]["InstitutionUsageResponse"]
 export type JobListResponse = components["schemas"]["JobListResponse"]
 export type JobResponse = components["schemas"]["JobResponse"]
 export type JobState = components["schemas"]["JobState"]
@@ -2721,6 +2911,7 @@ export type PaginatedTranscriptsResponse = components["schemas"]["PaginatedTrans
 export type PaginatedUsersResponse = components["schemas"]["PaginatedUsersResponse"]
 export type PresignPartsRequest = components["schemas"]["PresignPartsRequest"]
 export type PresignPartsResponse = components["schemas"]["PresignPartsResponse"]
+export type QuotaMetricResponse = components["schemas"]["QuotaMetricResponse"]
 export type ReadinessResponse = components["schemas"]["ReadinessResponse"]
 export type RefreshRequest = components["schemas"]["RefreshRequest"]
 export type RegistrationRequest = components["schemas"]["RegistrationRequest"]
@@ -2736,6 +2927,14 @@ export type SectionRegenerationRequest = components["schemas"]["SectionRegenerat
 export type SegmentEditRequest = components["schemas"]["SegmentEditRequest"]
 export type SegmentResponse = components["schemas"]["SegmentResponse"]
 export type SpeakerResponse = components["schemas"]["SpeakerResponse"]
+export type SubjectAuditEvent = components["schemas"]["SubjectAuditEvent"]
+export type SubjectDocument = components["schemas"]["SubjectDocument"]
+export type SubjectDocumentVersion = components["schemas"]["SubjectDocumentVersion"]
+export type SubjectJob = components["schemas"]["SubjectJob"]
+export type SubjectMedia = components["schemas"]["SubjectMedia"]
+export type SubjectProfile = components["schemas"]["SubjectProfile"]
+export type SubjectTemplate = components["schemas"]["SubjectTemplate"]
+export type SubjectTranscriptEdit = components["schemas"]["SubjectTranscriptEdit"]
 export type TemplateBodyFormat = components["schemas"]["TemplateBodyFormat"]
 export type TemplateDetail = components["schemas"]["TemplateDetail"]
 export type TemplateFieldDefinition = components["schemas"]["TemplateFieldDefinition"]
@@ -2762,3 +2961,4 @@ export type UserMeResponse = components["schemas"]["UserMeResponse"]
 export type UserResponse = components["schemas"]["UserResponse"]
 export type UserStatus = components["schemas"]["UserStatus"]
 export type ValidationError = components["schemas"]["ValidationError"]
+export type VideoCompressionDetails = components["schemas"]["VideoCompressionDetails"]

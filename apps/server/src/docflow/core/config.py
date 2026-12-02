@@ -67,6 +67,12 @@ class Settings(BaseSettings):
         default="media-raw",
         validation_alias=AliasChoices("DOCFLOW_STORAGE_BUCKET_MEDIA_RAW", "S3_BUCKET_MEDIA_RAW"),
     )
+    storage_bucket_media_processed: str = Field(
+        default="media-processed",
+        validation_alias=AliasChoices(
+            "DOCFLOW_STORAGE_BUCKET_MEDIA_PROCESSED", "S3_BUCKET_MEDIA_PROCESSED"
+        ),
+    )
     storage_bucket_documents: str = Field(
         default="documents",
         validation_alias=AliasChoices("DOCFLOW_STORAGE_BUCKET_DOCUMENTS", "S3_BUCKET_DOCUMENTS"),
@@ -75,6 +81,10 @@ class Settings(BaseSettings):
     ffprobe_timeout_seconds: float = 120
     ffmpeg_binary: str = "ffmpeg"
     ffmpeg_timeout_seconds: float = Field(default=14_400, gt=0)
+    # Compressão de vídeo (WK-09), na fila `cpu`: tempo máximo do FFmpeg por job e
+    # threads do encoder (0 deixa o FFmpeg decidir).
+    compression_timeout_seconds: float = Field(default=14_400, gt=0)
+    compression_threads: int = Field(default=2, ge=0)
     transcription_provider: str = Field(
         default="deepgram",
         validation_alias=AliasChoices(
@@ -123,6 +133,27 @@ class Settings(BaseSettings):
             "DOCFLOW_LLM_MAX_OUTPUT_TOKENS",
             "LLM_MAX_OUTPUT_TOKENS",
         ),
+    )
+
+    # Cotas padrão por instituição (BE-20, RN-16). Valem quando a instituição não tem cota
+    # própria (colunas quota_* em institutions). Transcrição e tokens renovam todo mês
+    # (mês civil em UTC); armazenamento é o total de mídias gravadas.
+    quota_transcription_minutes: int = Field(
+        default=600,
+        ge=0,
+        validation_alias=AliasChoices(
+            "DOCFLOW_QUOTA_TRANSCRIPTION_MINUTES", "QUOTA_TRANSCRIPTION_MINUTES"
+        ),
+    )
+    quota_llm_tokens: int = Field(
+        default=5_000_000,
+        ge=0,
+        validation_alias=AliasChoices("DOCFLOW_QUOTA_LLM_TOKENS", "QUOTA_LLM_TOKENS"),
+    )
+    quota_storage_gb: int = Field(
+        default=100,
+        ge=0,
+        validation_alias=AliasChoices("DOCFLOW_QUOTA_STORAGE_GB", "QUOTA_STORAGE_GB"),
     )
 
     # SMTP / E-mail

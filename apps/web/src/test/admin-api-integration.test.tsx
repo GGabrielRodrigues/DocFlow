@@ -344,6 +344,200 @@ describe("Integração de usuários e instituição com a API (FE-20)", () => {
     )
   })
 
+  it("mostra o consumo e as cotas da instituição (BE-20)", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      json({
+        ...API_INSTITUTION,
+        usage: {
+          period_start: "2026-12-01T00:00:00Z",
+          period_end: "2027-01-01T00:00:00Z",
+          transcription_minutes: {
+            used: 600,
+            limit: 600,
+            unit: "minutes",
+            percent_used: 100,
+            exceeded: true,
+          },
+          llm_tokens: {
+            used: 1250000,
+            limit: 5000000,
+            unit: "tokens",
+            percent_used: 25,
+            exceeded: false,
+          },
+          storage_bytes: {
+            used: 32212254720,
+            limit: 107374182400,
+            unit: "bytes",
+            percent_used: 30,
+            exceeded: false,
+          },
+        },
+      }),
+    )
+
+    renderWithClient(
+      <ApiInstitutionPage
+        institution={SESSION_INSTITUTION}
+        isAdmin={false}
+        notify={() => {}}
+        onInstitutionSaved={() => {}}
+      />,
+    )
+
+    const panel = await screen.findByRole("region", { name: "Consumo e cotas" })
+    expect(panel).toHaveTextContent("600 min de 600 min (100%)")
+    expect(panel).toHaveTextContent("Cota esgotada")
+    expect(panel).toHaveTextContent(
+      "1.250.000 tokens de 5.000.000 tokens (25%)",
+    )
+    expect(panel).toHaveTextContent("30 GB de 100 GB (30%)")
+    expect(panel).toHaveTextContent("renova em 01/01/2027")
+    expect(
+      screen.getByRole("progressbar", { name: "Consumo de transcrição" }),
+    ).toHaveAttribute("aria-valuenow", "100")
+  })
+
+  it("administrador altera as cotas e volta uma delas ao padrão (BE-20)", async () => {
+    const user = userEvent.setup()
+    const GIB = 1024 ** 3
+    const metric = (used: number, limit: number, defaultLimit: number) => ({
+      used,
+      limit,
+      default_limit: defaultLimit,
+      unit: "minutes",
+      percent_used: Math.round((used * 1000) / limit) / 10,
+      exceeded: used >= limit,
+    })
+    const institutionWith = (quotas: {
+      minutes: number | null
+      tokens: number | null
+      bytes: number | null
+    }) => ({
+      ...API_INSTITUTION,
+      quota_transcription_minutes: quotas.minutes,
+      quota_llm_tokens: quotas.tokens,
+      quota_storage_bytes: quotas.bytes,
+      usage: {
+        period_start: "2026-12-01T00:00:00Z",
+        period_end: "2027-01-01T00:00:00Z",
+        transcription_minutes: metric(300, quotas.minutes ?? 600, 600),
+        llm_tokens: {
+          ...metric(1000000, quotas.tokens ?? 5000000, 5000000),
+          unit: "tokens",
+        },
+        storage_bytes: {
+          ...metric(30 * GIB, quotas.bytes ?? 100 * GIB, 100 * GIB),
+          unit: "bytes",
+        },
+      },
+    })
+    const patches: unknown[] = []
+    const notify = vi.fn()
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (pathOf(input) === "/api/v1/institution" && init?.method === "PATCH") {
+        patches.push(bodyOf(init))
+        if (patches.length === 1) {
+          return json(
+            {
+              detail: [
+                {
+                  loc: ["body", "quota_storage_bytes"],
+                  msg: "Input should be less than or equal to 109951162777600",
+                  type: "less_than_equal",
+                },
+              ],
+            },
+            422,
+          )
+        }
+        return json(
+          institutionWith({ minutes: null, tokens: 2000000, bytes: 50 * GIB }),
+        )
+      }
+      return json(institutionWith({ minutes: 1200, tokens: null, bytes: null }))
+    })
+
+    renderWithClient(
+      <ApiInstitutionPage
+        institution={SESSION_INSTITUTION}
+        isAdmin
+        notify={notify}
+        onInstitutionSaved={() => {}}
+      />,
+    )
+
+    const panel = await screen.findByRole("region", { name: "Consumo e cotas" })
+    expect(panel).toHaveTextContent("300 min de 1.200 min (25%)")
+    await user.click(within(panel).getByRole("button", { name: "Alterar cotas" }))
+
+    const minutes = within(panel).getByLabelText(
+      "Cota de transcrição (minutos por mês)",
+    )
+    const tokens = within(panel).getByLabelText(
+      "Cota de tokens de IA (tokens por mês)",
+    )
+    const storage = within(panel).getByLabelText("Cota de armazenamento (GB)")
+    expect(minutes).toHaveValue(1200)
+    expect(tokens).toBeDisabled()
+    expect(
+      within(panel).getByRole("checkbox", {
+        name: /padrão da plataforma para tokens de IA \(5\.000\.000 tokens\)/,
+      }),
+    ).toBeChecked()
+
+    // Transcrição volta ao padrão; tokens e armazenamento ganham cota própria.
+    await user.click(
+      within(panel).getByRole("checkbox", { name: /para transcrição/ }),
+    )
+    expect(minutes).toBeDisabled()
+    await user.click(
+      within(panel).getByRole("checkbox", { name: /para tokens de IA/ }),
+    )
+    await user.clear(tokens)
+    await user.type(tokens, "2000000")
+    await user.click(
+      within(panel).getByRole("checkbox", { name: /para armazenamento/ }),
+    )
+    await user.clear(storage)
+    await user.type(storage, "0")
+    await user.click(within(panel).getByRole("button", { name: "Salvar cotas" }))
+
+    // Validação local: nada é enviado.
+    expect(storage).toHaveAccessibleDescription(
+      expect.stringContaining("Informe um número maior que zero."),
+    )
+    expect(patches).toEqual([])
+
+    // Erro de validação da API aparece no campo e no alerta, sem fechar o formulário.
+    await user.clear(storage)
+    await user.type(storage, "50")
+    await user.click(within(panel).getByRole("button", { name: "Salvar cotas" }))
+    await waitFor(() =>
+      expect(storage).toHaveAccessibleDescription(
+        expect.stringContaining("less than or equal"),
+      ),
+    )
+    expect(within(panel).getAllByRole("alert")[0]).toHaveTextContent(
+      "quota_storage_bytes",
+    )
+
+    await user.click(within(panel).getByRole("button", { name: "Salvar cotas" }))
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith("Cotas da instituição atualizadas."),
+    )
+    expect(patches[1]).toEqual({
+      quota_transcription_minutes: null,
+      quota_llm_tokens: 2000000,
+      quota_storage_bytes: 50 * GIB,
+    })
+    expect(panel).toHaveTextContent("300 min de 600 min (50%)")
+    expect(panel).toHaveTextContent("30 GB de 50 GB (60%)")
+    expect(
+      within(panel).queryByRole("button", { name: "Salvar cotas" }),
+    ).not.toBeInTheDocument()
+  })
+
   it("exibe erro de validação do backend sem fechar o formulário", async () => {
     const user = userEvent.setup()
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) =>

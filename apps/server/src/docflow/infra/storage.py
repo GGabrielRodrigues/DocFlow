@@ -4,6 +4,7 @@ import hashlib
 import hmac
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import cast
 from urllib.parse import quote, urlencode, urlsplit
 from uuid import uuid4
@@ -23,6 +24,10 @@ class StorageError(RuntimeError):
     pass
 
 
+# Partes de 50 MB, como no upload do navegador: o worker nunca carrega o arquivo inteiro.
+SERVER_UPLOAD_PART_SIZE = 50 * 1024 * 1024
+
+
 class ObjectStorage:
     def put_object(
         self,
@@ -33,6 +38,12 @@ class ObjectStorage:
         content_type: str,
     ) -> None:
         raise NotImplementedError
+
+    def upload_file(self, *, bucket: str, key: str, path: Path, content_type: str) -> int:
+        """Envia um arquivo local ao storage e devolve o tamanho em bytes."""
+        body = path.read_bytes()
+        self.put_object(bucket=bucket, key=key, body=body, content_type=content_type)
+        return len(body)
 
     def create_multipart_upload(self, *, bucket: str, key: str, content_type: str) -> str:
         raise NotImplementedError
@@ -120,6 +131,48 @@ class S3ObjectStorage(ObjectStorage):
             headers={"Content-Type": content_type},
             body=body,
         )
+
+    def upload_file(self, *, bucket: str, key: str, path: Path, content_type: str) -> int:
+        size = path.stat().st_size
+        if size <= SERVER_UPLOAD_PART_SIZE:
+            self.put_object(bucket=bucket, key=key, body=path.read_bytes(), content_type=content_type)
+            return size
+        # Acima de uma parte, multipart (o PUT simples do S3 vai só até 5 GB).
+        upload_id = self.create_multipart_upload(bucket=bucket, key=key, content_type=content_type)
+        parts: list[dict[str, object]] = []
+        try:
+            with path.open("rb") as source:
+                part_number = 1
+                while chunk := source.read(SERVER_UPLOAD_PART_SIZE):
+                    headers = cast(
+                        dict[str, str],
+                        self._request(
+                            "PUT",
+                            bucket,
+                            key,
+                            query={"partNumber": str(part_number), "uploadId": upload_id},
+                            body=chunk,
+                            return_headers=True,
+                        ),
+                    )
+                    etag = next(
+                        (value for name, value in headers.items() if name.lower() == "etag"),
+                        None,
+                    )
+                    if not etag:
+                        raise StorageError("S3 não retornou o ETag da parte")
+                    parts.append({"part_number": part_number, "etag": etag})
+                    part_number += 1
+            self.complete_multipart_upload(
+                bucket=bucket, key=key, upload_id=upload_id, parts=parts
+            )
+        except Exception:
+            try:
+                self.abort_multipart_upload(bucket=bucket, key=key, upload_id=upload_id)
+            except StorageError:
+                pass
+            raise
+        return size
 
     def create_multipart_upload(self, *, bucket: str, key: str, content_type: str) -> str:
         response = cast(

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block title %}Aviso de cota — DocFlow{% endblock %}
+
+{% block content %}
+<h2>Olá, {{ recipient_name }}!</h2>
+
+{% if exhausted %}
+<p>A cota de <strong>{{ resource }}</strong> da instituição <strong>{{ institution_name }}</strong> no <strong>DocFlow</strong> foi esgotada. Novas solicitações que dependem dela ficam bloqueadas até a renovação ou a ampliação da cota.</p>
+{% else %}
+<p>A instituição <strong>{{ institution_name }}</strong> já usou <strong>{{ percent }}%</strong> da cota de <strong>{{ resource }}</strong> no <strong>DocFlow</strong>.</p>
+{% endif %}
+
+<div class="highlight-box" style="border-left-color: {% if exhausted %}#dc2626{% else %}#d97706{% endif %};">
+  <p style="margin: 0 0 6px 0;"><strong>Recurso:</strong> {{ resource }}</p>
+  <p style="margin: 0 0 6px 0;"><strong>Usado:</strong> {{ used }}</p>
+  <p style="margin: 0 0 6px 0;"><strong>Cota:</strong> {{ limit }}</p>
+  {% if renewal %}
+  <p style="margin: 0;"><strong>Renovação:</strong> {{ renewal }}</p>
+  {% endif %}
+</div>
+
+{% if settings_url %}
+<div style="text-align: center;">
+  <a href="{{ settings_url }}" class="btn">Ver consumo</a>
+</div>
+
+<p class="fallback-url">
+  Se o botão não funcionar, copie e cole o seguinte link no seu navegador:<br>
+  <a href="{{ settings_url }}">{{ settings_url }}</a>
+</p>
+{% endif %}
+{% endblock %}

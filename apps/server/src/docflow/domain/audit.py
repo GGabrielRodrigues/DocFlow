@@ -27,13 +27,19 @@ class AuditAction(StrEnum):
     AUTH_LOGGED_OUT = "auth.logged_out"
     MEDIA_UPLOADED = "media.uploaded"
     MEDIA_DELETED = "media.deleted"
+    # Rotina de retenção (BE-21, RN-14): mídia expirada removida sem ação de usuário.
+    MEDIA_EXPIRED = "media.expired"
+    # Solicitações de titular atendidas pelo administrador (BE-21, RF-31).
+    LGPD_DATA_SUBJECT_EXPORTED = "lgpd.data_subject_exported"
+    LGPD_DATA_SUBJECT_DELETED = "lgpd.data_subject_deleted"
 
 
 class AuditResourceType(StrEnum):
-    """`resource_type` dos eventos de autenticação e mídia (BE-29)."""
+    """`resource_type` dos eventos de autenticação e mídia (BE-29) e de titulares (BE-21)."""
 
     AUTH = "auth"
     MEDIA = "media"
+    USER = "user"
 
 
 class AuditLogImmutableError(Exception):

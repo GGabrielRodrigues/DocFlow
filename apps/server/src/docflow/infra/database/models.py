@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
@@ -22,6 +23,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, declared_attr, mapp
 
 from docflow.domain.audit import AuditLog, AuditLogImmutableError
 from docflow.domain.documents import DocumentVersionImmutableError
+from docflow.domain.lgpd import DEFAULT_RETENTION_DAYS
 from docflow.domain.templates import (
     SYSTEM_DEFAULT_TEMPLATES,
     TemplateVersionImmutableError,
@@ -48,6 +50,17 @@ class InstitutionModel(Base):
     address: Mapped[str | None] = mapped_column(String(500))
     ai_processing_enabled: Mapped[bool] = mapped_column(default=False, nullable=False)
     allow_author_self_approval: Mapped[bool] = mapped_column(default=False, nullable=False)
+    # Cotas (BE-20): NULL usa o padrão global das configurações (DOCFLOW_QUOTA_*).
+    quota_transcription_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    quota_llm_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    quota_storage_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Prazo de retenção de mídias e transcrições em dias (RN-14, BE-21).
+    retention_days: Mapped[int] = mapped_column(
+        Integer,
+        default=DEFAULT_RETENTION_DAYS,
+        server_default=str(DEFAULT_RETENTION_DAYS),
+        nullable=False,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -83,6 +96,8 @@ class UserModel(TenantScopedMixin, Base):
         default=lambda: datetime.now(UTC),
         nullable=False,
     )
+    # Preenchido quando os dados pessoais do usuário são anonimizados a pedido do titular (RF-31).
+    anonymized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class MediaModel(TenantScopedMixin, Base):
@@ -110,6 +125,13 @@ class MediaModel(TenantScopedMixin, Base):
     storage_key: Mapped[str] = mapped_column(String(1024), nullable=False)
     multipart_upload_id: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False)
+    # Mídia gerada por compressão (WK-09) aponta para a original, que nunca é alterada.
+    source_media_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("media.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=datetime.utcnow,
@@ -194,6 +216,8 @@ class JobModel(TenantScopedMixin, Base):
     resource_type: Mapped[str] = mapped_column(String(50), nullable=False)
     resource_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     payload: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
+    # Saída do job ao concluir (ex.: compressão → nova mídia e tamanhos antes/depois).
+    result: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     celery_task_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -506,6 +530,66 @@ class DocumentVersionModel(TenantScopedMixin, Base):
     llm_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     llm_input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     llm_output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+
+class UsageRecordModel(TenantScopedMixin, Base):
+    """Lançamento de consumo (BE-20): o uso de cada métrica é a soma dos lançamentos.
+
+    Armazenamento usa lançamentos positivos (mídia gravada) e negativos (mídia excluída);
+    ``idempotency_key`` evita contar duas vezes o mesmo evento em retentativas.
+    """
+
+    __tablename__ = "usage_records"
+    __table_args__ = (
+        UniqueConstraint(
+            "institution_id",
+            "idempotency_key",
+            name="uq_usage_records_institution_key",
+        ),
+        Index(
+            "ix_usage_records_institution_metric_created",
+            "institution_id",
+            "metric",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[Id] = mapped_column(default=lambda: str(uuid4()))
+    metric: Mapped[str] = mapped_column(String(30), nullable=False)
+    quantity: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    source_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    source_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+
+class QuotaAlertModel(TenantScopedMixin, Base):
+    """Aviso de cota já enviado ao administrador (um por métrica, limite e período)."""
+
+    __tablename__ = "quota_alerts"
+    __table_args__ = (
+        UniqueConstraint(
+            "institution_id",
+            "metric",
+            "period",
+            "threshold",
+            name="uq_quota_alerts_once_per_period",
+        ),
+    )
+
+    id: Mapped[Id] = mapped_column(default=lambda: str(uuid4()))
+    metric: Mapped[str] = mapped_column(String(30), nullable=False)
+    period: Mapped[str] = mapped_column(String(7), nullable=False)
+    threshold: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),

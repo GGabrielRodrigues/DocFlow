@@ -1,0 +1,24 @@
+{% extends "base.txt" %}
+
+{% block content %}
+Olá, {{ recipient_name }}!
+
+{% if exhausted %}
+A cota de {{ resource }} da instituição {{ institution_name }} no DocFlow foi esgotada. Novas solicitações que dependem dela ficam bloqueadas até a renovação ou a ampliação da cota.
+{% else %}
+A instituição {{ institution_name }} já usou {{ percent }}% da cota de {{ resource }} no DocFlow.
+{% endif %}
+
+Consumo:
+- Recurso: {{ resource }}
+- Usado: {{ used }}
+- Cota: {{ limit }}
+{% if renewal %}
+- Renovação: {{ renewal }}
+{% endif %}
+{% if settings_url %}
+
+Acompanhe o consumo em:
+{{ settings_url }}
+{% endif %}
+{% endblock %}

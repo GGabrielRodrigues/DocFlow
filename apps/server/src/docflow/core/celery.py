@@ -24,6 +24,9 @@ class DocFlowTask(Task):  # type: ignore[misc]
     max_retries: int = 3
 
 
+# Nome da tarefa de retenção que o Celery Beat (WK-11) deve agendar.
+PURGE_EXPIRED_MEDIA_TASK = "docflow.tasks.io.purge_expired_media"
+
 DEFAULT_EXCHANGE = Exchange("docflow", type="direct")
 
 CELERY_QUEUES: tuple[Queue, ...] = (
@@ -39,6 +42,18 @@ CELERY_TASK_ROUTES: dict[str, dict[str, str]] = {
     "docflow.tasks.ai.*": {"queue": "ai"},
     "docflow.tasks.jobs.*": {"queue": "ai"},
 }
+
+JOB_RUN_TASK = "docflow.tasks.jobs.run"
+VIDEO_COMPRESSION_TASK = "docflow.tasks.cpu.compress_video"
+# Margem do Celery sobre o tempo limite do FFmpeg (envio ao storage e ffprobe da saída).
+COMPRESSION_TIME_LIMIT_MARGIN_SECONDS = 1800
+
+
+def job_task_name(job_type: str) -> str:
+    """Task que executa um job: a compressão vai para a fila `cpu`; o resto, para `ai`."""
+    if job_type == "VIDEO_COMPRESSION":
+        return VIDEO_COMPRESSION_TASK
+    return JOB_RUN_TASK
 
 
 def _ping_worker_impl(self: Task, message: str = "pong") -> dict[str, Any]:
@@ -69,11 +84,14 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
         docflow_storage_secret_key=cfg.storage_secret_key,
         docflow_storage_region=cfg.storage_region,
         docflow_storage_bucket_media_raw=cfg.storage_bucket_media_raw,
+        docflow_storage_bucket_media_processed=cfg.storage_bucket_media_processed,
         docflow_storage_bucket_documents=cfg.storage_bucket_documents,
         docflow_ffprobe_binary=cfg.ffprobe_binary,
         docflow_ffprobe_timeout_seconds=cfg.ffprobe_timeout_seconds,
         docflow_ffmpeg_binary=cfg.ffmpeg_binary,
         docflow_ffmpeg_timeout_seconds=cfg.ffmpeg_timeout_seconds,
+        docflow_compression_timeout_seconds=cfg.compression_timeout_seconds,
+        docflow_compression_threads=cfg.compression_threads,
         docflow_transcription_provider=cfg.transcription_provider,
         docflow_deepgram_api_key=cfg.deepgram_api_key,
         docflow_deepgram_api_url=cfg.deepgram_api_url,
@@ -122,8 +140,10 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
 
 def register_tasks(app: Celery) -> None:
     """Registra as tarefas padrão do sistema no Celery App."""
+    from docflow.tasks.compression import compress_video_impl
     from docflow.tasks.jobs import run_job_impl
     from docflow.tasks.media import validate_media_impl
+    from docflow.tasks.retention import purge_expired_media_impl
 
     app.task(
         _ping_worker_impl,
@@ -137,9 +157,28 @@ def register_tasks(app: Celery) -> None:
         base=DocFlowTask,
         bind=True,
     )
+    compression_soft_limit = (
+        float(app.conf.get("docflow_compression_timeout_seconds", 14_400))
+        + COMPRESSION_TIME_LIMIT_MARGIN_SECONDS
+    )
+    app.task(
+        compress_video_impl,
+        name=VIDEO_COMPRESSION_TASK,
+        base=DocFlowTask,
+        bind=True,
+        soft_time_limit=compression_soft_limit,
+        time_limit=compression_soft_limit + 60,
+    )
     app.task(
         validate_media_impl,
         name="docflow.tasks.io.validate_media",
+        base=DocFlowTask,
+        bind=True,
+    )
+    # Rotina de retenção (BE-21, RN-14). O agendamento no Celery Beat fica com a WK-11.
+    app.task(
+        purge_expired_media_impl,
+        name=PURGE_EXPIRED_MEDIA_TASK,
         base=DocFlowTask,
         bind=True,
     )
@@ -152,9 +191,13 @@ __all__ = [
     "CELERY_QUEUES",
     "CELERY_TASK_ROUTES",
     "DEFAULT_EXCHANGE",
+    "PURGE_EXPIRED_MEDIA_TASK",
     "DocFlowTask",
+    "JOB_RUN_TASK",
+    "VIDEO_COMPRESSION_TASK",
     "celery_app",
     "create_celery_app",
+    "job_task_name",
     "ping_worker",
     "register_tasks",
 ]

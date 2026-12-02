@@ -306,7 +306,7 @@
         "tags": [
           "identity"
         ],
-        "summary": "Atualiza nome, e-mail, telefone e endereço da instituição (CNPJ e tipo imutáveis)",
+        "summary": "Atualiza nome, e-mail, telefone, endereço, prazo de retenção e cotas da instituição (CNPJ e tipo imutáveis)",
         "operationId": "update_institution_api_v1_institution_patch",
         "parameters": [
           {
@@ -343,6 +343,65 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InstitutionDetailResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lgpd/data-subject-requests": {
+      "post": {
+        "tags": [
+          "lgpd"
+        ],
+        "summary": "Exporta ou exclui (anonimiza) os dados pessoais de um titular",
+        "operationId": "create_data_subject_request_api_v1_lgpd_data_subject_requests_post",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DataSubjectRequestCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataSubjectRequestResponse"
                 }
               }
             }
@@ -2764,6 +2823,92 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/TranscriptionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/{media_id}/compress": {
+      "post": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Request Compression",
+        "description": "Enfileira a compressão na fila `cpu`; a saída é sempre uma nova mídia.\n\nA mesma mídia com o mesmo perfil devolve o job em andamento ou já concluído\n(perfis diferentes geram jobs diferentes). `Idempotency-Key` reaproveitada para\noutra mídia ou outro perfil retorna `409`.",
+        "operationId": "request_compression_api_v1_media__media_id__compress_post",
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Media Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompressionRequest"
               }
             }
           }
@@ -5282,6 +5427,27 @@
         ],
         "title": "CompleteUploadRequest"
       },
+      "CompressionProfile": {
+        "type": "string",
+        "enum": [
+          "LIGHT",
+          "HIGH_QUALITY",
+          "AUDIO_ONLY"
+        ],
+        "title": "CompressionProfile"
+      },
+      "CompressionRequest": {
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/CompressionProfile"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile"
+        ],
+        "title": "CompressionRequest"
+      },
       "CreateJobRequest": {
         "properties": {
           "type": {
@@ -5621,6 +5787,195 @@
           "activity_scope"
         ],
         "title": "DashboardSummaryResponse"
+      },
+      "DataSubjectErasure": {
+        "properties": {
+          "anonymized_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Anonymized At"
+          },
+          "already_anonymized": {
+            "type": "boolean",
+            "title": "Already Anonymized",
+            "description": "`true` se o titular já estava anonimizado; nada foi alterado de novo"
+          },
+          "media_shares_removed": {
+            "type": "integer",
+            "title": "Media Shares Removed"
+          },
+          "retained": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Retained",
+            "description": "Registros mantidos por obrigação legal ou integridade (sem identificar o titular)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "anonymized_at",
+          "already_anonymized",
+          "media_shares_removed",
+          "retained"
+        ],
+        "title": "DataSubjectErasure",
+        "description": "Comprovante de eliminação por anonimização (Art. 18, IV e VI; Art. 16, I)."
+      },
+      "DataSubjectExport": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/SubjectProfile"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectMedia"
+            },
+            "type": "array",
+            "title": "Media"
+          },
+          "shared_media_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Shared Media Ids"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectDocument"
+            },
+            "type": "array",
+            "title": "Documents"
+          },
+          "document_versions": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectDocumentVersion"
+            },
+            "type": "array",
+            "title": "Document Versions"
+          },
+          "transcript_edits": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectTranscriptEdit"
+            },
+            "type": "array",
+            "title": "Transcript Edits"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectJob"
+            },
+            "type": "array",
+            "title": "Jobs"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectTemplate"
+            },
+            "type": "array",
+            "title": "Templates"
+          },
+          "audit_events": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectAuditEvent"
+            },
+            "type": "array",
+            "title": "Audit Events"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user",
+          "media",
+          "shared_media_ids",
+          "documents",
+          "document_versions",
+          "transcript_edits",
+          "jobs",
+          "templates",
+          "audit_events"
+        ],
+        "title": "DataSubjectExport",
+        "description": "Pacote de portabilidade/acesso (Art. 18, II e V). Não inclui conteúdo de transcrições,\nseções de documentos nem detalhes de auditoria, que podem conter dados de terceiros."
+      },
+      "DataSubjectRequestCreate": {
+        "properties": {
+          "request_type": {
+            "$ref": "#/components/schemas/DataSubjectRequestType",
+            "description": "`EXPORT` devolve os dados do titular; `DELETE` anonimiza o titular"
+          },
+          "subject_user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject User Id",
+            "description": "Usuário da instituição titular dos dados"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_type",
+          "subject_user_id"
+        ],
+        "title": "DataSubjectRequestCreate"
+      },
+      "DataSubjectRequestResponse": {
+        "properties": {
+          "request_type": {
+            "$ref": "#/components/schemas/DataSubjectRequestType"
+          },
+          "subject_user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject User Id"
+          },
+          "processed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Processed At"
+          },
+          "export": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataSubjectExport"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Presente em `EXPORT`"
+          },
+          "erasure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataSubjectErasure"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Presente em `DELETE`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_type",
+          "subject_user_id",
+          "processed_at"
+        ],
+        "title": "DataSubjectRequestResponse"
+      },
+      "DataSubjectRequestType": {
+        "type": "string",
+        "enum": [
+          "EXPORT",
+          "DELETE"
+        ],
+        "title": "DataSubjectRequestType",
+        "description": "Tipos de solicitação de titular atendidos pela API (RF-31)."
       },
       "DocumentApprovalPolicyResponse": {
         "properties": {
@@ -6679,10 +7034,62 @@
             "title": "Allow Author Self Approval",
             "description": "Se o autor pode aprovar o próprio documento (RN-07)"
           },
+          "retention_days": {
+            "type": "integer",
+            "title": "Retention Days",
+            "description": "Prazo de retenção, em dias, de mídias e transcrições; ao expirar, a mídia original e seus dados derivados são excluídos e os documentos permanecem (RN-14)"
+          },
+          "quota_transcription_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Transcription Minutes",
+            "description": "Cota mensal própria de transcrição, em minutos; `null` usa o padrão"
+          },
+          "quota_llm_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Llm Tokens",
+            "description": "Cota mensal própria de tokens do LLM; `null` usa o padrão"
+          },
+          "quota_storage_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Storage Bytes",
+            "description": "Cota própria de armazenamento, em bytes; `null` usa o padrão"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstitutionUsageResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Consumo e cotas da instituição (RN-16)"
           }
         },
         "type": "object",
@@ -6696,6 +7103,7 @@
           "address",
           "ai_processing_enabled",
           "allow_author_self_approval",
+          "retention_days",
           "created_at"
         ],
         "title": "InstitutionDetailResponse",
@@ -6813,6 +7221,62 @@
             ],
             "title": "Address",
             "description": "Vazio ou `null` limpa"
+          },
+          "retention_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3650.0,
+                "minimum": 7.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Days",
+            "description": "Prazo de retenção de mídias e transcrições, entre 7 e 3650 dias (RN-14); não aceita `null`"
+          },
+          "quota_transcription_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Transcription Minutes",
+            "description": "Cota mensal de transcrição, em minutos (mesma unidade de `usage.transcription_minutes`), entre 1 e 1000000; `null` volta ao padrão da plataforma (RN-16)"
+          },
+          "quota_llm_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Llm Tokens",
+            "description": "Cota mensal de tokens do LLM, entre 1 e 10000000000; `null` volta ao padrão da plataforma (RN-16)"
+          },
+          "quota_storage_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 109951162777600.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Storage Bytes",
+            "description": "Cota de armazenamento, em bytes (mesma unidade de `usage.storage_bytes`), entre 1 e 109951162777600 (100 TiB); `null` volta ao padrão da plataforma (RN-16)"
           }
         },
         "additionalProperties": false,
@@ -6944,6 +7408,42 @@
         ],
         "title": "InstitutionResponse"
       },
+      "InstitutionUsageResponse": {
+        "properties": {
+          "period_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period Start"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period End",
+            "description": "Renovação das cotas mensais (exclusivo)"
+          },
+          "transcription_minutes": {
+            "$ref": "#/components/schemas/QuotaMetricResponse"
+          },
+          "llm_tokens": {
+            "$ref": "#/components/schemas/QuotaMetricResponse",
+            "description": "Tokens de entrada + saída do LLM"
+          },
+          "storage_bytes": {
+            "$ref": "#/components/schemas/QuotaMetricResponse",
+            "description": "Mídias armazenadas agora (inclui mídias geradas pela compressão)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "period_start",
+          "period_end",
+          "transcription_minutes",
+          "llm_tokens",
+          "storage_bytes"
+        ],
+        "title": "InstitutionUsageResponse",
+        "description": "Consumo e cotas (BE-20, RN-16). Transcrição e tokens valem no mês civil (UTC)."
+      },
       "JobListResponse": {
         "properties": {
           "items": {
@@ -7035,6 +7535,16 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
+          },
+          "compression": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoCompressionDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -7295,6 +7805,18 @@
             ],
             "title": "Latest Transcript Id"
           },
+          "source_media_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Media Id"
+          },
           "preview_url": {
             "anyOf": [
               {
@@ -7496,6 +8018,18 @@
               }
             ],
             "title": "Latest Transcript Id"
+          },
+          "source_media_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Media Id"
           }
         },
         "type": "object",
@@ -7718,6 +8252,55 @@
           "parts"
         ],
         "title": "PresignPartsResponse"
+      },
+      "QuotaMetricResponse": {
+        "properties": {
+          "used": {
+            "type": "number",
+            "title": "Used",
+            "description": "Consumo na unidade indicada"
+          },
+          "limit": {
+            "type": "number",
+            "title": "Limit",
+            "description": "Cota efetiva na unidade indicada"
+          },
+          "default_limit": {
+            "type": "number",
+            "title": "Default Limit",
+            "description": "Cota padrão da plataforma na unidade indicada (vale quando não há cota própria)"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "minutes",
+              "tokens",
+              "bytes"
+            ],
+            "title": "Unit"
+          },
+          "percent_used": {
+            "type": "number",
+            "title": "Percent Used",
+            "description": "Percentual da cota já consumido (pode passar de 100)"
+          },
+          "exceeded": {
+            "type": "boolean",
+            "title": "Exceeded",
+            "description": "Cota esgotada: novas solicitações são bloqueadas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "used",
+          "limit",
+          "default_limit",
+          "unit",
+          "percent_used",
+          "exceeded"
+        ],
+        "title": "QuotaMetricResponse",
+        "description": "Consumo de uma métrica e a cota efetiva da instituição."
       },
       "ReadinessResponse": {
         "properties": {
@@ -8182,6 +8765,314 @@
           "name"
         ],
         "title": "SpeakerResponse"
+      },
+      "SubjectAuditEvent": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "resource_type": {
+            "type": "string",
+            "title": "Resource Type"
+          },
+          "resource_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Id"
+          },
+          "ip_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip Address"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "resource_type",
+          "resource_id",
+          "ip_address",
+          "created_at"
+        ],
+        "title": "SubjectAuditEvent"
+      },
+      "SubjectDocument": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "current_version_number": {
+            "type": "integer",
+            "title": "Current Version Number"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "status",
+          "current_version_number",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SubjectDocument"
+      },
+      "SubjectDocumentVersion": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "version_number": {
+            "type": "integer",
+            "title": "Version Number"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "change_type": {
+            "type": "string",
+            "title": "Change Type"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "version_number",
+          "status",
+          "change_type",
+          "created_at"
+        ],
+        "title": "SubjectDocumentVersion"
+      },
+      "SubjectJob": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "state",
+          "created_at"
+        ],
+        "title": "SubjectJob"
+      },
+      "SubjectMedia": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "original_filename": {
+            "type": "string",
+            "title": "Original Filename"
+          },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "original_filename",
+          "content_type",
+          "size_bytes",
+          "status",
+          "created_at"
+        ],
+        "title": "SubjectMedia"
+      },
+      "SubjectProfile": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "anonymized_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anonymized At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "email",
+          "role",
+          "status",
+          "created_at",
+          "anonymized_at"
+        ],
+        "title": "SubjectProfile"
+      },
+      "SubjectTemplate": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "created_at"
+        ],
+        "title": "SubjectTemplate"
+      },
+      "SubjectTranscriptEdit": {
+        "properties": {
+          "transcript_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Transcript Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "transcript_id",
+          "version",
+          "action",
+          "created_at"
+        ],
+        "title": "SubjectTranscriptEdit"
       },
       "TemplateBodyFormat": {
         "type": "string",
@@ -9303,6 +10194,58 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VideoCompressionDetails": {
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/CompressionProfile"
+          },
+          "original_size_bytes": {
+            "type": "integer",
+            "title": "Original Size Bytes"
+          },
+          "output_media_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Media Id"
+          },
+          "output_filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Filename"
+          },
+          "output_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Size Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile",
+          "original_size_bytes"
+        ],
+        "title": "VideoCompressionDetails",
+        "description": "Perfil e tamanhos antes/depois de um job `VIDEO_COMPRESSION` (WK-09, BE-27).\n\n`output_*` só aparecem quando o job conclui; a nova mídia é um recurso próprio\n(`GET /api/v1/media/{output_media_id}`) e o original não é alterado (RN-18)."
       }
     }
   }
