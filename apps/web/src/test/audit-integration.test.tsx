@@ -287,6 +287,40 @@ describe("Auditoria integrada à API real (FE-22)", () => {
     ).toBe(false)
   })
 
+  it("mapeia os eventos de retenção e de titulares (BE-21)", () => {
+    expect(
+      mapApiAuditLog(
+        auditLog({
+          action: "media.expired",
+          resource_type: "media",
+          details: {
+            reason: "retention_policy",
+            retention_days: 30,
+            transcripts_removed: 1,
+          },
+        }),
+      ),
+    ).toMatchObject({
+      actionLabel: "Mídia expirada pela política de retenção",
+      category: "Mídia",
+      detail:
+        "motivo: política de retenção · prazo de retenção (dias): 30 · transcrições removidas: 1",
+    })
+    expect(
+      mapApiAuditLog(
+        auditLog({
+          action: "lgpd.data_subject_deleted",
+          resource_type: "user",
+          details: { request_type: "DELETE", already_anonymized: false },
+        }),
+      ),
+    ).toMatchObject({
+      actionLabel: "Dados de titular anonimizados (LGPD)",
+      category: "Instituição e Equipe",
+      detail: "solicitação: exclusão · já anonimizado: não",
+    })
+  })
+
   it("monta a consulta só com os parâmetros que a API aceita", () => {
     const now = new Date("2026-12-10T15:30:00Z")
     expect(

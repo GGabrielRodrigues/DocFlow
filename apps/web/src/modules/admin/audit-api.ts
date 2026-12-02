@@ -75,6 +75,7 @@ const ACTION_LABELS: Record<string, string> = {
   // Mídia
   "media.uploaded": "Mídia enviada",
   "media.deleted": "Mídia excluída",
+  "media.expired": "Mídia expirada pela política de retenção",
   // Equipe e instituição (`AuditAction` sem prefixo)
   user_create: "Usuário criado",
   user_update: "Usuário atualizado",
@@ -106,6 +107,9 @@ const ACTION_LABELS: Record<string, string> = {
     "Consentimento de processamento por IA alterado",
   "institution.document_approval_policy_changed":
     "Política de aprovação de documentos alterada",
+  // LGPD (BE-21)
+  "lgpd.data_subject_exported": "Dados de titular exportados (LGPD)",
+  "lgpd.data_subject_deleted": "Dados de titular anonimizados (LGPD)",
 }
 
 /** `resource_type` gravado pelo backend → categoria da tela. */
@@ -125,6 +129,8 @@ const ACTION_CATEGORIES: Record<string, AuditScreenCategory> = {
   logout: "Autenticação",
   upload: "Mídia",
   institution_update: "Instituição e Equipe",
+  "lgpd.data_subject_exported": "Instituição e Equipe",
+  "lgpd.data_subject_deleted": "Instituição e Equipe",
 }
 
 export interface AuditFilterOption {
@@ -227,6 +233,11 @@ const DETAIL_LABELS: Record<string, string> = {
   content_type: "tipo",
   size_bytes: "tamanho",
   format: "formato",
+  retention_days: "prazo de retenção (dias)",
+  transcripts_removed: "transcrições removidas",
+  request_type: "solicitação",
+  already_anonymized: "já anonimizado",
+  media_shares_removed: "compartilhamentos removidos",
 }
 
 /** Chaves de `details` que são caminhos internos do storage, não informação para o usuário. */
@@ -237,10 +248,16 @@ const ROLE_LABELS: Record<string, string> = {
   EMPLOYEE: "Funcionário",
 }
 
-/** Motivos de falha de login gravados em `auth.login_failed`. */
+/** Motivos gravados em `auth.login_failed` e `media.expired`. */
 const LOGIN_FAILURE_REASONS: Record<string, string> = {
   invalid_credentials: "credenciais inválidas",
   inactive_user: "usuário inativo",
+  retention_policy: "política de retenção",
+}
+
+const DATA_SUBJECT_REQUEST_TYPES: Record<string, string> = {
+  EXPORT: "exportação",
+  DELETE: "exclusão",
 }
 
 function formatBytes(bytes: number): string {
@@ -264,6 +281,8 @@ function formatDetailValue(key: string, value: unknown): string | null {
   if (typeof value === "string") {
     if (key === "role") return ROLE_LABELS[value] ?? value
     if (key === "reason") return LOGIN_FAILURE_REASONS[value] ?? value
+    if (key === "request_type")
+      return DATA_SUBJECT_REQUEST_TYPES[value] ?? value
     if (key === "format") return value.toUpperCase()
     return value
   }

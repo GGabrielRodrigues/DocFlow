@@ -306,7 +306,7 @@
         "tags": [
           "identity"
         ],
-        "summary": "Atualiza nome, e-mail, telefone e endereço da instituição (CNPJ e tipo imutáveis)",
+        "summary": "Atualiza nome, e-mail, telefone, endereço e prazo de retenção da instituição (CNPJ e tipo imutáveis)",
         "operationId": "update_institution_api_v1_institution_patch",
         "parameters": [
           {
@@ -343,6 +343,65 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InstitutionDetailResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lgpd/data-subject-requests": {
+      "post": {
+        "tags": [
+          "lgpd"
+        ],
+        "summary": "Exporta ou exclui (anonimiza) os dados pessoais de um titular",
+        "operationId": "create_data_subject_request_api_v1_lgpd_data_subject_requests_post",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DataSubjectRequestCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataSubjectRequestResponse"
                 }
               }
             }
@@ -5722,6 +5781,195 @@
         ],
         "title": "DashboardSummaryResponse"
       },
+      "DataSubjectErasure": {
+        "properties": {
+          "anonymized_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Anonymized At"
+          },
+          "already_anonymized": {
+            "type": "boolean",
+            "title": "Already Anonymized",
+            "description": "`true` se o titular já estava anonimizado; nada foi alterado de novo"
+          },
+          "media_shares_removed": {
+            "type": "integer",
+            "title": "Media Shares Removed"
+          },
+          "retained": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Retained",
+            "description": "Registros mantidos por obrigação legal ou integridade (sem identificar o titular)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "anonymized_at",
+          "already_anonymized",
+          "media_shares_removed",
+          "retained"
+        ],
+        "title": "DataSubjectErasure",
+        "description": "Comprovante de eliminação por anonimização (Art. 18, IV e VI; Art. 16, I)."
+      },
+      "DataSubjectExport": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/SubjectProfile"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectMedia"
+            },
+            "type": "array",
+            "title": "Media"
+          },
+          "shared_media_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Shared Media Ids"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectDocument"
+            },
+            "type": "array",
+            "title": "Documents"
+          },
+          "document_versions": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectDocumentVersion"
+            },
+            "type": "array",
+            "title": "Document Versions"
+          },
+          "transcript_edits": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectTranscriptEdit"
+            },
+            "type": "array",
+            "title": "Transcript Edits"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectJob"
+            },
+            "type": "array",
+            "title": "Jobs"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectTemplate"
+            },
+            "type": "array",
+            "title": "Templates"
+          },
+          "audit_events": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectAuditEvent"
+            },
+            "type": "array",
+            "title": "Audit Events"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user",
+          "media",
+          "shared_media_ids",
+          "documents",
+          "document_versions",
+          "transcript_edits",
+          "jobs",
+          "templates",
+          "audit_events"
+        ],
+        "title": "DataSubjectExport",
+        "description": "Pacote de portabilidade/acesso (Art. 18, II e V). Não inclui conteúdo de transcrições,\nseções de documentos nem detalhes de auditoria, que podem conter dados de terceiros."
+      },
+      "DataSubjectRequestCreate": {
+        "properties": {
+          "request_type": {
+            "$ref": "#/components/schemas/DataSubjectRequestType",
+            "description": "`EXPORT` devolve os dados do titular; `DELETE` anonimiza o titular"
+          },
+          "subject_user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject User Id",
+            "description": "Usuário da instituição titular dos dados"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_type",
+          "subject_user_id"
+        ],
+        "title": "DataSubjectRequestCreate"
+      },
+      "DataSubjectRequestResponse": {
+        "properties": {
+          "request_type": {
+            "$ref": "#/components/schemas/DataSubjectRequestType"
+          },
+          "subject_user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject User Id"
+          },
+          "processed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Processed At"
+          },
+          "export": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataSubjectExport"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Presente em `EXPORT`"
+          },
+          "erasure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataSubjectErasure"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Presente em `DELETE`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_type",
+          "subject_user_id",
+          "processed_at"
+        ],
+        "title": "DataSubjectRequestResponse"
+      },
+      "DataSubjectRequestType": {
+        "type": "string",
+        "enum": [
+          "EXPORT",
+          "DELETE"
+        ],
+        "title": "DataSubjectRequestType",
+        "description": "Tipos de solicitação de titular atendidos pela API (RF-31)."
+      },
       "DocumentApprovalPolicyResponse": {
         "properties": {
           "institution_id": {
@@ -6775,6 +7023,11 @@
             "title": "Allow Author Self Approval",
             "description": "Se o autor pode aprovar o próprio documento (RN-07)"
           },
+          "retention_days": {
+            "type": "integer",
+            "title": "Retention Days",
+            "description": "Prazo de retenção, em dias, de mídias e transcrições; ao expirar, a mídia original e seus dados derivados são excluídos e os documentos permanecem (RN-14)"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -6803,6 +7056,7 @@
           "address",
           "ai_processing_enabled",
           "allow_author_self_approval",
+          "retention_days",
           "created_at"
         ],
         "title": "InstitutionDetailResponse",
@@ -6920,6 +7174,20 @@
             ],
             "title": "Address",
             "description": "Vazio ou `null` limpa"
+          },
+          "retention_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3650.0,
+                "minimum": 7.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Days",
+            "description": "Prazo de retenção de mídias e transcrições, entre 7 e 3650 dias (RN-14); não aceita `null`"
           }
         },
         "additionalProperties": false,
@@ -8373,6 +8641,314 @@
           "name"
         ],
         "title": "SpeakerResponse"
+      },
+      "SubjectAuditEvent": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "resource_type": {
+            "type": "string",
+            "title": "Resource Type"
+          },
+          "resource_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Id"
+          },
+          "ip_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip Address"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "resource_type",
+          "resource_id",
+          "ip_address",
+          "created_at"
+        ],
+        "title": "SubjectAuditEvent"
+      },
+      "SubjectDocument": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "current_version_number": {
+            "type": "integer",
+            "title": "Current Version Number"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "status",
+          "current_version_number",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SubjectDocument"
+      },
+      "SubjectDocumentVersion": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "version_number": {
+            "type": "integer",
+            "title": "Version Number"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "change_type": {
+            "type": "string",
+            "title": "Change Type"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "version_number",
+          "status",
+          "change_type",
+          "created_at"
+        ],
+        "title": "SubjectDocumentVersion"
+      },
+      "SubjectJob": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "state",
+          "created_at"
+        ],
+        "title": "SubjectJob"
+      },
+      "SubjectMedia": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "original_filename": {
+            "type": "string",
+            "title": "Original Filename"
+          },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "original_filename",
+          "content_type",
+          "size_bytes",
+          "status",
+          "created_at"
+        ],
+        "title": "SubjectMedia"
+      },
+      "SubjectProfile": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "anonymized_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anonymized At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "email",
+          "role",
+          "status",
+          "created_at",
+          "anonymized_at"
+        ],
+        "title": "SubjectProfile"
+      },
+      "SubjectTemplate": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "created_at"
+        ],
+        "title": "SubjectTemplate"
+      },
+      "SubjectTranscriptEdit": {
+        "properties": {
+          "transcript_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Transcript Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "transcript_id",
+          "version",
+          "action",
+          "created_at"
+        ],
+        "title": "SubjectTranscriptEdit"
       },
       "TemplateBodyFormat": {
         "type": "string",

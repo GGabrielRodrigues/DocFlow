@@ -100,6 +100,35 @@ export interface components {
       recent_activity: components["schemas"]["DashboardActivity"][]
       activity_scope: "institution" | "user"
     }
+    DataSubjectErasure: {
+      anonymized_at: string
+      already_anonymized: boolean
+      media_shares_removed: number
+      retained: string[]
+    }
+    DataSubjectExport: {
+      user: components["schemas"]["SubjectProfile"]
+      media: components["schemas"]["SubjectMedia"][]
+      shared_media_ids: string[]
+      documents: components["schemas"]["SubjectDocument"][]
+      document_versions: components["schemas"]["SubjectDocumentVersion"][]
+      transcript_edits: components["schemas"]["SubjectTranscriptEdit"][]
+      jobs: components["schemas"]["SubjectJob"][]
+      templates: components["schemas"]["SubjectTemplate"][]
+      audit_events: components["schemas"]["SubjectAuditEvent"][]
+    }
+    DataSubjectRequestCreate: {
+      request_type: components["schemas"]["DataSubjectRequestType"]
+      subject_user_id: string
+    }
+    DataSubjectRequestResponse: {
+      request_type: components["schemas"]["DataSubjectRequestType"]
+      subject_user_id: string
+      processed_at: string
+      export?: components["schemas"]["DataSubjectExport"] | null
+      erasure?: components["schemas"]["DataSubjectErasure"] | null
+    }
+    DataSubjectRequestType: "EXPORT" | "DELETE"
     DocumentApprovalPolicyResponse: {
       institution_id: string
       allow_author_self_approval: boolean
@@ -265,6 +294,7 @@ export interface components {
       address: string | null
       ai_processing_enabled: boolean
       allow_author_self_approval: boolean
+      retention_days: number
       created_at: string
       usage?: components["schemas"]["InstitutionUsageResponse"] | null
     }
@@ -283,6 +313,7 @@ export interface components {
       email?: string | null
       phone?: string | null
       address?: string | null
+      retention_days?: number | null
     }
     InstitutionRegistrationData: {
       name: string
@@ -514,6 +545,63 @@ export interface components {
     SpeakerResponse: {
       id: string
       name: string
+    }
+    SubjectAuditEvent: {
+      id: string
+      action: string
+      resource_type: string
+      resource_id: string | null
+      ip_address: string | null
+      created_at: string
+    }
+    SubjectDocument: {
+      id: string
+      title: string
+      status: string
+      current_version_number: number
+      created_at: string
+      updated_at: string
+    }
+    SubjectDocumentVersion: {
+      document_id: string
+      version_number: number
+      status: string
+      change_type: string
+      created_at: string
+    }
+    SubjectJob: {
+      id: string
+      type: string
+      state: string
+      created_at: string
+    }
+    SubjectMedia: {
+      id: string
+      original_filename: string
+      content_type: string
+      size_bytes: number
+      status: string
+      created_at: string
+    }
+    SubjectProfile: {
+      id: string
+      name: string
+      email: string
+      role: string
+      status: string
+      created_at: string
+      anonymized_at: string | null
+    }
+    SubjectTemplate: {
+      id: string
+      name: string
+      created_at: string
+    }
+    SubjectTranscriptEdit: {
+      transcript_id: string
+      version: number
+      action: string
+      created_at: string
     }
     TemplateBodyFormat: "HTML" | "DOCX"
     TemplateDetail: {
@@ -854,6 +942,30 @@ export interface operations {
       "200": {
         content: {
           "application/json": components["schemas"]["InstitutionDetailResponse"]
+        }
+      }
+      "422": {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"]
+        }
+      }
+    }
+  }
+  create_data_subject_request_api_v1_lgpd_data_subject_requests_post: {
+    parameters: {
+      header?: {
+        Authorization?: string | null
+      }
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DataSubjectRequestCreate"]
+      }
+    }
+    responses: {
+      "200": {
+        content: {
+          "application/json": components["schemas"]["DataSubjectRequestResponse"]
         }
       }
       "422": {
@@ -2535,6 +2647,9 @@ export interface paths {
     get: operations["get_institution_api_v1_institution_get"]
     patch: operations["update_institution_api_v1_institution_patch"]
   }
+  "/api/v1/lgpd/data-subject-requests": {
+    post: operations["create_data_subject_request_api_v1_lgpd_data_subject_requests_post"]
+  }
   "/api/v1/media/uploads/init": {
     post: operations["init_upload_api_v1_media_uploads_init_post"]
   }
@@ -2731,6 +2846,11 @@ export type DashboardActivity = components["schemas"]["DashboardActivity"]
 export type DashboardDocumentsByStatus = components["schemas"]["DashboardDocumentsByStatus"]
 export type DashboardProcessingJob = components["schemas"]["DashboardProcessingJob"]
 export type DashboardSummaryResponse = components["schemas"]["DashboardSummaryResponse"]
+export type DataSubjectErasure = components["schemas"]["DataSubjectErasure"]
+export type DataSubjectExport = components["schemas"]["DataSubjectExport"]
+export type DataSubjectRequestCreate = components["schemas"]["DataSubjectRequestCreate"]
+export type DataSubjectRequestResponse = components["schemas"]["DataSubjectRequestResponse"]
+export type DataSubjectRequestType = components["schemas"]["DataSubjectRequestType"]
 export type DocumentApprovalPolicyResponse = components["schemas"]["DocumentApprovalPolicyResponse"]
 export type DocumentApprovalPolicyUpdate = components["schemas"]["DocumentApprovalPolicyUpdate"]
 export type DocumentCreateRequest = components["schemas"]["DocumentCreateRequest"]
@@ -2796,6 +2916,14 @@ export type SectionRegenerationRequest = components["schemas"]["SectionRegenerat
 export type SegmentEditRequest = components["schemas"]["SegmentEditRequest"]
 export type SegmentResponse = components["schemas"]["SegmentResponse"]
 export type SpeakerResponse = components["schemas"]["SpeakerResponse"]
+export type SubjectAuditEvent = components["schemas"]["SubjectAuditEvent"]
+export type SubjectDocument = components["schemas"]["SubjectDocument"]
+export type SubjectDocumentVersion = components["schemas"]["SubjectDocumentVersion"]
+export type SubjectJob = components["schemas"]["SubjectJob"]
+export type SubjectMedia = components["schemas"]["SubjectMedia"]
+export type SubjectProfile = components["schemas"]["SubjectProfile"]
+export type SubjectTemplate = components["schemas"]["SubjectTemplate"]
+export type SubjectTranscriptEdit = components["schemas"]["SubjectTranscriptEdit"]
 export type TemplateBodyFormat = components["schemas"]["TemplateBodyFormat"]
 export type TemplateDetail = components["schemas"]["TemplateDetail"]
 export type TemplateFieldDefinition = components["schemas"]["TemplateFieldDefinition"]
