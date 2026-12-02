@@ -5,7 +5,9 @@ import { setAccessToken } from "@/lib/http-client"
 import { QueryClient, QueryClientProvider } from "@/lib/query"
 import { ApiAuditPage } from "@/modules/admin/ApiAuditPage"
 import {
+  AUDIT_ACTION_GROUPS,
   AUDIT_PAGE_SIZE,
+  AUDIT_RESOURCE_GROUPS,
   buildAuditQuery,
   describeAuditDetails,
   mapApiAuditLog,
@@ -142,6 +144,147 @@ describe("Auditoria integrada à API real (FE-22)", () => {
       detail: "—",
     })
     expect(describeAuditDetails({ enabled: false })).toBe("ativado: não")
+  })
+
+  it("mapeia os eventos de autenticação, mídia e exportação (BE-29)", () => {
+    expect(
+      mapApiAuditLog(
+        auditLog({
+          action: "auth.login_succeeded",
+          resource_type: "auth",
+          details: {},
+        }),
+      ),
+    ).toMatchObject({
+      actionLabel: "Acesso realizado",
+      category: "Autenticação",
+      detail: "—",
+    })
+    expect(
+      mapApiAuditLog(
+        auditLog({
+          action: "auth.login_failed",
+          resource_type: "auth",
+          details: { reason: "invalid_credentials" },
+        }),
+      ),
+    ).toMatchObject({
+      actionLabel: "Tentativa de acesso recusada",
+      category: "Autenticação",
+      detail: "motivo: credenciais inválidas",
+    })
+    expect(
+      mapApiAuditLog(
+        auditLog({
+          action: "auth.logged_out",
+          resource_type: "auth",
+          details: { refresh_token_revoked: true },
+        }),
+      ),
+    ).toMatchObject({
+      actionLabel: "Sessão encerrada",
+      category: "Autenticação",
+      detail: "sessão revogada: sim",
+    })
+    expect(
+      mapApiAuditLog(
+        auditLog({
+          action: "media.uploaded",
+          resource_type: "media",
+          details: {
+            filename: "reuniao.mp4",
+            content_type: "video/mp4",
+            size_bytes: 60_000_000,
+          },
+        }),
+      ),
+    ).toMatchObject({
+      actionLabel: "Mídia enviada",
+      category: "Mídia",
+      detail: "arquivo: reuniao.mp4 · tipo: video/mp4 · tamanho: 57,2 MB",
+    })
+    expect(
+      mapApiAuditLog(
+        auditLog({ action: "media.deleted", resource_type: "media" }),
+      ),
+    ).toMatchObject({ actionLabel: "Mídia excluída", category: "Mídia" })
+    expect(
+      mapApiAuditLog(
+        auditLog({
+          action: "document.exported",
+          details: {
+            job_id: "job-1",
+            version: 2,
+            format: "pdf",
+            storage_key: "inst-1/doc-1/v2.pdf",
+          },
+        }),
+      ),
+    ).toMatchObject({
+      actionLabel: "Documento exportado",
+      category: "Documento",
+      detail: "versão: 2 · formato: PDF",
+    })
+    expect(
+      mapApiAuditLog(
+        auditLog({
+          action: "institution_update",
+          resource_type: "institution",
+        }),
+      ),
+    ).toMatchObject({
+      actionLabel: "Dados da instituição atualizados",
+      category: "Instituição e Equipe",
+    })
+    // Registro legado (valor do enum que não é mais gravado) ainda tem rótulo.
+    expect(
+      mapApiAuditLog(auditLog({ action: "login", resource_type: "auth" })),
+    ).toMatchObject({
+      actionLabel: "Acesso realizado",
+      category: "Autenticação",
+    })
+
+    const auth = AUDIT_RESOURCE_GROUPS.find(
+      (group) => group.category === "Autenticação",
+    )
+    expect(auth?.options).toEqual([
+      { value: "auth", label: "Acessos e sessões" },
+    ])
+    expect(
+      AUDIT_RESOURCE_GROUPS.find(
+        (group) => group.category === "Mídia",
+      )?.options.map((option) => option.value),
+    ).toEqual(["media", "transcript"])
+
+    const actionsOf = (category: string) =>
+      AUDIT_ACTION_GROUPS.find(
+        (group) => group.category === category,
+      )?.options.map((option) => option.value) ?? []
+    expect(actionsOf("Autenticação")).toEqual([
+      "auth.login_succeeded",
+      "auth.login_failed",
+      "auth.logged_out",
+    ])
+    expect(actionsOf("Mídia")).toEqual(
+      expect.arrayContaining(["media.uploaded", "media.deleted"]),
+    )
+    expect(actionsOf("Documento")).toEqual(
+      expect.arrayContaining([
+        "document.export_requested",
+        "document.exported",
+      ]),
+    )
+    expect(actionsOf("Instituição e Equipe")).toContain("institution_update")
+    // Valores legados nunca gravados não aparecem como opção de filtro.
+    const allActions = AUDIT_ACTION_GROUPS.flatMap((group) =>
+      group.options.map((option) => option.value),
+    )
+    for (const legacy of ["login", "logout", "upload", "delete", "export"]) {
+      expect(allActions).not.toContain(legacy)
+    }
+    expect(
+      AUDIT_ACTION_GROUPS.some((group) => group.category === "Outros"),
+    ).toBe(false)
   })
 
   it("monta a consulta só com os parâmetros que a API aceita", () => {
