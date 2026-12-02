@@ -633,9 +633,11 @@ Cobre RF-15, RF-16, RN-12. Depende de BE-13. As telas da FE-11 foram entregues s
 
 ### FE-22 · Integração da auditoria, dashboard e busca com a API `[M3][frontend][feature][M]`
 Cobre RF-27, RF-28, RF-29. Depende de BE-07, BE-19. As telas da FE-15 foram entregues sobre `mock-api`.
-- [ ] Auditoria do administrador por `GET /audit` com filtros e paginação do servidor
+- [x] Auditoria do administrador por `GET /audit` com filtros e paginação do servidor
 - [ ] Dashboard pelo endpoint de métricas (depende de BE-19)
 - [ ] Busca global pelo endpoint de busca (depende de BE-19)
+
+Auditoria: filtros por usuário (`user_id`), categoria (`resource_type`, agrupado pelas categorias da tela), ação (`action`) e período (`start_date`), todos no servidor. A API não tem busca textual: em modo API a busca livre foi substituída pelo filtro por ação. Ainda não há eventos de login, upload/exclusão de mídia nem exportação gravados pelo backend, então a categoria "Autenticação" não tem `resource_type` para filtrar.
 
 ### FE-23 · Integração da compressão de vídeo com a API `[M4][frontend][feature][S]`
 Cobre RF-08, RN-18. Depende de WK-09, BE-27. As telas da FE-10 foram entregues sobre `mock-api`; em modo API a compressão está oculta.
