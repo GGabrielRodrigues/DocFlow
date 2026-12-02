@@ -87,6 +87,12 @@ Anonimizados, para uso como modelos padrão e conjunto de avaliação da IA.
 - [ ] Setup local em um comando
 - [ ] Runbook: deploy, rollback, rotação de segredos, restore de backup, incidentes comuns
 
+
+### DOC-16 · Alinhar o contrato da API com a implementação `[M3][docs][chore][S]`
+O `contrato-api.md` e o `openapi.json` gerado do código divergem em rotas já implementadas. As telas integradas precisam de uma única referência.
+- [x] Documentos: contrato prevê `PUT /documents/{id}/content`, `POST /documents/{id}/regenerate-section` e `POST /documents/{id}/versions/{n}/restore`; a API implementa `PATCH /documents/{id}`, `POST /documents/{id}/sections/{section_key}/regenerate`, `POST /documents/{id}/restore` e `GET /documents/{id}/diff`
+- [x] Auditoria: contrato prevê `GET /audit-logs`; a API implementa `GET /audit` e `GET /audit/{log_id}`
+- [x] Decidido manter o código nos quatro casos (rotas testadas e cliente TS gerado delas) e atualizar o contrato, que agora também lista `GET /documents/{id}/versions/{n}`, `GET /documents/{id}/diff` e `GET /audit/{log_id}`
 ---
 
 # 🏗️ INFRAESTRUTURA
@@ -159,7 +165,7 @@ Depende de INF-05.
 ### INF-10 · Subir o PostgreSQL e rodar migrações no servidor `[M1][infra][feature][M]`
 Depende de BE-03.
 - [x] Postgres (`postgres:16.2-alpine`) iniciado via Terraform (`infra/databases`) na rede `shared-network` com volume persistente `postgres-data`
-- [ ] Job de migração (Alembic) executado a cada deploy antes de subir a API *(depende de BE-03)*
+- [x] Job de migração (Alembic) executado a cada deploy antes de subir a API *(comando do container da API: `alembic upgrade head && uvicorn ...`)*
 - [ ] Backup diário automatizado (`pg_dump`) com retenção, copiado para local externo ao servidor
 - [ ] **Teste de restauração documentado**
 
@@ -167,14 +173,14 @@ Depende de BE-03.
 Depende de WK-01.
 - [x] Redis (`redis:7-alpine`) em execução no servidor via Terraform (`infra/databases`) com persistência (AOF), senha e limites de CPU/RAM
 - [x] Módulo Terraform dos workers (`infra/apps/modules/server`) configurado com concorrência e limites separados para CPU (`docflow-worker-cpu`)
-- [ ] Subir containers dos workers (`docflow-worker-io`, `docflow-worker-cpu`, `docflow-worker-ai`) após publicação da imagem `docflow-server` *(depende de WK-01)*
+- [x] Subir containers dos workers (`docflow-worker-io`, `docflow-worker-cpu`, `docflow-worker-ai`) após publicação da imagem `docflow-server` *(conectados ao Redis e `ready` após o primeiro deploy)*
 
 ### INF-12 · Subir API e frontend no servidor `[M1][infra][feature][M]`
 Depende de INF-09, BE-01, FE-01.
-- [ ] Imagens publicadas no GHCR (ou registry escolhido)
-- [ ] API atrás do proxy em `api.<domínio>`, front em `app.<domínio>`
-- [ ] `/health` e `/ready` verificados no deploy
-- [ ] Limite de corpo de requisição adequado (uploads vão direto ao S3)
+- [x] Imagens publicadas no GHCR (`ghcr.io/ggabrielrodrigues/docflow-web` e `docflow-server`)
+- [x] API e front publicados pelo Cloudflare Tunnel: API em `https://docflow-api.gabrieldevops.dev.br`, front em `https://docflow.gabrieldevops.dev.br` e S3 do Silo em `https://docflow-s3.gabrieldevops.dev.br`
+- [x] `/health` verificado após o primeiro deploy (manualmente; o workflow ainda não checa sozinho)
+- [x] Limite de corpo de requisição adequado: a API só recebe JSON e os uploads vão direto ao Silo por URL assinada
 
 ### INF-13 · Pipeline CI/CD de infraestrutura `[M1][infra][chore][M]`
 Depende de INF-02.
@@ -274,6 +280,7 @@ Cobre RF-27, RN-11, RNF-09.
 - [x] Serviço `AuditLog` append-only (sem update/delete, inclusive por permissão do banco e interceptores ORM)
 - [x] Eventos: login, upload, geração, edição, aprovação, devolução, exportação, exclusão
 - [x] Endpoint paginado com filtros para administrador (`GET /api/v1/audit`) e isolamento estrito por tenant
+- [x] Correção de segurança: as rotas de auditoria não exigiam login e liam a instituição do cabeçalho `X-Institution-ID` (qualquer pessoa lia a trilha de outra instituição) e `POST /api/v1/audit` permitia gravar eventos falsos. Agora exigem administrador autenticado, a instituição vem do token e não há rota de escrita
 
 ### BE-08 · Mídia: upload multipart de até 10 GB `[M1][backend][feature][L]`
 Cobre RF-05, RF-06, RN-05, RNF-03. Depende de INF-06, DOC-09.
@@ -375,6 +382,27 @@ Cobre RF-30, RF-31, RN-14, RN-15, RNF-07.
 - [x] Templates HTML e texto puro (convite/boas-vindas, reset de senha, documento para validar, job concluído)
 - [x] Testes unitários de renderização e envio com 100% de cobertura
 
+
+### BE-25 · Transcrição: localizar transcrições de uma mídia `[M2][backend][feature][S]`
+Cobre RF-10, RF-14, RF-18. Lacuna encontrada ao testar a transcrição em produção: ao concluir o job, nenhuma rota devolve o `transcript_id` (o job continua apontando para a mídia e não existe listagem). Sem isso, FE-08/FE-09 não abrem a transcrição e FE-12 não consegue listar transcrições para escolher.
+- [ ] `GET /api/v1/transcripts` paginado, com filtro `media_id`, respeitando o acesso à mídia (autor, administradores e compartilhados)
+- [ ] Detalhe/listagem de mídia indicam a transcrição mais recente (`latest_transcript_id` ou equivalente)
+- [ ] Contrato e cliente TypeScript atualizados; testes de API, inclusive isolamento entre instituições
+
+### BE-26 · Instituição: consultar e editar dados cadastrais `[M1][backend][feature][S]`
+Cobre RF-01. O contrato prevê `GET /api/v1/institution` e `PATCH /api/v1/institution`, mas a API não implementa; hoje a tela "Dados institucionais" só salva no `mock-api`.
+- [ ] `GET` para qualquer usuário da instituição e `PATCH` restrito ao administrador (nome, e-mail, telefone, endereço; CNPJ imutável)
+- [ ] Auditoria da alteração; contrato e cliente TypeScript atualizados
+
+### BE-27 · Compressão: endpoint de solicitação `[M4][backend][feature][S]`
+Cobre RF-08, RN-18. Depende de WK-09. O contrato prevê `POST /api/v1/media/{media_id}/compress`, mas a rota não existe; a WK-09 cobre só o worker.
+- [ ] Enfileirar o job com perfil (`LIGHT`, `HIGH_QUALITY`, `AUDIO_ONLY`), com idempotência, devolvendo `202` com o `Job`
+- [ ] Ao concluir, o job aponta para a nova mídia gerada (original nunca sobrescrito); tamanhos antes/depois disponíveis
+
+### BE-28 · Mídia: sessões de upload persistentes `[M1][backend][feature][S]`
+Cobre RF-05, RNF-03. As sessões de upload multipart ficam num dicionário em memória do processo da API: um deploy ou reinício no meio do envio perde a sessão e a retomada da FE-06 deixa de funcionar; também impede mais de uma réplica.
+- [ ] Persistir `upload_id`, partes e expiração no Postgres (ou Redis)
+- [ ] Retomada após reinício da API coberta por teste
 ---
 
 # 🔧 WORKERS (processamento assíncrono e IA)
@@ -574,22 +602,57 @@ As telas de FE-04, FE-06 e FE-07 foram entregues sobre `mock-api`. Recorte desta
 - [x] `apps/server/Dockerfile` (não existia; o workflow `deploy-server` falhava em todo push), com ffmpeg/ffprobe e migração antes de subir a API
 - [x] `infra/apps`: comandos dos containers apontando para `docflow.main`/`docflow.worker` (antes `app.*`), migração antes da API e `WEB_BASE_URL`
 - [x] Build do web recebe `VITE_API_BASE_URL` (build-arg no Dockerfile e no workflow `deploy-web`)
-- [ ] Conferir no Infisical (`/apps/cors_allowed_origins` com `https://docflow.gabrieldevops.dev.br`; `/databases/silo_public_endpoint` com `https://docflow-s3.gabrieldevops.dev.br`) e acompanhar o primeiro deploy do servidor
+- [x] Conferir no Infisical (`/apps/cors_allowed_origins` com `https://docflow.gabrieldevops.dev.br`; `/databases/silo_public_endpoint` com `https://docflow-s3.gabrieldevops.dev.br`) e acompanhar o primeiro deploy do servidor
+- [x] Porta `8000` do servidor liberada: o Portainer a publicava (túnel Edge, não usado) e a API não subia
+- [x] Usuário e senha codificados (`urlencode`) em `DATABASE_URL` e `REDIS_URL` no Terraform; senha com `@` quebrava a URL
+- [x] Alembic escapa o `%` da `DATABASE_URL` (o `ConfigParser` falhava com a senha codificada)
+- [x] Postgres e Redis com `restart = "unless-stopped"`: não voltavam sozinhos após reboot da VM e derrubavam API e workers
 
-Fora do recorte (próximas issues): telas de transcrição (FE-08/FE-09), compressão (sem endpoint na API), gestão de usuários (FE-05 já tem o cliente tipado, mas a tela ainda salva no mock) e demais módulos continuam no `mock-api`. Limitações encontradas: o título digitado no upload não é persistido (a API não tem campo de título); cancelar/reprocessar mídia não tem endpoint; as sessões de upload ficam em memória no processo da API (retomada se perde ao reiniciar e não funciona com mais de uma réplica); SSE de jobs exige outra forma de autenticação, pois `EventSource` não envia `Authorization`.
+Fora do recorte: telas de transcrição (FE-19), compressão (FE-23, BE-27), usuários e instituição (FE-20, BE-26), modelos (FE-21) e auditoria/dashboard/busca (FE-22) continuam no `mock-api` até as suas issues de integração. Limitações encontradas: o título digitado no upload não é persistido (a API não tem campo de título); cancelar/reprocessar mídia não tem endpoint; as sessões de upload ficam em memória no processo da API (retomada se perde ao reiniciar e não funciona com mais de uma réplica) — BE-28; SSE de jobs exige outra forma de autenticação, pois `EventSource` não envia `Authorization`.
 
+
+### FE-19 · Integração da transcrição com a API `[M2][frontend][feature][L]`
+Cobre RF-09 a RF-14. Depende de BE-11, BE-12, BE-25. As telas da FE-08 e FE-09 foram entregues sobre `mock-api`; em modo API a solicitação de transcrição está oculta.
+- [ ] Solicitar transcrição (`POST /media/{id}/transcribe`) com idioma e nº de falantes; acompanhar o job por polling (`GET /jobs/{id}`), com cancelar/reprocessar
+- [ ] Lista de transcrições e abertura no editor a partir da mídia (BE-25)
+- [ ] Editor: trechos paginados, edição de texto, troca/renomeação/mesclagem de falantes e histórico de edições pela API
+- [ ] Player sincronizado usando a URL assinada de pré-visualização da mídia
+- [ ] Exportação TXT/DOCX/SRT/VTT por `GET /transcripts/{id}/export`
+- [ ] Teste de fumaça contra a stack local com provedor de transcrição `fake`
+
+### FE-20 · Integração de usuários e instituição com a API `[M1][frontend][feature][M]`
+Cobre RF-01, RF-03, RN-02, RN-07, RN-15. Depende de BE-06, BE-26. As telas da FE-05 e "Dados institucionais" foram entregues sobre `mock-api`.
+- [ ] Equipe: listar, convidar, editar perfil e ativar/inativar por `GET/POST/PATCH /users`, com as mensagens de bloqueio do último administrador
+- [ ] Dados da instituição por `GET/PATCH /institution` (BE-26)
+- [ ] Política de autoaprovação (`/institutions/document-approval-policy`) e consentimento de IA (`/institutions/ai-processing-consent`) configuráveis pelo administrador
+
+### FE-21 · Integração da biblioteca de modelos com a API `[M3][frontend][feature][M]`
+Cobre RF-15, RF-16, RN-12. Depende de BE-13. As telas da FE-11 foram entregues sobre `mock-api`.
+- [ ] Listar, criar, editar, ativar/desativar e excluir modelos por `/templates`
+- [ ] Publicar versões e consultar o histórico por `/templates/{id}/versions`; modelos padrão do sistema só leitura
+
+### FE-22 · Integração da auditoria, dashboard e busca com a API `[M3][frontend][feature][M]`
+Cobre RF-27, RF-28, RF-29. Depende de BE-07, BE-19. As telas da FE-15 foram entregues sobre `mock-api`.
+- [ ] Auditoria do administrador por `GET /audit` com filtros e paginação do servidor
+- [ ] Dashboard pelo endpoint de métricas (depende de BE-19)
+- [ ] Busca global pelo endpoint de busca (depende de BE-19)
+
+### FE-23 · Integração da compressão de vídeo com a API `[M4][frontend][feature][S]`
+Cobre RF-08, RN-18. Depende de WK-09, BE-27. As telas da FE-10 foram entregues sobre `mock-api`; em modo API a compressão está oculta.
+- [ ] Solicitar compressão por perfil e acompanhar o job por polling, com cancelar/reprocessar
+- [ ] Comparativo antes/depois e download da nova mídia pela API
 ---
 
 # Resumo
 
 | Área | Issues | Marcos principais |
 |---|---|---|
-| Documentação | 15 | ADRs e modelo de domínio em M0 |
+| Documentação | 16 | ADRs e modelo de domínio em M0 |
 | Infraestrutura | 21 | HCP Terraform, Infisical e servidor em M0–M1 |
-| Backend | 24 | Auth e upload em M1, documentos em M3 |
+| Backend | 28 | Auth e upload em M1, documentos em M3 |
 | Workers | 11 | Transcrição em M2, IA de documentos em M3 |
-| Frontend | 18 | Upload e auth em M1, editor em M2–M3 |
-| **Total** | **89** | |
+| Frontend | 23 | Upload e auth em M1, editor em M2–M3 |
+| **Total** | **99** | |
 
 ## Caminho crítico recomendado (primeiras duas semanas)
 1. **Todos:** DOC-01, DOC-06 (spike do provedor de IA — destrava workers), DOC-08, DOC-10.

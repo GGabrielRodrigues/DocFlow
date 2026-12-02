@@ -344,14 +344,6 @@ export interface components {
       checks: Record<string, string>
       request_id: string
     }
-    RecordAuditLogRequest: {
-      action: string
-      resource_type: string
-      user_id?: string | null
-      resource_id?: string | null
-      details?: Record<string, unknown>
-      ip_address?: string | null
-    }
     RefreshRequest: {
       refresh_token: string
     }
@@ -1084,8 +1076,7 @@ export interface operations {
         institution_id?: string | null
       }
       header?: {
-        "X-Institution-ID"?: string | null
-        "X-Tenant-ID"?: string | null
+        Authorization?: string | null
       }
     }
     requestBody?: never
@@ -1102,39 +1093,13 @@ export interface operations {
       }
     }
   }
-  record_audit_log_api_v1_audit_post: {
-    parameters: {
-      header?: {
-        "X-Institution-ID"?: string | null
-        "X-Tenant-ID"?: string | null
-      }
-    }
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["RecordAuditLogRequest"]
-      }
-    }
-    responses: {
-      "201": {
-        content: {
-          "application/json": components["schemas"]["AuditLogItemResponse"]
-        }
-      }
-      "422": {
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"]
-        }
-      }
-    }
-  }
   get_audit_log_api_v1_audit__log_id__get: {
     parameters: {
       path: {
         log_id: string
       }
       header?: {
-        "X-Institution-ID"?: string | null
-        "X-Tenant-ID"?: string | null
+        Authorization?: string | null
       }
     }
     requestBody?: never
@@ -2272,7 +2237,6 @@ export interface paths {
   }
   "/api/v1/audit": {
     get: operations["list_audit_logs_api_v1_audit_get"]
-    post: operations["record_audit_log_api_v1_audit_post"]
   }
   "/api/v1/audit/{log_id}": {
     get: operations["get_audit_log_api_v1_audit__log_id__get"]
@@ -2443,7 +2407,6 @@ export type PaginatedUsersResponse = components["schemas"]["PaginatedUsersRespon
 export type PresignPartsRequest = components["schemas"]["PresignPartsRequest"]
 export type PresignPartsResponse = components["schemas"]["PresignPartsResponse"]
 export type ReadinessResponse = components["schemas"]["ReadinessResponse"]
-export type RecordAuditLogRequest = components["schemas"]["RecordAuditLogRequest"]
 export type RefreshRequest = components["schemas"]["RefreshRequest"]
 export type RegistrationRequest = components["schemas"]["RegistrationRequest"]
 export type RegistrationResponse = components["schemas"]["RegistrationResponse"]

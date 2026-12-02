@@ -20,7 +20,6 @@ import type {
   PresignPartsRequest,
   PresignPartsResponse,
   ReadinessResponse,
-  RecordAuditLogRequest,
   RefreshRequest,
   RegistrationRequest,
   RegistrationResponse,
@@ -271,10 +270,6 @@ export const docflowTypedApi = {
       query?: AuditListQuery,
     ): Promise<PaginatedAuditLogsResponse> =>
       openapiRequest("/api/v1/audit", "get", { query }),
-    recordAuditLog: (
-      body: RecordAuditLogRequest,
-    ): Promise<AuditLogItemResponse> =>
-      openapiRequest("/api/v1/audit", "post", { body }),
     getAuditLog: (logId: string): Promise<AuditLogItemResponse> =>
       openapiRequest("/api/v1/audit/{log_id}", "get", {
         pathParams: { log_id: logId },

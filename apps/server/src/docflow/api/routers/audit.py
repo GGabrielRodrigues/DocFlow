@@ -2,13 +2,16 @@ from datetime import datetime
 from math import ceil
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from docflow.api.authorization import require_permission
 from docflow.application.audit import AuditService
 from docflow.domain.audit import AuditLogFilter
+from docflow.domain.users import Permission
 from docflow.infra.database.audit_repository import AuditLogRepository
+from docflow.infra.database.models import UserModel
 from docflow.infra.database.session import get_db_session
 
 
@@ -34,32 +37,15 @@ class PaginatedAuditLogsResponse(BaseModel):
     total_pages: int
 
 
-class RecordAuditLogRequest(BaseModel):
-    action: str
-    resource_type: str
-    user_id: str | None = None
-    resource_id: str | None = None
-    details: dict[str, Any] = Field(default_factory=dict)
-    ip_address: str | None = None
-
-
 def get_current_tenant_id(
-    request: Request,
-    x_institution_id: str | None = Header(None, alias="X-Institution-ID"),
-    x_tenant_id: str | None = Header(None, alias="X-Tenant-ID"),
+    current_user: UserModel = Depends(require_permission(Permission.VIEW_AUDIT)),
 ) -> str:
-    """Extrai o ID da instituição do cabeçalho ou contexto autenticado da requisição."""
-    tenant_id = x_institution_id or x_tenant_id
-    if tenant_id and tenant_id.strip():
-        return tenant_id.strip()
+    """Instituição do administrador autenticado.
 
-    if hasattr(request.state, "institution_id") and request.state.institution_id:
-        return str(request.state.institution_id).strip()
-
-    raise HTTPException(
-        status_code=status.HTTP_400_BAD_REQUEST,
-        detail="Identificador de instituição (tenant) é obrigatório.",
-    )
+    O tenant vem sempre do usuário do token, nunca de cabeçalho ou parâmetro enviado pelo
+    cliente: antes, `X-Institution-ID` permitia ler a trilha de qualquer instituição sem login.
+    """
+    return current_user.institution_id
 
 
 router = APIRouter(prefix="/audit", tags=["audit"])
@@ -71,7 +57,6 @@ router = APIRouter(prefix="/audit", tags=["audit"])
     summary="Lista registros de auditoria com paginação e filtros",
 )
 def list_audit_logs(
-    request: Request,
     action: str | None = Query(None, description="Filtro por ação"),
     resource_type: str | None = Query(None, description="Filtro por tipo de recurso"),
     user_id: str | None = Query(None, description="Filtro por ID de usuário"),
@@ -119,38 +104,6 @@ def list_audit_logs(
         page_size=page_size,
         total_pages=total_pages,
     )
-
-
-@router.post(
-    "",
-    response_model=AuditLogItemResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="Registra um novo evento na trilha de auditoria",
-)
-def record_audit_log(
-    body: RecordAuditLogRequest,
-    request: Request,
-    tenant_id: str = Depends(get_current_tenant_id),
-    session: Session = Depends(get_db_session),
-) -> AuditLogItemResponse:
-    repo = AuditLogRepository(session, institution_id=tenant_id)
-    service = AuditService(repo)
-
-    client_ip = body.ip_address
-    if not client_ip and request.client:
-        client_ip = request.client.host
-
-    log = service.record_event(
-        institution_id=tenant_id,
-        action=body.action,
-        resource_type=body.resource_type,
-        user_id=body.user_id,
-        resource_id=body.resource_id,
-        details=body.details,
-        ip_address=client_ip,
-    )
-
-    return AuditLogItemResponse.model_validate(log)
 
 
 @router.get(

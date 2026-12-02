@@ -198,19 +198,22 @@ Todos os endpoints de listagem aceitam os seguintes *query parameters*:
 | `GET` | `/api/v1/documents/pending-validation` | Autenticado | Lista documentos em validação da instituição para revisão por outro usuário ativo. |
 | `GET` | `/api/v1/documents/{document_id}` | Autor, `ADMIN` ou usuário da instituição durante validação | Retorna o documento e sua versão atual. |
 | `PATCH` | `/api/v1/documents/{document_id}/fields/{field_key}` | Autor ou administrador | Completa um campo `PENDING` ou `AMBIGUOUS`, validando o tipo/regras do modelo e criando uma nova versão `DRAFT` com origem manual (`RF-19`). |
-| `PUT` | `/api/v1/documents/{document_id}/content` | Autenticado | Atualiza campos pendentes/ambíguos (`RF-19`) ou texto do documento, criando nova `DocumentVersion` (se estava `APPROVED`, volta para `DRAFT`, `RN-09`). |
-| `POST` | `/api/v1/documents/{document_id}/regenerate-section` | Autenticado | Solicita à IA a regeneração de uma seção específica (`202 Accepted`, `RF-21`). |
+| `PATCH` | `/api/v1/documents/{document_id}` | Autor ou `ADMIN` | Edita `title` e/ou o texto das `sections` (`RF-21`), com `change_note` opcional; exige `expected_version_number` e cria nova `DocumentVersion` em `DRAFT` (se estava `APPROVED`, a nova versão volta para `DRAFT`, `RN-09`). Campos pendentes/ambíguos são completados por `PATCH .../fields/{field_key}`. |
+| `POST` | `/api/v1/documents/{document_id}/sections/{section_key}/regenerate` | Autor ou `ADMIN`, consentimento institucional de IA habilitado | Regenera com a IA uma seção específica, de forma síncrona, com `instruction` e `source_material` opcionais; exige `expected_version_number` e devolve o documento com a nova versão em `DRAFT` (`200 OK`, `RF-21`). |
 | `POST` | `/api/v1/documents/{document_id}/review` | Autenticado | Executa revisão automática de inconsistências, ortografia e aderência ao modelo (`202 Accepted`, `RF-22`). |
 | `POST` | `/api/v1/documents/{document_id}/submit-validation` | Autor ou `ADMIN` | Transiciona `DRAFT`/`RETURNED` para `IN_VALIDATION` e notifica os possíveis validadores. Exige `expected_version_number`. |
 | `POST` | `/api/v1/documents/{document_id}/approve` | Usuário ativo da instituição, exceto o autor por padrão | Transiciona `IN_VALIDATION` para `APPROVED`; bloqueia campos obrigatórios pendentes ou ambíguos (`RN-08`) e notifica o autor. Exige `expected_version_number`. |
 | `POST` | `/api/v1/documents/{document_id}/return` | Usuário ativo da instituição, exceto o autor por padrão | Transiciona `IN_VALIDATION` para `RETURNED`, exige `justification` e notifica o autor (`RN-10`). |
 | `GET` | `/api/v1/documents/{document_id}/versions` | Autenticado | Lista histórico de versões (`DocumentVersion`) com suporte a comparação e restauração (`RF-26`). |
-| `POST` | `/api/v1/documents/{document_id}/versions/{version_number}/restore` | Autenticado | Restaura uma versão anterior como uma nova versão em `DRAFT` (`RF-26`). |
+| `GET` | `/api/v1/documents/{document_id}/versions/{version_number}` | Autenticado | Retorna o conteúdo de uma versão específica (`RF-26`). |
+| `GET` | `/api/v1/documents/{document_id}/diff` | Autenticado | Compara duas versões (`?from_version=&to_version=`) (`RF-26`). |
+| `POST` | `/api/v1/documents/{document_id}/restore` | Autor ou `ADMIN` | Restaura `source_version_number` como uma nova versão em `DRAFT`; exige `expected_version_number` e aceita `change_note` (`RF-26`). |
 | `POST` | `/api/v1/documents/{document_id}/export` | Autenticado | Gera e retorna URL assinada do arquivo exportado (`format`: `docx` ou `pdf`, `RF-23`). |
 
 ### 5.8. Dashboard, Auditoria e LGPD (`audit` / `shared`)
 | Método | Rota | Acesso | Descrição |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/dashboard/summary` | Autenticado | Indicadores de documentos por status, jobs em processamento, consumo de cotas e atividades recentes (`RF-28`). |
-| `GET` | `/api/v1/audit-logs` | `ADMIN` | Consulta paginada da trilha de auditoria imutável (filtros por `user_id`, `action`, `entity_type` e período, `RF-27`). |
+| `GET` | `/api/v1/audit` | `ADMIN` | Consulta paginada (`page`, `page_size` até 100) da trilha de auditoria imutável da instituição do usuário autenticado, com filtros `user_id`, `action`, `resource_type`, `start_date` e `end_date` (`RF-27`). Não há rota de escrita: os eventos são gravados pelos próprios casos de uso. |
+| `GET` | `/api/v1/audit/{log_id}` | `ADMIN` | Detalhe de um evento de auditoria da instituição do usuário autenticado (`RF-27`). |
 | `POST` | `/api/v1/lgpd/data-subject-requests` | `ADMIN` | Solicita exportação ou exclusão de dados pessoais de um titular (`RF-31`). |
