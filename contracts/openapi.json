@@ -4912,6 +4912,159 @@
           }
         }
       }
+    },
+    "/api/v1/search": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Busca global em documentos, mídias e transcrições",
+        "operationId": "search_api_v1_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Termos da busca; cada termo casa por prefixo",
+              "title": "Q"
+            },
+            "description": "Termos da busca; cada termo casa por prefixo"
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Tipos separados por vírgula: document, media, transcript (padrão: todos)",
+              "title": "Types"
+            },
+            "description": "Tipos separados por vírgula: document, media, transcript (padrão: todos)"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/dashboard/summary": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Indicadores do painel da instituição",
+        "operationId": "dashboard_summary_api_v1_dashboard_summary_get",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardSummaryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5241,6 +5394,226 @@
           "role"
         ],
         "title": "CreateUserRequest"
+      },
+      "DashboardActivity": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "resource_type": {
+            "type": "string",
+            "title": "Resource Type"
+          },
+          "resource_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Id"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "user_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Name"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "resource_type",
+          "details",
+          "created_at"
+        ],
+        "title": "DashboardActivity"
+      },
+      "DashboardDocumentsByStatus": {
+        "properties": {
+          "DRAFT": {
+            "type": "integer",
+            "title": "Draft"
+          },
+          "IN_VALIDATION": {
+            "type": "integer",
+            "title": "In Validation"
+          },
+          "APPROVED": {
+            "type": "integer",
+            "title": "Approved"
+          },
+          "RETURNED": {
+            "type": "integer",
+            "title": "Returned"
+          }
+        },
+        "type": "object",
+        "required": [
+          "DRAFT",
+          "IN_VALIDATION",
+          "APPROVED",
+          "RETURNED"
+        ],
+        "title": "DashboardDocumentsByStatus"
+      },
+      "DashboardProcessingJob": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "progress_percent": {
+            "type": "integer",
+            "title": "Progress Percent"
+          },
+          "resource_type": {
+            "type": "string",
+            "title": "Resource Type"
+          },
+          "resource_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Resource Id"
+          },
+          "resource_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Name"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "state",
+          "progress_percent",
+          "resource_type",
+          "resource_id",
+          "created_at"
+        ],
+        "title": "DashboardProcessingJob"
+      },
+      "DashboardSummaryResponse": {
+        "properties": {
+          "documents_by_status": {
+            "$ref": "#/components/schemas/DashboardDocumentsByStatus"
+          },
+          "documents_total": {
+            "type": "integer",
+            "title": "Documents Total"
+          },
+          "media_by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Media By Status"
+          },
+          "media_total": {
+            "type": "integer",
+            "title": "Media Total"
+          },
+          "media_processing": {
+            "type": "integer",
+            "title": "Media Processing"
+          },
+          "jobs_in_progress": {
+            "type": "integer",
+            "title": "Jobs In Progress"
+          },
+          "processing_jobs": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardProcessingJob"
+            },
+            "type": "array",
+            "title": "Processing Jobs"
+          },
+          "recent_activity": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardActivity"
+            },
+            "type": "array",
+            "title": "Recent Activity"
+          },
+          "activity_scope": {
+            "type": "string",
+            "enum": [
+              "institution",
+              "user"
+            ],
+            "title": "Activity Scope"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documents_by_status",
+          "documents_total",
+          "media_by_status",
+          "media_total",
+          "media_processing",
+          "jobs_in_progress",
+          "processing_jobs",
+          "recent_activity",
+          "activity_scope"
+        ],
+        "title": "DashboardSummaryResponse"
       },
       "DocumentApprovalPolicyResponse": {
         "properties": {
@@ -7429,6 +7802,149 @@
           "EMPLOYEE"
         ],
         "title": "Role"
+      },
+      "SearchCounts": {
+        "properties": {
+          "document": {
+            "type": "integer",
+            "title": "Document"
+          },
+          "media": {
+            "type": "integer",
+            "title": "Media"
+          },
+          "transcript": {
+            "type": "integer",
+            "title": "Transcript"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document",
+          "media",
+          "transcript"
+        ],
+        "title": "SearchCounts"
+      },
+      "SearchResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SearchResultItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total_pages": {
+            "type": "integer",
+            "title": "Total Pages"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/SearchCounts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "total_pages",
+          "counts"
+        ],
+        "title": "SearchResponse"
+      },
+      "SearchResultItem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "document",
+              "media",
+              "transcript"
+            ],
+            "title": "Type"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "snippet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snippet"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "media_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Id"
+          },
+          "segment_start_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segment Start Ms"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "id",
+          "title",
+          "updated_at"
+        ],
+        "title": "SearchResultItem"
       },
       "SectionDiff": {
         "properties": {
