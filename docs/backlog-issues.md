@@ -406,7 +406,7 @@ Cobre RF-01. O contrato prevê `GET /api/v1/institution` e `PATCH /api/v1/instit
 - [x] Auditoria da alteração; contrato e cliente TypeScript atualizados
 - [x] `GET /institution` também devolve `ai_processing_enabled` e `allow_author_self_approval` (o consentimento de IA não tinha leitura pela API); `PATCH` rejeita com `422` qualquer campo fora de nome/e-mail/telefone/endereço (inclusive `cnpj` e `institution_type`); telefone/endereço vazios limpam o valor; auditoria `institution_update` com o diff
 - [x] Uso/cotas no `GET /institution` (campo `usage`, BE-20)
-- [ ] Política de retenção citada no contrato para `GET /institution` ainda não existe no modelo (BE-21)
+- [x] Política de retenção citada no contrato para `GET /institution` (`retention_days`, entregue na BE-21)
 
 ### BE-27 · Compressão: endpoint de solicitação `[M4][backend][feature][S]`
 Cobre RF-08, RN-18. Depende de WK-09. O contrato prevê `POST /api/v1/media/{media_id}/compress`, mas a rota não existe; a WK-09 cobre só o worker.
