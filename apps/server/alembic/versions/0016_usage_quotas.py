@@ -5,7 +5,7 @@ e as colunas de cota em ``institutions`` (NULL = padrão das configurações). A
 gravadas entram como lançamentos de armazenamento, para o saldo começar correto.
 
 Revision ID: 0016_usage_quotas
-Revises: 0013_media_size_bigint
+Revises: 0015_search_index
 """
 
 from collections.abc import Sequence
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0016_usage_quotas"
-down_revision: str | Sequence[str] | None = "0013_media_size_bigint"
+down_revision: str | Sequence[str] | None = "0015_search_index"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
