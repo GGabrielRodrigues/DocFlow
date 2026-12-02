@@ -356,8 +356,11 @@ Cobre RF-23.
 
 ### BE-19 · Busca, filtros e dashboard `[M3][backend][feature][M]`
 Cobre RF-28, RF-29.
-- [ ] Busca de documentos/mídias/transcrições (começar com `tsvector` do Postgres)
-- [ ] Endpoint de métricas do dashboard
+- [x] Busca de documentos/mídias/transcrições (começar com `tsvector` do Postgres): `GET /api/v1/search?q=&types=&page=&page_size=`; `tsvector` em português com prefixo por termo e índices GIN no Postgres (migração `0015_search_index`), `LIKE` no SQLite; regras de acesso do detalhe de cada recurso
+- [x] Endpoint de métricas do dashboard: `GET /api/v1/dashboard/summary` (documentos por status, mídias, jobs em andamento, atividade recente); `ADMIN` vê a instituição, demais usuários o próprio escopo
+- [ ] Consumo de cotas no resumo do dashboard (depende da BE-20)
+
+Busca: documentos pelo título e seções da versão atual, mídias pelo nome do arquivo (`ILIKE` nos dois bancos) e transcrições pelos trechos e nomes de falantes; mais recentes primeiro, com contagem por tipo. No Postgres há stemming (ex.: "escolar" casa "escola"); no SQLite a busca é por substring e só ignora maiúsculas em ASCII.
 
 ### BE-20 · Cotas e consumo `[M4][backend][feature][M]`
 Cobre RN-16, RNF-16.
@@ -656,10 +659,12 @@ Limitações: a API só tem campos texto, data e lista, então em modo API o for
 ### FE-22 · Integração da auditoria, dashboard e busca com a API `[M3][frontend][feature][M]`
 Cobre RF-27, RF-28, RF-29. Depende de BE-07, BE-19. As telas da FE-15 foram entregues sobre `mock-api`.
 - [x] Auditoria do administrador por `GET /audit` com filtros e paginação do servidor
-- [ ] Dashboard pelo endpoint de métricas (depende de BE-19)
-- [ ] Busca global pelo endpoint de busca (depende de BE-19)
+- [x] Dashboard pelo endpoint de métricas (depende de BE-19)
+- [x] Busca global pelo endpoint de busca (depende de BE-19)
 
 Auditoria: filtros por usuário (`user_id`), categoria (`resource_type`, agrupado pelas categorias da tela), ação (`action`) e período (`start_date`), todos no servidor. A API não tem busca textual: em modo API a busca livre foi substituída pelo filtro por ação. Desde a BE-29 a categoria "Autenticação" filtra por `resource_type=auth` e "Mídia" inclui `media`; a exportação (BE-18) aparece como `document.export_requested`/`document.exported`.
+
+Dashboard e busca: em modo API, `ApiDashboardPage` usa `GET /dashboard/summary` (status dos documentos, processamentos em andamento com nome do recurso e progresso, atividade recente; funcionário vê só a própria atividade) e `ApiGlobalSearchModal` usa `GET /search` com espera de 250 ms após a digitação, contagem por categoria e até 20 resultados. A lista de documentos recentes do painel não aparece em modo API até a integração de documentos; os resultados navegam para a tela do módulo, sem abrir o item específico.
 
 ### FE-23 · Integração da compressão de vídeo com a API `[M4][frontend][feature][S]`
 Cobre RF-08, RN-18. Depende de WK-09, BE-27. As telas da FE-10 foram entregues sobre `mock-api`; em modo API a compressão está oculta.
