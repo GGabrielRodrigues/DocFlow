@@ -2,7 +2,11 @@ import { useState } from "react"
 import { Icon } from "@/components/Icon"
 import { Button, Field, PageHeader, SelectField } from "@/components/ui"
 import type { Institution } from "@/lib/types"
-import { describeApiError } from "./admin-api"
+import {
+  describeApiError,
+  type InstitutionUsage,
+  type QuotaUsage,
+} from "./admin-api"
 
 /** Políticas configuráveis pelo administrador (FE-20, RN-07 e RN-15). */
 export interface InstitutionPolicies {
@@ -20,6 +24,8 @@ export interface InstitutionPageProps {
   /** Com a API, CNPJ e tipo são imutáveis (BE-26). */
   lockedIdentity?: boolean
   loadError?: string
+  /** Consumo e cotas da instituição (BE-20); só em modo API. */
+  usage?: InstitutionUsage
 }
 
 export function InstitutionPage({
@@ -29,6 +35,7 @@ export function InstitutionPage({
   policies,
   lockedIdentity = false,
   loadError,
+  usage,
 }: InstitutionPageProps) {
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState(institution)
@@ -204,8 +211,102 @@ export function InstitutionPage({
           </div>
         )}
       </section>
+      {usage && <UsagePanel usage={usage} />}
       {policies && <PoliciesPanel policies={policies} isAdmin={isAdmin} />}
     </>
+  )
+}
+
+const numberFormat = new Intl.NumberFormat("pt-BR", {
+  maximumFractionDigits: 1,
+})
+const GIB = 1024 ** 3
+
+function formatQuota(value: number, unit: QuotaUsage["unit"]): string {
+  if (unit === "minutes") return `${numberFormat.format(value)} min`
+  if (unit === "tokens") return `${numberFormat.format(value)} tokens`
+  return `${numberFormat.format(value / GIB)} GB`
+}
+
+function formatRenewal(periodEnd: string): string {
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" }).format(
+    new Date(periodEnd),
+  )
+}
+
+interface UsageRow {
+  key: string
+  label: string
+  quota: QuotaUsage
+  note: string
+}
+
+function UsagePanel({ usage }: { usage: InstitutionUsage }) {
+  const rows: UsageRow[] = [
+    {
+      key: "transcription",
+      label: "Transcrição",
+      quota: usage.transcriptionMinutes,
+      note: `Mensal, renova em ${formatRenewal(usage.periodEnd)}`,
+    },
+    {
+      key: "tokens",
+      label: "Tokens de IA",
+      quota: usage.llmTokens,
+      note: `Mensal, renova em ${formatRenewal(usage.periodEnd)}`,
+    },
+    {
+      key: "storage",
+      label: "Armazenamento",
+      quota: usage.storageBytes,
+      note: "Mídias armazenadas; excluir mídias libera espaço",
+    },
+  ]
+
+  return (
+    <section className="panel institution-card" aria-label="Consumo e cotas">
+      <div className="institution-card__heading">
+        <span>
+          <Icon name="layers" size={28} />
+        </span>
+        <div>
+          <h2>Consumo e cotas</h2>
+          <p>
+            Ao esgotar uma cota, novas solicitações desse recurso são bloqueadas
+            e os administradores são avisados por e-mail.
+          </p>
+        </div>
+      </div>
+      <dl className="details-grid">
+        {rows.map(({ key, label, quota, note }) => (
+          <div key={key}>
+            <dt>{label}</dt>
+            <dd>
+              {formatQuota(quota.used, quota.unit)} de{" "}
+              {formatQuota(quota.limit, quota.unit)} (
+              {numberFormat.format(quota.percentUsed)}%)
+              {quota.exceeded && (
+                <strong className="field__error"> Cota esgotada</strong>
+              )}
+            </dd>
+            <div
+              className="upload-progress"
+              role="progressbar"
+              aria-label={`Consumo de ${label.toLowerCase()}`}
+              aria-valuenow={Math.min(100, Math.round(quota.percentUsed))}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <div
+                className="upload-progress__bar"
+                style={{ width: `${Math.min(100, quota.percentUsed)}%` }}
+              />
+            </div>
+            <small className="muted">{note}</small>
+          </div>
+        ))}
+      </dl>
+    </section>
   )
 }
 

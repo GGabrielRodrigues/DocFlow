@@ -180,6 +180,7 @@ export function ApiInstitutionPage({
             }
           : undefined
       }
+      usage={settings?.usage}
     />
   )
 }

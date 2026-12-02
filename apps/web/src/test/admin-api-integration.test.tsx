@@ -344,6 +344,60 @@ describe("Integração de usuários e instituição com a API (FE-20)", () => {
     )
   })
 
+  it("mostra o consumo e as cotas da instituição (BE-20)", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      json({
+        ...API_INSTITUTION,
+        usage: {
+          period_start: "2026-12-01T00:00:00Z",
+          period_end: "2027-01-01T00:00:00Z",
+          transcription_minutes: {
+            used: 600,
+            limit: 600,
+            unit: "minutes",
+            percent_used: 100,
+            exceeded: true,
+          },
+          llm_tokens: {
+            used: 1250000,
+            limit: 5000000,
+            unit: "tokens",
+            percent_used: 25,
+            exceeded: false,
+          },
+          storage_bytes: {
+            used: 32212254720,
+            limit: 107374182400,
+            unit: "bytes",
+            percent_used: 30,
+            exceeded: false,
+          },
+        },
+      }),
+    )
+
+    renderWithClient(
+      <ApiInstitutionPage
+        institution={SESSION_INSTITUTION}
+        isAdmin={false}
+        notify={() => {}}
+        onInstitutionSaved={() => {}}
+      />,
+    )
+
+    const panel = await screen.findByRole("region", { name: "Consumo e cotas" })
+    expect(panel).toHaveTextContent("600 min de 600 min (100%)")
+    expect(panel).toHaveTextContent("Cota esgotada")
+    expect(panel).toHaveTextContent(
+      "1.250.000 tokens de 5.000.000 tokens (25%)",
+    )
+    expect(panel).toHaveTextContent("30 GB de 100 GB (30%)")
+    expect(panel).toHaveTextContent("renova em 01/01/2027")
+    expect(
+      screen.getByRole("progressbar", { name: "Consumo de transcrição" }),
+    ).toHaveAttribute("aria-valuenow", "100")
+  })
+
   it("exibe erro de validação do backend sem fechar o formulário", async () => {
     const user = userEvent.setup()
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) =>

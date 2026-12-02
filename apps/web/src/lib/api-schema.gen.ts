@@ -262,6 +262,7 @@ export interface components {
       ai_processing_enabled: boolean
       allow_author_self_approval: boolean
       created_at: string
+      usage?: components["schemas"]["InstitutionUsageResponse"] | null
     }
     InstitutionMeResponse: {
       id: string
@@ -296,6 +297,13 @@ export interface components {
       phone: string | null
       address: string | null
       allow_author_self_approval?: boolean
+    }
+    InstitutionUsageResponse: {
+      period_start: string
+      period_end: string
+      transcription_minutes: components["schemas"]["QuotaMetricResponse"]
+      llm_tokens: components["schemas"]["QuotaMetricResponse"]
+      storage_bytes: components["schemas"]["QuotaMetricResponse"]
     }
     JobListResponse: {
       items: components["schemas"]["JobResponse"][]
@@ -417,6 +425,13 @@ export interface components {
     }
     PresignPartsResponse: {
       parts: Record<string, unknown>[]
+    }
+    QuotaMetricResponse: {
+      used: number
+      limit: number
+      unit: "minutes" | "tokens" | "bytes"
+      percent_used: number
+      exceeded: boolean
     }
     ReadinessResponse: {
       status: string
@@ -2697,6 +2712,7 @@ export type InstitutionMeResponse = components["schemas"]["InstitutionMeResponse
 export type InstitutionProfileUpdate = components["schemas"]["InstitutionProfileUpdate"]
 export type InstitutionRegistrationData = components["schemas"]["InstitutionRegistrationData"]
 export type InstitutionResponse = components["schemas"]["InstitutionResponse"]
+export type InstitutionUsageResponse = components["schemas"]["InstitutionUsageResponse"]
 export type JobListResponse = components["schemas"]["JobListResponse"]
 export type JobResponse = components["schemas"]["JobResponse"]
 export type JobState = components["schemas"]["JobState"]
@@ -2717,6 +2733,7 @@ export type PaginatedTranscriptsResponse = components["schemas"]["PaginatedTrans
 export type PaginatedUsersResponse = components["schemas"]["PaginatedUsersResponse"]
 export type PresignPartsRequest = components["schemas"]["PresignPartsRequest"]
 export type PresignPartsResponse = components["schemas"]["PresignPartsResponse"]
+export type QuotaMetricResponse = components["schemas"]["QuotaMetricResponse"]
 export type ReadinessResponse = components["schemas"]["ReadinessResponse"]
 export type RefreshRequest = components["schemas"]["RefreshRequest"]
 export type RegistrationRequest = components["schemas"]["RegistrationRequest"]

@@ -1,6 +1,8 @@
 import { docflowTypedApi } from "@/lib/api-client"
 import type {
   InstitutionDetailResponse,
+  InstitutionUsageResponse,
+  QuotaMetricResponse,
   UpdateUserRequest,
   UserResponse,
 } from "@/lib/api-schema.gen"
@@ -27,6 +29,45 @@ export interface InstitutionSettings {
   aiProcessingEnabled: boolean
   /** Se o autor pode aprovar o próprio documento (RN-07). */
   allowAuthorSelfApproval: boolean
+  /** Consumo e cotas (BE-20, RN-16); ausente se a API não informar. */
+  usage?: InstitutionUsage
+}
+
+export interface QuotaUsage {
+  used: number
+  limit: number
+  unit: QuotaMetricResponse["unit"]
+  percentUsed: number
+  exceeded: boolean
+}
+
+export interface InstitutionUsage {
+  /** Renovação das cotas mensais (transcrição e tokens). */
+  periodEnd: string
+  transcriptionMinutes: QuotaUsage
+  llmTokens: QuotaUsage
+  storageBytes: QuotaUsage
+}
+
+function mapQuota(metric: QuotaMetricResponse): QuotaUsage {
+  return {
+    used: metric.used,
+    limit: metric.limit,
+    unit: metric.unit,
+    percentUsed: metric.percent_used,
+    exceeded: metric.exceeded,
+  }
+}
+
+export function mapApiInstitutionUsage(
+  usage: InstitutionUsageResponse,
+): InstitutionUsage {
+  return {
+    periodEnd: usage.period_end,
+    transcriptionMinutes: mapQuota(usage.transcription_minutes),
+    llmTokens: mapQuota(usage.llm_tokens),
+    storageBytes: mapQuota(usage.storage_bytes),
+  }
 }
 
 export interface SavedUser {
@@ -53,6 +94,9 @@ export function mapApiInstitutionSettings(
     institution: mapApiInstitution(institution),
     aiProcessingEnabled: institution.ai_processing_enabled,
     allowAuthorSelfApproval: institution.allow_author_self_approval,
+    usage: institution.usage
+      ? mapApiInstitutionUsage(institution.usage)
+      : undefined,
   }
 }
 
