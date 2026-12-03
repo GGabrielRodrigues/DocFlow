@@ -142,6 +142,8 @@ Credenciais administrativas para pgAdmin e Portainer.
 | `portainer_port` | Porta HTTP/UI do Portainer (ex.: `9000`) | `tools/modules/portainer` |
 | `portainer_db_connection_url` | String de conexão opcional de banco para o Portainer (pode ser `""`) | `tools/modules/portainer` |
 | `portainer_license_key` | Chave de licença do Portainer EE (ou `""`) | `tools/modules/portainer` |
+| `mkdocs_image_tag` | *(Opcional)* Tag da imagem do hub de documentação; o CI sobrescreve com o SHA. Padrão: `latest` | `tools/modules/mkdocs` |
+| `mkdocs_port` | *(Opcional)* Porta externa do hub de documentação. Padrão: `8090` | `tools/modules/mkdocs` |
 
 ### 3.4. Pasta `/observability`
 Credenciais e parâmetros para Grafana, Grafana Loki e Grafana Alloy.

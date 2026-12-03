@@ -31,6 +31,7 @@ Cada um dos 4 domínios possui seu próprio workspace no **HCP Terraform Cloud**
 | **`apps`** | `server` | Monolito modular Python (`apps/server/Dockerfile`): sobe o container `docflow-api` (FastAPI) e os containers `docflow-worker-io`, `docflow-worker-cpu` e `docflow-worker-ai` (Celery). | `shared-network` | `docflow-api:8000`<br>`docflow-worker-io`<br>`docflow-worker-cpu`<br>`docflow-worker-ai` |
 | **`tools`** | `pgadmin` | Interface web administrativa para inspeção e manutenção do PostgreSQL. | `shared-network` | `pgadmin:80` |
 | **`tools`** | `portainer` | Gerenciamento visual dos contêineres, volumes e imagens do servidor Docker. | `shared-network` | `portainer:9443` |
+| **`tools`** | `mkdocs` | Hub de documentação (MkDocs Material) gerado do `README.md` da raiz e dos `docs/` dos módulos; imagem de `infra/tools/mkdocs/Dockerfile`, publicada pelo workflow `deploy-docs.yml`. | `shared-network` | `docflow-docs:8080` |
 | **`observability`** | `grafana` | Painel unificado de observabilidade com *datasources* e dashboards provisionados via `upload`. | `shared-network` | `grafana:3000` |
 | **`observability`** | `grafana_loki` | Agregador de logs estruturados persistindo chunks no bucket de observabilidade do Silo (S3). | `shared-network` | `grafana-loki:3100` |
 | **`observability`** | `grafana_alloy` | Agente coletor de logs e métricas dos contêineres Docker. | `shared-network` | `grafana-alloy` |

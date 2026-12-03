@@ -16,7 +16,7 @@ Ele atende à issue **`DOC-15`** em conjunto com o [Guia de Desenvolvimento Loca
 | Componente | Detalhe Operacional | Referência |
 | :--- | :--- | :--- |
 | **Servidor On-Premise** | `VM1-ubuntu-2204-cloud-init` (Ubuntu 22.04.5 LTS, 4 vCPUs Intel i3-12100T, **7.8 GiB RAM**, **99 GB** disco `/dev/sda1`, Docker 29.9.3) | [`infra/docs/servidor.md`](../infra/docs/servidor.md) |
-| **Acesso Privado (VPN)** | **Tailscale (`100.102.165.104`)** — SSH (`:22`, somente chave), Grafana (`:3000`), Prometheus (`:9091`), pgAdmin (`:5050`), Portainer (`:9443`), SonarQube (`:9000`/config.), Silo Console (`:9001`) | [`infra/AGENTS.md`](../infra/AGENTS.md) |
+| **Acesso Privado (VPN)** | **Tailscale (`100.102.165.104`)** — SSH (`:22`, somente chave), Grafana (`:3000`), Prometheus (`:9091`), pgAdmin (`:5050`), Portainer (`:9443`), SonarQube (`:9000`/config.), Hub de documentação MkDocs (`:8090`), Silo Console (`:9001`) | [`infra/AGENTS.md`](../infra/AGENTS.md) |
 | **Exposição Pública (HTTPS)** | **Cloudflare Tunnel (`cloudflared`)** — `docflow.gabrieldevops.dev.br` (`docflow-web:80`), `docflow-api.gabrieldevops.dev.br` (`docflow-api:8000`), `docflow-s3.gabrieldevops.dev.br` (`silo:9000`) | [`infra/docs/catalogo-modulos.md`](../infra/docs/catalogo-modulos.md) |
 | **Rede Interna Docker** | `shared-network` (`bridge`, criada em `infra/databases`) | [`infra/databases/modules/env_base/main.tf`](../infra/databases/modules/env_base/main.tf) |
 | **Observabilidade & Alertas** | **Prometheus (`:9091`)** coletando `/metrics` da `docflow-api`, **Grafana (`:3000`)** com dashboard *Golden Signals* e alertas provisionados (`docflow-api-down`, `docflow-api-high-5xx`, `docflow-api-high-p95-latency`), **Loki + Alloy** para logs centralizados | [`infra/observability/modules/grafana/files/provisioning/alerting/alerts.yaml`](../infra/observability/modules/grafana/files/provisioning/alerting/alerts.yaml) |
@@ -382,7 +382,7 @@ Em caso de perda total da VM ou hardware do servidor on-premise:
    - 1º `infra/databases` (`shared-network`, `postgres`, `redis`, `silo`, `silo_setup`)
    - 2º Restaurar backup do **PostgreSQL** ([Seção 5.2](#52-restore-do-postgresql)) e do **Silo S3** ([Seção 5.3](#53-restore-de-objetos-no-silo-s3))
    - 3º `infra/apps` (`docflow-web`, `docflow-api`, `docflow-worker-io`, `docflow-worker-cpu`, `docflow-worker-ai`)
-   - 4º `infra/tools` (`pgadmin`, `portainer`, `sonarqube`) e `infra/observability` (`prometheus`, `grafana`, `grafana-loki`, `grafana-alloy`)
+   - 4º `infra/tools` (`pgadmin`, `portainer`, `sonarqube`, `mkdocs`) e `infra/observability` (`prometheus`, `grafana`, `grafana-loki`, `grafana-alloy`)
 4. **Reinstalar o GitHub Actions self-hosted runner** no servidor e validar um deploy de teste.
 5. **Registrar no relatório de DR** o tempo total gasto (RTO real) e a defasagem de dados (RPO real).
 
