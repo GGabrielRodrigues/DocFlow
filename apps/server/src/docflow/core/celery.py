@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from celery import Celery, Task
+from celery.schedules import crontab
 from kombu.entity import Exchange, Queue
 
 from docflow.core.config import Settings, get_settings
@@ -24,8 +25,34 @@ class DocFlowTask(Task):  # type: ignore[misc]
     max_retries: int = 3
 
 
-# Nome da tarefa de retenção que o Celery Beat (WK-11) deve agendar.
+# Nomes das tarefas periódicas agendadas no Celery Beat (WK-11).
 PURGE_EXPIRED_MEDIA_TASK = "docflow.tasks.io.purge_expired_media"
+CLEANUP_ABANDONED_UPLOADS_TASK = "docflow.tasks.io.cleanup_abandoned_uploads"
+CLEANUP_TEMP_FILES_TASK = "docflow.tasks.io.cleanup_temp_files"
+CONSOLIDATE_USAGE_TASK = "docflow.tasks.io.consolidate_usage"
+
+CELERY_BEAT_SCHEDULE: dict[str, dict[str, Any]] = {
+    "consolidate-usage-daily": {
+        "task": CONSOLIDATE_USAGE_TASK,
+        "schedule": crontab(hour=2, minute=0),
+        "options": {"queue": "io"},
+    },
+    "purge-expired-media-daily": {
+        "task": PURGE_EXPIRED_MEDIA_TASK,
+        "schedule": crontab(hour=3, minute=0),
+        "options": {"queue": "io"},
+    },
+    "cleanup-temp-files-daily": {
+        "task": CLEANUP_TEMP_FILES_TASK,
+        "schedule": crontab(hour=4, minute=0),
+        "options": {"queue": "io"},
+    },
+    "cleanup-abandoned-uploads-hourly": {
+        "task": CLEANUP_ABANDONED_UPLOADS_TASK,
+        "schedule": crontab(minute=15),
+        "options": {"queue": "io"},
+    },
+}
 
 DEFAULT_EXCHANGE = Exchange("docflow", type="direct")
 
@@ -117,6 +144,7 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
         task_default_exchange="docflow",
         task_default_routing_key=cfg.celery_task_default_queue,
         task_routes=CELERY_TASK_ROUTES,
+        beat_schedule=CELERY_BEAT_SCHEDULE,
         task_acks_late=True,
         task_reject_on_worker_lost=True,
         task_serializer="json",
@@ -152,6 +180,11 @@ def register_tasks(app: Celery) -> None:
     from docflow.tasks.jobs import run_job_impl
     from docflow.tasks.media import validate_media_impl
     from docflow.tasks.retention import purge_expired_media_impl
+    from docflow.tasks.scheduled import (
+        cleanup_abandoned_uploads_impl,
+        cleanup_temp_files_impl,
+        consolidate_usage_impl,
+    )
 
     app.task(
         _ping_worker_impl,
@@ -196,10 +229,28 @@ def register_tasks(app: Celery) -> None:
         base=DocFlowTask,
         bind=True,
     )
-    # Rotina de retenção (BE-21, RN-14). O agendamento no Celery Beat fica com a WK-11.
+    # Rotina de retenção (BE-21, RN-14) e demais tarefas agendadas no Celery Beat (WK-11).
     app.task(
         purge_expired_media_impl,
         name=PURGE_EXPIRED_MEDIA_TASK,
+        base=DocFlowTask,
+        bind=True,
+    )
+    app.task(
+        cleanup_abandoned_uploads_impl,
+        name=CLEANUP_ABANDONED_UPLOADS_TASK,
+        base=DocFlowTask,
+        bind=True,
+    )
+    app.task(
+        cleanup_temp_files_impl,
+        name=CLEANUP_TEMP_FILES_TASK,
+        base=DocFlowTask,
+        bind=True,
+    )
+    app.task(
+        consolidate_usage_impl,
+        name=CONSOLIDATE_USAGE_TASK,
         base=DocFlowTask,
         bind=True,
     )
@@ -209,8 +260,12 @@ celery_app: Celery = create_celery_app()
 ping_worker: Task = celery_app.tasks["docflow.worker.ping_worker"]
 
 __all__ = [
+    "CELERY_BEAT_SCHEDULE",
     "CELERY_QUEUES",
     "CELERY_TASK_ROUTES",
+    "CLEANUP_ABANDONED_UPLOADS_TASK",
+    "CLEANUP_TEMP_FILES_TASK",
+    "CONSOLIDATE_USAGE_TASK",
     "DEFAULT_EXCHANGE",
     "PURGE_EXPIRED_MEDIA_TASK",
     "DocFlowTask",

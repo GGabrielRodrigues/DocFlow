@@ -472,6 +472,9 @@ Cobre RF-18, RF-19, RF-20, RN-08. Depende de WK-05.
 
 ### WK-07 · Agente de revisão `[M3][workers][feature][M]`
 Cobre RF-22. Verifica inconsistências, ortografia e aderência ao modelo, devolvendo sugestões estruturadas.
+- [x] Modelos de domínio (`DocumentReviewFinding`, `DocumentReviewOutput`) e verificações determinísticas de aderência ao modelo (`detect_template_divergences`: campos obrigatórios pendentes, ambiguidade, datas ISO e `min_items`) em `docflow.domain.document_review`
+- [x] Agente dedicado `docflow.tasks.document_review_agent` com prompts versionados por categoria (`wk07-ata-v1`, `wk07-oficio-v1`, `wk07-prestacao-contas-v1`, `wk07-general-v1`), defesa contra *prompt injection* e fusão deduplicada com checagens determinísticas, integrado à rota `POST /api/v1/documents/{id}/review` (`BE-17`)
+- [x] Testes unitários em `tests/test_document_review_agent.py`
 
 ### WK-08 · Suíte de avaliação da IA (evals) `[M3][workers][test][L]`
 Cobre RNF-12. Depende de DOC-14.
@@ -493,7 +496,8 @@ Cobre RF-23. Preenche o modelo DOCX, converte para PDF e salva no storage.
 - [x] Upload para o bucket `documents` com cancelamento seguro, auditoria `document.exported`, retentativas em falhas transitórias e suíte de testes unitários/worker em `tests/test_document_export.py`
 
 ### WK-11 · Tarefas agendadas `[M4][workers][feature][M]`
-- [ ] Celery Beat: retenção/expiração (BE-21: agendar `docflow.tasks.io.purge_expired_media`), limpeza de uploads abandonados e de arquivos temporários, consolidação de uso (BE-20)
+- [x] Celery Beat (`CELERY_BEAT_SCHEDULE` na fila `io` em `docflow.core.celery`): retenção/expiração diária (`docflow.tasks.io.purge_expired_media`, `BE-21`), limpeza horária de uploads abandonados (`docflow.tasks.io.cleanup_abandoned_uploads`, `BE-28`), limpeza diária de temporários órfãos (`docflow.tasks.io.cleanup_temp_files`) e consolidação diária de uso de armazenamento (`docflow.tasks.io.consolidate_usage`, `BE-20`)
+- [x] Implementação das rotinas em `docflow.tasks.scheduled` e testes em `tests/test_scheduled_tasks.py`
 
 ---
 

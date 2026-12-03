@@ -4,6 +4,7 @@ import sys
 from collections.abc import Sequence
 
 from docflow.core.celery import (
+    CELERY_BEAT_SCHEDULE,
     CELERY_QUEUES,
     CELERY_TASK_ROUTES,
     DEFAULT_EXCHANGE,
@@ -34,6 +35,7 @@ if __name__ == "__main__":
     main()
 
 __all__ = [
+    "CELERY_BEAT_SCHEDULE",
     "CELERY_QUEUES",
     "CELERY_TASK_ROUTES",
     "DEFAULT_EXCHANGE",
