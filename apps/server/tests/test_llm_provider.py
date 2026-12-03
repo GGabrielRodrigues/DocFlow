@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
@@ -9,6 +10,7 @@ import pytest
 from pydantic import BaseModel, Field
 
 from docflow.core.config import Settings
+from docflow.domain.document_generation import DocumentGenerationOutput
 from docflow.domain.llm import (
     LLMProviderResponseError,
     LLMProviderUnavailableError,
@@ -17,6 +19,7 @@ from docflow.infra import llm
 from docflow.infra.llm import (
     FakeLLMProvider,
     GeminiLLMProvider,
+    _gemini_response_schema,
     create_llm_provider,
 )
 
@@ -125,9 +128,17 @@ async def test_gemini_repairs_invalid_output_and_accumulates_token_usage(
     assert len(models.calls) == 2
     assert "previous_output" in models.calls[1]["contents"]
     config = models.calls[0]["config"]
-    assert config.response_schema is Summary
+    assert config.response_schema == _gemini_response_schema(Summary)
     assert config.response_mime_type == "application/json"
     assert client.closed
+
+
+def test_gemini_schema_removes_unsupported_dynamic_properties() -> None:
+    schema = _gemini_response_schema(DocumentGenerationOutput)
+    fields_schema = schema["properties"]["fields"]
+
+    assert fields_schema["type"] == "object"
+    assert "additionalProperties" not in json.dumps(schema)
 
 
 @pytest.mark.asyncio

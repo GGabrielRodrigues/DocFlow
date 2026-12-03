@@ -68,7 +68,7 @@ Requisitos do MVP: ler a transcrição completa de uma reunião de até **2h30**
 | Critério | **Google Gemini 2.5 Flash** ⭐ *(Escolhido)* | **OpenAI (`gpt-4o-mini`)** *(Reserva)* | **Anthropic (`Claude 3.5 Haiku` / `Sonnet`)** |
 | :--- | :--- | :--- | :--- |
 | **Janela de Contexto** | **1.000.000 tokens** (cabe mais de 20 reuniões de 2h30 inteiras de uma só vez, sem precisar fatiar). | **128.000 tokens** (cabe 1 reunião de 2h30 inteira com folga). | **200.000 tokens** (cabe 1 reunião de 2h30 inteira). |
-| **Saída Estruturada (Pydantic)** | **Nativa (`response_schema`).** Aceita classes Pydantic diretamente no SDK Python e garante JSON válido. | **Nativa (`Structured Outputs`).** Suporte direto a schemas Pydantic (`client.beta.chat.completions.parse`). | Via *Tool Use* / JSON mode (muito boa, mas exige validação extra). |
+| **Saída Estruturada (Pydantic)** | **Nativa (`response_schema`).** O schema compatível é derivado do modelo Pydantic; a resposta é validada localmente pelo Pydantic. | **Nativa (`Structured Outputs`).** Suporte direto a schemas Pydantic (`client.beta.chat.completions.parse`). | Via *Tool Use* / JSON mode (muito boa, mas exige validação extra). |
 | **Custo médio por reunião de 2h30 (~40k tokens entrada + ~4k saída)** | **~US\$ 0,02 a US\$ 0,04** (menos de **R\$ 0,25** por documento gerado!). Possui *free tier* para desenvolvimento. | **~US\$ 0,02 a US\$ 0,05** (~R\$ 0,25 por documento gerado). | **~US\$ 0,08 (Haiku) a US\$ 0,30 (Sonnet)**. |
 | **Retenção de Dados e Privacidade (LGPD)** | Na modalidade paga (API Pay-as-you-go / Vertex AI), os dados **não são usados** para treinar modelos do Google. | Dados enviados via API **não são usados** para treinar modelos por padrão (retenção de 30 dias para segurança, ou *Zero Data Retention* sob contrato). | Dados da API **não são usados** para treino por padrão. |
 | **Região dos Dados** | Global / EUA / **São Paulo (`southamerica-east1` via Vertex AI)**. | EUA / União Europeia. | EUA / União Europeia (ou via Vertex/Bedrock). |
@@ -118,7 +118,9 @@ class LLMProvider(Protocol):
 `LLMGenerationResult[T]` contém a saída validada por Pydantic, o provedor/modelo,
 os tokens de entrada e saída acumulados (inclusive tentativas de reparo) e o número
 de tentativas. O adaptador Gemini impõe timeout e limite de tokens de saída; respostas
-inválidas são reenviadas com feedback de validação até o máximo configurado.
+inválidas são reenviadas com feedback de validação até o máximo configurado. O schema
+enviado ao Gemini omite `additionalProperties`, incompatível com a API; a validação
+estrita continua sendo aplicada localmente ao conteúdo retornado.
 
 `TranscriptionResult` contém texto e duração, uma lista de `TranscriptionSpeaker` com IDs internos e nomes neutros (`Falante 1`, `Falante 2`...) e segmentos com timestamps em milissegundos, `speaker_id` e confiança entre 0 e 1. O Deepgram identifica automaticamente a quantidade de falantes; `expected_speakers` é uma dica do contrato e não é suportada como parâmetro pela API do Deepgram.
 
