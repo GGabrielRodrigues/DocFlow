@@ -27,6 +27,14 @@ module "apps_env" {
   # Opcional no Infisical (/apps/gemini_model): trocar de modelo sem novo build quando o Google aposenta um.
   gemini_model = try(data.infisical_secrets.apps_secrets.secrets["gemini_model"].value, "gemini-3.5-flash-lite")
 
+  # SMTP (opcionais em /apps): sem eles, vale o padrão de desenvolvimento (localhost:1025).
+  smtp_host       = try(data.infisical_secrets.apps_secrets.secrets["smtp_host"].value, "localhost")
+  smtp_port       = try(data.infisical_secrets.apps_secrets.secrets["smtp_port"].value, "1025")
+  smtp_user       = try(data.infisical_secrets.apps_secrets.secrets["smtp_user"].value, "")
+  smtp_password   = try(data.infisical_secrets.apps_secrets.secrets["smtp_password"].value, "") # gitleaks:allow
+  smtp_from_email = try(data.infisical_secrets.apps_secrets.secrets["smtp_from_email"].value, "noreply@docflow.local")
+  smtp_use_tls    = try(data.infisical_secrets.apps_secrets.secrets["smtp_use_tls"].value, "false")
+
   # Opcional no Infisical (/apps/web_base_url); sem ele, usa o domínio público do front.
   web_base_url = try(data.infisical_secrets.apps_secrets.secrets["web_base_url"].value, "https://docflow.gabrieldevops.dev.br")
 
