@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0",
+  "case_id": "transcricao-conselho-escolar-01",
+  "anonymized": true,
+  "language": "pt-BR",
+  "description": "Caso de referência anonimizado para cálculo de WER e DER em reunião multi-falante de Conselho Escolar.",
+  "audio_path": null,
+  "reference": {
+    "speakers": [
+      { "speaker_id": "spk_1", "label": "Falante 1" },
+      { "speaker_id": "spk_2", "label": "Falante 2" },
+      { "speaker_id": "spk_3", "label": "Falante 3" }
+    ],
+    "segments": [
+      {
+        "segment_id": "seg_001",
+        "speaker_id": "spk_1",
+        "start_ms": 0,
+        "end_ms": 8000,
+        "text": "Bom dia a todos. Abrimos a reunião ordinária do Conselho Escolar para revisar o calendário do segundo bimestre."
+      },
+      {
+        "segment_id": "seg_002",
+        "speaker_id": "spk_2",
+        "start_ms": 8000,
+        "end_ms": 16000,
+        "text": "Propomos iniciar as avaliações em dezoito de maio e realizar o conselho de classe em vinte e nove de maio."
+      },
+      {
+        "segment_id": "seg_003",
+        "speaker_id": "spk_3",
+        "start_ms": 16000,
+        "end_ms": 24000,
+        "text": "De acordo com a proposta. Sugiro divulgar o cronograma para as famílias até o final desta semana."
+      }
+    ]
+  },
+  "baseline_hypothesis": {
+    "speakers": [
+      { "speaker_id": "hyp_a", "label": "Falante 1" },
+      { "speaker_id": "hyp_b", "label": "Falante 2" },
+      { "speaker_id": "hyp_c", "label": "Falante 3" }
+    ],
+    "segments": [
+      {
+        "segment_id": "hseg_001",
+        "speaker_id": "hyp_a",
+        "start_ms": 0,
+        "end_ms": 8000,
+        "text": "Bom dia a todos. Abrimos a reunião ordinária do Conselho Escolar para revisar o calendário do segundo bimestre."
+      },
+      {
+        "segment_id": "hseg_002",
+        "speaker_id": "hyp_b",
+        "start_ms": 8000,
+        "end_ms": 16000,
+        "text": "Propomos iniciar as avaliações em dezoito de maio e realizar o conselho de classe em vinte e nove de maio."
+      },
+      {
+        "segment_id": "hseg_003",
+        "speaker_id": "hyp_c",
+        "start_ms": 16000,
+        "end_ms": 24000,
+        "text": "De acordo com a proposta. Sugiro divulgar o cronograma para as famílias até o final desta semana."
+      }
+    ]
+  }
+}

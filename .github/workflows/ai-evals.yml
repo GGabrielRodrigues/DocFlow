@@ -1,0 +1,71 @@
+name: AI Evaluation Suite (WK-08)
+
+# Execução manual ou agendada — nunca bloqueia PRs nem o CI normal.
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: "Provedor LLM (fake ou gemini)"
+        required: true
+        default: "fake"
+        type: choice
+        options:
+          - fake
+          - gemini
+      model:
+        description: "Modelo opcional (ex.: gemini-2.5-flash)"
+        required: false
+        default: ""
+        type: string
+  schedule:
+    - cron: "0 6 * * 1" # Toda segunda-feira às 06:00 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    name: Run AI Evals
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/server
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: poetry
+          cache-dependency-path: apps/server/poetry.lock
+
+      - name: Install Poetry
+        run: pipx install poetry
+        working-directory: .
+
+      - name: Install dependencies
+        run: poetry install --no-interaction
+
+      - name: Run docflow-evals
+        env:
+          DOCFLOW_GEMINI_API_KEY: ${{ secrets.DOCFLOW_GEMINI_API_KEY }}
+          EVAL_PROVIDER: ${{ inputs.provider || 'fake' }}
+          EVAL_MODEL: ${{ inputs.model || '' }}
+        run: |
+          ARGS="--provider ${EVAL_PROVIDER} --output eval-report.json --markdown eval-report.md"
+          if [ -n "${EVAL_MODEL}" ]; then
+            ARGS="${ARGS} --model ${EVAL_MODEL}"
+          fi
+          poetry run docflow-evals run ${ARGS}
+          cat eval-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload evaluation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-eval-report-${{ inputs.provider || 'fake' }}
+          path: |
+            apps/server/eval-report.json
+            apps/server/eval-report.md
+          retention-days: 30

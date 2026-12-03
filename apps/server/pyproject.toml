@@ -44,6 +44,7 @@ types-defusedxml = ">=0.7,<1.0"
 docflow-api = "docflow.main:run"
 docflow-worker = "docflow.worker:main"
 docflow-openapi = "docflow.cli.openapi:main"
+docflow-evals = "docflow.cli.evals:main"
 
 [build-system]
 requires = ["poetry-core>=2.0.0"]

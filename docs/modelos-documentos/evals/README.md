@@ -43,3 +43,24 @@ Cada arquivo segue a convenção `schema_version: "1.0"` e espelha diretamente a
 
 > [!TIP]
 > Na implementação da **`WK-08`**, novos casos reais anonimizados (e pares áudio/transcrição consentidos para cálculo de **WER** e **DER**) devem ser adicionados neste mesmo diretório seguindo este esquema, mantendo o relatório comparável entre versões de prompt e provedor (`Gemini 2.5 Flash`, `GPT-4o-mini`, etc.).
+
+---
+
+## 4. Como Executar a Suíte de Avaliação (`WK-08`)
+
+A execução é **manual ou agendada** (`.github/workflows/ai-evals.yml`) e **não bloqueia o CI normal**.
+
+```bash
+cd apps/server
+
+# Execução determinística (gabarito fake, custo zero) gerando JSON e Markdown:
+poetry run docflow-evals run --provider fake --output eval-baseline.json --markdown eval-baseline.md --fail-on-threshold
+
+# Execução real contra Gemini (requer DOCFLOW_GEMINI_API_KEY):
+poetry run docflow-evals run --provider gemini --model gemini-2.5-flash --output eval-gemini.json --markdown eval-gemini.md
+
+# Comparação entre versões de prompt ou modelos:
+poetry run docflow-evals compare eval-baseline.json eval-gemini.json --output eval-diff.md
+```
+
+Casos de referência de transcrição (WER e DER) ficam em [`transcriptions/`](./transcriptions/).

@@ -475,9 +475,9 @@ Cobre RF-22. Verifica inconsistências, ortografia e aderência ao modelo, devol
 
 ### WK-08 · Suíte de avaliação da IA (evals) `[M3][workers][test][L]`
 Cobre RNF-12. Depende de DOC-14.
-- [ ] Conjunto de referência (transcrições + documentos esperados, anonimizados)
-- [ ] Métricas: WER e DER para transcrição; precisão/recall dos campos, taxa de alucinação (valor sem evidência) para documentos
-- [ ] Execução manual/agendada (não bloqueia o CI normal) com relatório comparável entre versões de prompt/modelo
+- [x] Conjunto de referência (transcrições + documentos esperados, anonimizados) — casos de documentos em `docs/modelos-documentos/evals/` e transcrições (WER/DER) em `docs/modelos-documentos/evals/transcriptions/`, validados com `anonymized=true` e `validate_fields_schema`
+- [x] Métricas: WER e DER para transcrição (`compute_wer`, `compute_der`); precisão/recall/F1 dos campos, taxa de alucinação (`RN-08`), fidelidade de evidências (`RF-20`), acurácia de status (`RF-19`) e resistência a *prompt injection* (`WK-06`) para documentos em `docflow.domain.evals`
+- [x] Execução manual/agendada (não bloqueia o CI normal) com relatório comparável entre versões de prompt/modelo — CLI `docflow-evals` (`run` e `compare` em JSON/Markdown) e workflow `.github/workflows/ai-evals.yml` (`workflow_dispatch` + `schedule`)
 
 ### WK-09 · Worker de compressão de vídeo `[M4][workers][feature][L]`
 Cobre RF-08, RN-18.
