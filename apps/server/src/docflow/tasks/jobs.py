@@ -17,7 +17,10 @@ from docflow.application.email_service import EmailNotificationService
 from docflow.application.media_access import can_access_media
 from docflow.application.usage import QuotaService
 from docflow.core.config import Settings
-from docflow.domain.document_generation import DocumentGenerationOutput
+from docflow.domain.document_generation import (
+    DocumentGenerationOutput,
+    field_placeholder_section,
+)
 from docflow.domain.documents import DocumentStatus
 from docflow.domain.jobs import JobState, JobType
 from docflow.domain.llm import (
@@ -590,7 +593,7 @@ def _generation_sections(
                 "missing_reason",
                 extracted_fields[key].get("ambiguity_reason", ""),
             )
-            section = f"[{extracted_fields[key]['status']}: {reason}]"
+            section = field_placeholder_section(extracted_fields[key]["status"], reason)
         sections[key] = section
     return sections
 
@@ -971,6 +974,7 @@ def _run_document_export_job(
 
             template_format: str | None = None
             template_content: bytes | None = None
+            fields_schema: list[dict[str, Any]] = []
             if template_version_id is not None:
                 template_version = db.scalar(
                     select(TemplateVersionModel).where(
@@ -992,6 +996,7 @@ def _run_document_export_job(
                     raise DocumentExportInputError("O modelo do documento não existe")
                 template_format = template_version.body_format
                 template_content = template_version.body_content
+                fields_schema = list(template_version.fields_schema or [])
 
             title = document_version.title
             sections = document_version.sections
@@ -1018,6 +1023,7 @@ def _run_document_export_job(
             title=title,
             sections=sections,
             extracted_fields=extracted_fields,
+            fields_schema=fields_schema,
             template_format=template_format,
             template_content=template_content,
             export_format=export_format,

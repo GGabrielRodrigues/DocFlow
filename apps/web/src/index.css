@@ -20,6 +20,11 @@
   --amber-bg: #fff3de;
   --red: #9e3535;
   --red-bg: #fcecec;
+  /* Aliases semânticos usados pelos cartões de campo e pílulas de status. */
+  --warn: var(--amber);
+  --ok: var(--green);
+  --danger: var(--red);
+  --border: var(--line);
   --violet: #55418e;
   --violet-bg: #f0ecfa;
   --radius-sm: 8px;
@@ -98,6 +103,8 @@ textarea:focus-visible,
 .button--secondary:hover { background: var(--blue-50); border-color: #b9d1e2; }
 .button--ghost { color: var(--muted); background: transparent; }
 .button--danger { background: var(--red-bg); color: var(--red); }
+.button--accent { color: var(--blue-700); background: var(--blue-100); border-color: var(--blue-600); box-shadow: none; }
+.button--accent:hover { color: white; background: var(--blue-600); }
 .button--full { width: 100%; }
 .icon-button { display: inline-grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: white; color: var(--muted); }
 .text-link { border: 0; background: none; color: var(--blue-700); display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 13px; }
@@ -1059,6 +1066,11 @@ tr:last-child td { border-bottom: 0; }
   background: color-mix(in srgb, var(--warn) 5%, var(--surface));
 }
 
+.extracted-field-card--danger {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+  background: color-mix(in srgb, var(--danger) 5%, var(--surface));
+}
+
 .extracted-field-card__header {
   display: flex;
   justify-content: space-between;
@@ -1086,6 +1098,12 @@ tr:last-child td { border-bottom: 0; }
   background: color-mix(in srgb, var(--warn) 16%, transparent);
   color: var(--warn);
   border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+}
+
+.status-pill--danger {
+  background: var(--red-bg);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
 }
 
 .status-pill--ok {

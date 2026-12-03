@@ -2,7 +2,12 @@ import { useEffect, useState } from "react"
 import { Icon } from "@/components/Icon"
 import { Badge, Button, EmptyState, Field } from "@/components/ui"
 import { formatDate } from "@/lib/formatters"
-import type { DocumentStatus } from "@/lib/types"
+import type { DocumentStatus, ExtractedField, FieldEvidence } from "@/lib/types"
+import {
+  FieldStatusPills,
+  fieldCardClassName,
+  fieldValuePlaceholder,
+} from "./FieldStatusPills"
 
 export interface EditableDocumentData {
   id: string
@@ -12,6 +17,8 @@ export interface EditableDocumentData {
   sections: Record<string, string>
   updatedAt: string
   pendingRequiredFields?: string[]
+  /** Campos do modelo com status e evidências, como no passo 4 do assistente. */
+  fields?: ExtractedField[]
 }
 
 export interface DocumentVersionEntry {
@@ -112,6 +119,15 @@ const CHANGE_TYPE_LABELS: Record<string, string> = {
   CREATED: "Criado",
 }
 
+// Seção de campo sem valor: a API guarda um marcador interno, nunca exibido ao usuário.
+const FIELD_PLACEHOLDER_SECTION = /^\[(?:PENDING|AMBIGUOUS):[\s\S]*\]$/
+
+export function isFieldPlaceholderSection(
+  content: string | undefined,
+): boolean {
+  return FIELD_PLACEHOLDER_SECTION.test((content ?? "").trim())
+}
+
 function humanizeSectionKey(key: string): string {
   const cleaned = key.replace(/_/g, " ").trim()
   if (!cleaned) return key
@@ -201,6 +217,10 @@ export function DocumentEditorPanel({
   const [comparing, setComparing] = useState(false)
   const [diffData, setDiffData] = useState<DocumentDiffData | null>(null)
   const [restoringVersion, setRestoringVersion] = useState<number | null>(null)
+  const [openEvidence, setOpenEvidence] = useState<{
+    key: string
+    evidence: FieldEvidence
+  } | null>(null)
 
   useEffect(() => {
     setTitle(doc.title)
@@ -210,6 +230,9 @@ export function DocumentEditorPanel({
   }, [doc.id, doc.title, doc.sections, doc.versionNumber])
 
   const sectionKeys = Object.keys(sections)
+  const fieldsByKey = new Map(
+    (doc.fields ?? []).map((field) => [field.key, field]),
+  )
 
   const handleSave = async () => {
     if (!title.trim()) {
@@ -219,9 +242,18 @@ export function DocumentEditorPanel({
     setError("")
     setSaving(true)
     try {
+      // Campo pendente deixado em branco mantém o marcador (a API não aceita seção vazia).
+      const sectionsToSave = Object.fromEntries(
+        Object.entries(sections).map(([key, content]) => [
+          key,
+          !content.trim() && isFieldPlaceholderSection(doc.sections[key])
+            ? (doc.sections[key] ?? content)
+            : content,
+        ]),
+      )
       await onSave({
         title: title.trim(),
-        sections,
+        sections: sectionsToSave,
         changeNote: changeNote.trim() || undefined,
       })
       setChangeNote("")
@@ -516,10 +548,32 @@ export function DocumentEditorPanel({
             sectionKeys.map((key) => {
               const isRegenerating = regeneratingKey === key
               const isPromptOpen = regenPromptKey === key
+              const field = fieldsByKey.get(key)
+              const label = field?.label ?? humanizeSectionKey(key)
+              const rawContent = sections[key] ?? ""
+              const isPlaceholder = isFieldPlaceholderSection(rawContent)
+              const evidences = field?.evidences ?? []
+              const shownEvidence =
+                openEvidence?.key === key ? openEvidence.evidence : null
               return (
-                <article key={key} className="extracted-field-card">
+                <article
+                  key={key}
+                  className={
+                    field ? fieldCardClassName(field) : "extracted-field-card"
+                  }
+                  data-field-status={field?.status}
+                >
                   <div className="extracted-field-card__header">
-                    <strong>{humanizeSectionKey(key)}</strong>
+                    <div>
+                      <strong>{label}</strong>
+                      {field && (
+                        <>
+                          {" "}
+                          <small className="muted">({field.format})</small>
+                        </>
+                      )}
+                    </div>
+                    {field && <FieldStatusPills field={field} />}
                     {isEditable && (
                       <Button
                         variant="secondary"
@@ -538,7 +592,7 @@ export function DocumentEditorPanel({
                   {isPromptOpen && isEditable && (
                     <div className="document-regen-box">
                       <Field
-                        label={`Instrução opcional para regenerar "${humanizeSectionKey(key)}"`}
+                        label={`Instrução opcional para regenerar "${label}"`}
                         optional
                         placeholder="Ex.: Deixe o texto mais objetivo e destaque os prazos."
                         value={regenInstruction}
@@ -567,12 +621,26 @@ export function DocumentEditorPanel({
                     </div>
                   )}
 
+                  {field?.ambiguityNote && (
+                    <small className="field__error">
+                      {field.ambiguityNote}
+                    </small>
+                  )}
+                  {!field?.ambiguityNote &&
+                    field?.status === "Pendente" &&
+                    field.missingNote && (
+                      <small className="muted">{field.missingNote}</small>
+                    )}
+
                   <textarea
                     className="input textarea"
-                    aria-label={`Conteúdo da seção ${humanizeSectionKey(key)}`}
-                    rows={4}
+                    aria-label={`Conteúdo da seção ${label}`}
+                    rows={field?.format === "Data" ? 2 : 4}
                     readOnly={!isEditable}
-                    value={sections[key] ?? ""}
+                    placeholder={
+                      field ? fieldValuePlaceholder(field) : undefined
+                    }
+                    value={isPlaceholder ? "" : rawContent}
                     onChange={(event) => {
                       const nextValue = event.target.value
                       setSections((current) => ({
@@ -582,6 +650,46 @@ export function DocumentEditorPanel({
                       setError("")
                     }}
                   />
+
+                  {field && (
+                    <div className="extracted-field-card__footer">
+                      {evidences.length > 0 ? (
+                        <div className="extracted-field-card__badges">
+                          {evidences.map((ev, index) => (
+                            <button
+                              key={`${ev.segmentId}-${index}`}
+                              type="button"
+                              className="transcript-segment__timestamp"
+                              aria-expanded={shownEvidence === ev}
+                              onClick={() =>
+                                setOpenEvidence(
+                                  shownEvidence === ev
+                                    ? null
+                                    : { key, evidence: ev },
+                                )
+                              }
+                            >
+                              <Icon name="play" size={13} />
+                              <span>
+                                Ver evidência ({ev.startTime} · {ev.speaker})
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <small className="muted">
+                          {field.status === "Preenchido"
+                            ? "Preenchido manualmente"
+                            : "Sem evidência automática nas transcrições selecionadas"}
+                        </small>
+                      )}
+                    </div>
+                  )}
+                  {shownEvidence && (
+                    <blockquote className="evidence-quote">
+                      &ldquo;{shownEvidence.excerpt}&rdquo;
+                    </blockquote>
+                  )}
                 </article>
               )
             })

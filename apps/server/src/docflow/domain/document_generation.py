@@ -1,11 +1,24 @@
 from __future__ import annotations
 
+import re
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 GeneratedFieldStatus = Literal["FILLED", "PENDING", "AMBIGUOUS"]
+
+# Seções não podem ficar vazias: um campo sem valor guarda na seção um marcador
+# `[PENDING: motivo]`. Ele é interno e nunca deve aparecer para o usuário nem na exportação.
+_FIELD_PLACEHOLDER = re.compile(r"\A\[(?:PENDING|AMBIGUOUS):.*\]\Z", re.DOTALL)
+
+
+def field_placeholder_section(status: str, reason: str) -> str:
+    return f"[{status}: {reason}]"
+
+
+def is_field_placeholder_section(content: str) -> bool:
+    return _FIELD_PLACEHOLDER.fullmatch(content.strip()) is not None
 
 
 class GeneratedEvidenceReference(BaseModel):

@@ -17,7 +17,10 @@ from docx.opc.exceptions import PackageNotFoundError
 from jinja2 import Environment, StrictUndefined
 from jinja2.exceptions import TemplateError
 
+from docflow.domain.document_generation import is_field_placeholder_section
+
 _DOCX_PLACEHOLDER = re.compile(r"{{\s*([A-Za-z_][A-Za-z0-9_]*)\s*}}")
+_LIST_BULLET = re.compile(r"^\s*[-•*]\s*")
 _MAX_LIBREOFFICE_TIMEOUT_SECONDS = 300
 
 
@@ -33,17 +36,66 @@ def _display_value(value: Any) -> str:
     return str(value)
 
 
+class FieldList(list[str]):
+    """Lista de um campo do modelo: iterável no `{% for %}`, legível em `{{ campo }}`."""
+
+    def __str__(self) -> str:
+        return ", ".join(self)
+
+
+def _split_list_section(content: str) -> FieldList:
+    return FieldList(
+        item
+        for item in (_LIST_BULLET.sub("", line).strip() for line in content.splitlines())
+        if item
+    )
+
+
 def _render_context(
     *,
     title: str,
     sections: dict[str, str],
     extracted_fields: dict[str, Any],
+    fields_schema: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    context: dict[str, Any] = dict(sections)
+    """Monta o contexto dos modelos a partir do conteúdo editado do documento.
+
+    As seções são a fonte da verdade (refletem as edições do usuário); campos do
+    tipo lista continuam listas, para que `{% for %}` e `join` iterem itens e não
+    caracteres. Marcadores internos de campo pendente viram valores vazios.
+    """
+    list_keys = {
+        str(field.get("key")) for field in fields_schema or [] if field.get("type") == "list"
+    }
     for key, field in extracted_fields.items():
         value = field.get("value") if isinstance(field, dict) else field
-        if value is not None:
-            context[key] = _display_value(value)
+        if isinstance(value, list):
+            list_keys.add(key)
+
+    context: dict[str, Any] = {}
+    for key, content in sections.items():
+        if is_field_placeholder_section(content):
+            context[key] = FieldList() if key in list_keys else ""
+        elif key in list_keys:
+            context[key] = _split_list_section(content)
+        else:
+            context[key] = content
+
+    for key, field in extracted_fields.items():
+        if key in context:
+            continue
+        value = field.get("value") if isinstance(field, dict) else field
+        if value is None:
+            context[key] = FieldList() if key in list_keys else ""
+        elif isinstance(value, list):
+            context[key] = FieldList(str(item) for item in value)
+        else:
+            context[key] = str(value)
+
+    for field in fields_schema or []:
+        key = str(field.get("key"))
+        context.setdefault(key, FieldList() if key in list_keys else "")
+
     context["title"] = title
     return context
 
@@ -51,25 +103,25 @@ def _render_context(
 def _fallback_html(
     title: str,
     sections: dict[str, str],
-    extracted_fields: dict[str, Any],
+    context: dict[str, Any],
+    labels: dict[str, str],
 ) -> str:
     parts = [
         "<!doctype html><html><head><meta charset=\"utf-8\"></head><body>",
         f"<h1>{html.escape(title)}</h1>",
     ]
-    for key, content in sections.items():
-        label = html.escape(key.replace("_", " ").capitalize())
-        paragraphs = "<br>".join(html.escape(line) for line in content.splitlines())
-        parts.append(f"<h2>{label}</h2><p>{paragraphs}</p>")
-    for key, field in extracted_fields.items():
-        if key in sections:
+    keys = list(sections) + [key for key in context if key not in sections and key != "title"]
+    for key in keys:
+        value = context.get(key)
+        if not value:
             continue
-        value = field.get("value") if isinstance(field, dict) else field
-        if value is None:
-            continue
-        label = html.escape(key.replace("_", " ").capitalize())
-        paragraphs = html.escape(_display_value(value)).replace("\n", "<br>")
-        parts.append(f"<h2>{label}</h2><p>{paragraphs}</p>")
+        label = html.escape(labels.get(key) or key.replace("_", " ").capitalize())
+        if isinstance(value, list):
+            items = "".join(f"<li>{html.escape(str(item))}</li>" for item in value)
+            parts.append(f"<h2>{label}</h2><ul>{items}</ul>")
+        else:
+            paragraphs = "<br>".join(html.escape(line) for line in str(value).splitlines())
+            parts.append(f"<h2>{label}</h2><p>{paragraphs}</p>")
     parts.append("</body></html>")
     return "".join(parts)
 
@@ -199,6 +251,7 @@ def render_document_export(
     sections: dict[str, str],
     extracted_fields: dict[str, Any],
     template_format: str | None,
+    fields_schema: list[dict[str, Any]] | None = None,
     template_content: bytes | None,
     export_format: str,
     libreoffice_binary: str = "soffice",
@@ -213,6 +266,7 @@ def render_document_export(
         title=title,
         sections=sections,
         extracted_fields=extracted_fields,
+        fields_schema=fields_schema,
     )
     if template_format == "DOCX":
         if template_content is None:
@@ -222,7 +276,11 @@ def render_document_export(
         if template_format not in {None, "HTML"}:
             raise DocumentExportRenderError("Formato de modelo não suportado")
         if template_content is None:
-            rendered_html = _fallback_html(title, sections, extracted_fields)
+            labels = {
+                str(field.get("key")): str(field.get("label") or "")
+                for field in fields_schema or []
+            }
+            rendered_html = _fallback_html(title, sections, context, labels)
         else:
             environment = Environment(autoescape=True, undefined=StrictUndefined)
             try:

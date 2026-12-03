@@ -6,7 +6,13 @@ import type {
   DocumentVersionSummary,
 } from "@/lib/api-schema.gen"
 import { useQuery, useQueryClient } from "@/lib/query"
-import type { DocumentItem, Page, User } from "@/lib/types"
+import type {
+  DocumentItem,
+  Page,
+  TemplateField,
+  TemplateFieldFormat,
+  User,
+} from "@/lib/types"
 import {
   DocumentEditorPanel,
   type DocumentDiffData,
@@ -18,6 +24,7 @@ import {
 } from "./DocumentEditorPanel"
 import { DocumentsPage } from "./DocumentsPage"
 import { exportDocumentViaApi, findPendingFieldLabels } from "./document-export"
+import { mapApiExtractedFields } from "./document-generation"
 import {
   type DocumentExportFormat,
   NOTIFICATION_FAILED_WARNING,
@@ -38,7 +45,26 @@ import {
 
 const EMPTY_DOCUMENTS: DocumentItem[] = []
 
+const API_FIELD_FORMATS: Record<string, TemplateFieldFormat> = {
+  text: "Texto",
+  date: "Data",
+  list: "Lista",
+}
+
 function mapDetailToEditable(detail: DocumentDetail): EditableDocumentData {
+  const templateFields: TemplateField[] = (detail.template_fields ?? []).map(
+    (field) => ({
+      id: field.key,
+      key: field.key,
+      label: field.label,
+      format: API_FIELD_FORMATS[field.type] ?? "Texto",
+      required: field.required,
+    }),
+  )
+  const fields =
+    templateFields.length > 0
+      ? mapApiExtractedFields(detail, templateFields, {})
+      : []
   return {
     id: detail.id,
     title: detail.title,
@@ -46,9 +72,20 @@ function mapDetailToEditable(detail: DocumentDetail): EditableDocumentData {
     versionNumber: detail.current_version_number,
     sections: detail.current_version.sections ?? {},
     updatedAt: detail.updated_at,
-    pendingRequiredFields: findPendingFieldLabels(
-      detail.current_version.extracted_fields as Record<string, unknown>,
-    ),
+    fields,
+    // Com o esquema do modelo, só obrigatórios bloqueiam o envio (mesma regra da API).
+    pendingRequiredFields:
+      fields.length > 0
+        ? fields
+            .filter(
+              (field) =>
+                field.required &&
+                (field.status === "Pendente" || field.status === "Ambíguo"),
+            )
+            .map((field) => field.label)
+        : findPendingFieldLabels(
+            detail.current_version.extracted_fields as Record<string, unknown>,
+          ),
   }
 }
 

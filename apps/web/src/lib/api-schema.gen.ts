@@ -153,6 +153,7 @@ export interface components {
       updated_at: string
       institution_id: string
       current_version: components["schemas"]["DocumentVersionResponse"]
+      template_fields?: components["schemas"]["DocumentTemplateField"][]
     }
     DocumentDiffResponse: {
       document_id: string
@@ -236,6 +237,12 @@ export interface components {
       expected_version_number: number
     }
     DocumentStatus: "DRAFT" | "IN_VALIDATION" | "APPROVED" | "RETURNED"
+    DocumentTemplateField: {
+      key: string
+      label: string
+      type: "text" | "date" | "list"
+      required: boolean
+    }
     DocumentVersionListResponse: {
       document_id: string
       current_version_number: number
@@ -2880,6 +2887,7 @@ export type DocumentReviewRequest = components["schemas"]["DocumentReviewRequest
 export type DocumentReviewResponse = components["schemas"]["DocumentReviewResponse"]
 export type DocumentStateChangeRequest = components["schemas"]["DocumentStateChangeRequest"]
 export type DocumentStatus = components["schemas"]["DocumentStatus"]
+export type DocumentTemplateField = components["schemas"]["DocumentTemplateField"]
 export type DocumentVersionListResponse = components["schemas"]["DocumentVersionListResponse"]
 export type DocumentVersionResponse = components["schemas"]["DocumentVersionResponse"]
 export type DocumentVersionSummary = components["schemas"]["DocumentVersionSummary"]
