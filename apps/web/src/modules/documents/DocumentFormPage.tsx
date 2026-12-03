@@ -28,6 +28,12 @@ import {
   describeDocumentApiError,
   isSavedButNotificationFailed,
 } from "./documents-api"
+import {
+  FieldStatusPills,
+  fieldCardClassName,
+  fieldNeedsAttention,
+  fieldValuePlaceholder,
+} from "./FieldStatusPills"
 
 type WizardStep = 1 | 2 | 3 | 4
 
@@ -113,6 +119,8 @@ export function DocumentFormPage({
   const [persistedTitle, setPersistedTitle] = useState("")
   const [extraContext, setExtraContext] = useState("")
   const [extractedFields, setExtractedFields] = useState<ExtractedField[]>([])
+  // Valores como estão no servidor: o que difere deles foi digitado e ainda não salvo.
+  const savedFieldValuesRef = useRef<Record<string, string>>({})
   const [activeEvidence, setActiveEvidence] = useState<FieldEvidence | null>(
     null,
   )
@@ -174,6 +182,9 @@ export function DocumentFormPage({
     setTitle(loaded.title)
     setPersistedTitle(loaded.title)
     setExtractedFields(loaded.fields)
+    savedFieldValuesRef.current = Object.fromEntries(
+      loaded.fields.map((field) => [field.key, field.value]),
+    )
     const firstEvidence =
       loaded.fields.find((field) => field.evidence)?.evidence ?? null
     setActiveEvidence(firstEvidence)
@@ -355,17 +366,76 @@ export function DocumentFormPage({
     )
   }
 
-  const pendingOrAmbiguousCount = extractedFields.filter(
-    (field) => field.status === "Pendente" || field.status === "Ambíguo",
-  ).length
+  const pendingOrAmbiguousCount =
+    extractedFields.filter(fieldNeedsAttention).length
+
+  const hasUnsavedValue = (field: ExtractedField) =>
+    isApiMode &&
+    fieldNeedsAttention(field) &&
+    field.value.trim() !== "" &&
+    field.value !== (savedFieldValuesRef.current[field.key] ?? "")
 
   const blockingRequiredFields = extractedFields.filter(
     (field) =>
       field.required &&
-      (field.status === "Pendente" ||
-        field.status === "Ambíguo" ||
+      ((fieldNeedsAttention(field) && !hasUnsavedValue(field)) ||
         !field.value.trim()),
   )
+
+  /**
+   * Grava os valores digitados em campos pendentes/ambíguos que o usuário não
+   * salvou um a um: sem isso, "Salvar rascunho" descartava o que foi preenchido.
+   */
+  const persistUnsavedFields = async (
+    handlers: DocumentWizardApiHandlers,
+    documentId: string,
+    template: Template,
+    startVersion: number,
+  ): Promise<number> => {
+    const unsaved = extractedFields.filter(hasUnsavedValue)
+    let version = startVersion
+    let latest: LoadedApiGeneratedDocument | null = null
+    const savedKeys = new Set<string>()
+    try {
+      for (const field of unsaved) {
+        try {
+          latest = await handlers.completeField(
+            documentId,
+            field.key,
+            version,
+            serializeFieldValueForApi(field, field.value),
+            template,
+          )
+        } catch (fieldError) {
+          throw new Error(
+            `${field.label}: ${describeDocumentApiError(fieldError)}`,
+          )
+        }
+        version = latest.versionNumber
+        savedKeys.add(field.key)
+      }
+    } finally {
+      if (latest) {
+        const typedValues = new Map(
+          unsaved
+            .filter((field) => !savedKeys.has(field.key))
+            .map((field) => [field.key, field.value]),
+        )
+        const loaded = latest
+        applyLoadedApiDocument(loaded)
+        if (typedValues.size > 0) {
+          setExtractedFields(
+            loaded.fields.map((field) =>
+              typedValues.has(field.key)
+                ? { ...field, value: typedValues.get(field.key) ?? field.value }
+                : field,
+            ),
+          )
+        }
+      }
+    }
+    return version
+  }
 
   const handleSaveDocument = async (status: DocumentStatus) => {
     if (!selectedTemplate) return
@@ -395,6 +465,22 @@ export function DocumentFormPage({
           )
           setDocumentVersionNumber(currentVersion)
           setPersistedTitle(trimmedTitle)
+        }
+        try {
+          currentVersion = await persistUnsavedFields(
+            apiHandlers,
+            generatedDocumentId,
+            selectedTemplate,
+            currentVersion,
+          )
+        } catch (fieldError) {
+          // Os campos já gravados foram aplicados; mantém os demais valores digitados.
+          setError(
+            fieldError instanceof Error
+              ? fieldError.message
+              : describeDocumentApiError(fieldError),
+          )
+          return
         }
         if (status === "Em validação") {
           await apiHandlers.submitForValidation(
@@ -737,8 +823,7 @@ export function DocumentFormPage({
 
             <div className="extracted-fields-list">
               {extractedFields.map((field) => {
-                const needsAttention =
-                  field.status === "Pendente" || field.status === "Ambíguo"
+                const needsAttention = fieldNeedsAttention(field)
                 const evidences =
                   field.evidences && field.evidences.length > 0
                     ? field.evidences
@@ -746,21 +831,12 @@ export function DocumentFormPage({
                       ? [field.evidence]
                       : []
                 const isSavingField = savingFieldKey === field.key
-                const placeholder =
-                  field.format === "Data"
-                    ? "Informe a data (AAAA-MM-DD ou DD/MM/AAAA)..."
-                    : field.format === "Lista"
-                      ? "Informe um item por linha..."
-                      : field.status === "Pendente"
-                        ? "Não encontrado nas transcrições — informe o valor manualmente..."
-                        : "Revise ou edite o valor extraído..."
+                const placeholder = fieldValuePlaceholder(field)
 
                 return (
                   <article
                     key={field.key}
-                    className={`extracted-field-card ${
-                      needsAttention ? "extracted-field-card--attention" : ""
-                    }`.trim()}
+                    className={fieldCardClassName(field)}
                     data-field-status={field.status}
                   >
                     <div className="extracted-field-card__header">
@@ -768,25 +844,7 @@ export function DocumentFormPage({
                         <strong>{field.label}</strong>{" "}
                         <small className="muted">({field.format})</small>
                       </div>
-                      <div className="extracted-field-card__badges">
-                        <span className="status-pill">
-                          {field.required ? "Obrigatório" : "Opcional"}
-                        </span>
-                        <span
-                          className={`status-pill ${
-                            needsAttention
-                              ? "status-pill--warn"
-                              : "status-pill--ok"
-                          }`}
-                        >
-                          {field.status}
-                        </span>
-                        {typeof field.confidence === "number" && (
-                          <small className="muted">
-                            Confiança: {Math.round(field.confidence * 100)}%
-                          </small>
-                        )}
-                      </div>
+                      <FieldStatusPills field={field} />
                     </div>
 
                     {field.ambiguityNote && (
@@ -876,7 +934,8 @@ export function DocumentFormPage({
                 Voltar
               </Button>
               <Button
-                variant="secondary"
+                variant="accent"
+                icon="check"
                 disabled={submittingAction !== null}
                 onClick={() => handleSaveDocument("Rascunho")}
               >

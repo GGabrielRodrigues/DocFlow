@@ -28,7 +28,7 @@ export function SkipLink({
 
 export interface ButtonProps {
   children: ReactNode
-  variant?: "primary" | "secondary" | "ghost" | "danger"
+  variant?: "primary" | "secondary" | "accent" | "ghost" | "danger"
   icon?: IconName
   type?: "button" | "submit"
   onClick?: () => void
