@@ -34,8 +34,8 @@ Os arquivos dentro de cada camada seguem as áreas do produto — `media.py`,
 
 ## Mesmo código, processos separados
 
-Em produção, a mesma imagem Docker roda em quatro contêineres, cada um com seus
-próprios limites de CPU e memória:
+Em produção, a mesma imagem Docker roda em quatro contêineres. Só o worker da fila
+`cpu` tem limite de memória (2 GB) e de CPU, para o FFmpeg não derrubar o servidor:
 
 ```mermaid
 flowchart TD

@@ -117,7 +117,7 @@ erDiagram
     int height
     boolean has_audio
     string validation_error
-    string storage_bucket "media-raw | media-processed"
+    string storage_bucket "media-raw"
     string storage_key
     string multipart_upload_id
     string status "UPLOADING | PROCESSING | READY | FAILED | CANCELED"

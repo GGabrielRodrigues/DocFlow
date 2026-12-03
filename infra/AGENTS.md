@@ -14,7 +14,7 @@ Este documento define as regras arquiteturais e convenções obrigatórias para 
      - `modules/web` (imagem de `apps/web/Dockerfile`)
      - `modules/server` (imagem única de `apps/server/Dockerfile`, instanciando o contêiner `docflow-api` e os contêineres `docflow-worker-io`, `docflow-worker-cpu` e `docflow-worker-ai` mudando apenas o `command`).
   3. **`tools`**: `pgadmin`, `portainer`, `sonarqube` e `mkdocs` (hub de documentação; config. do site em `tools/mkdocs/`, imagem publicada por `.github/workflows/deploy-docs.yml`).
-  4. **`observability`**: `grafana`, `grafana_loki` (storage S3 no Silo) e `grafana_alloy`.
+  4. **`observability`**: `grafana`, `grafana_loki` (storage S3 no Silo), `grafana_alloy` e `prometheus`.
 - **Provedores Obrigatórios**:
   - `kreuzwerker/docker` (`~> 3.0.1`): gerencia contêineres, imagens, volumes e redes diretamente no daemon Docker do servidor on-premise (`VM1-ubuntu-2204-cloud-init`). Inclui multiplexação SSH (`ControlMaster=auto`) em `ssh_opts`.
   - `infisical/infisical` (`~> 0.16.0`): busca segredos e configurações em tempo de execução via Universal Auth (`docflow-terraform`) nas pastas `/databases`, `/apps`, `/tools` e `/observability` do ambiente `prod`.
