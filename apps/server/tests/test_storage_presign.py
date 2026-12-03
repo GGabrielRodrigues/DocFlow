@@ -1,10 +1,11 @@
 from urllib.parse import parse_qs, urlparse
 
+import httpx
 import pytest
 from defusedxml.common import DefusedXmlException
 
 from docflow.core.config import Settings
-from docflow.infra.storage import S3ObjectStorage, attachment_disposition
+from docflow.infra.storage import S3ObjectStorage, StorageError, attachment_disposition
 
 
 def _storage() -> S3ObjectStorage:
@@ -80,3 +81,33 @@ def test_storage_rejects_xml_entities_from_remote_responses(
             key="tenant/media.mp4",
             content_type="video/mp4",
         )
+
+
+def _fake_s3_response(status: int, body: bytes):
+    def fake_request(method: str, url: str, **_: object) -> httpx.Response:
+        return httpx.Response(status, content=body, request=httpx.Request(method, url))
+
+    return fake_request
+
+
+def test_storage_error_carries_s3_error_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    body = (
+        b'<?xml version="1.0" encoding="UTF-8"?><Error><Code>SignatureDoesNotMatch</Code>'
+        b"<Message>The request signature we calculated does not match.</Message></Error>"
+    )
+    monkeypatch.setattr(httpx, "request", _fake_s3_response(403, body))
+
+    with pytest.raises(StorageError) as error:
+        _storage().create_multipart_upload(
+            bucket="media-raw", key="inst/media/video.mp4", content_type="video/mp4"
+        )
+
+    assert "403 SignatureDoesNotMatch" in str(error.value)
+    assert "does not match" in str(error.value)
+
+
+def test_storage_error_keeps_status_when_body_is_not_xml(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(httpx, "request", _fake_s3_response(502, b"Bad Gateway"))
+
+    with pytest.raises(StorageError, match=r"Falha na operação S3 \(502\)"):
+        _storage().head_object(bucket="media-raw", key="inst/media/video.mp4")
