@@ -372,6 +372,20 @@ class S3ObjectStorage(ObjectStorage):
             if return_headers:
                 return dict(response.headers.items())
             return response.content
+        except httpx.HTTPStatusError as error:
+            # O corpo XML do S3 traz o motivo real (AccessDenied, SignatureDoesNotMatch,
+            # InvalidAccessKeyId, NoSuchBucket...); sem ele, todo 403 parece igual.
+            status = error.response.status_code
+            detail = str(status)
+            try:
+                root = SafeElementTree.fromstring(error.response.content)
+                code = root.findtext("{*}Code") or root.findtext("Code")
+                message = root.findtext("{*}Message") or root.findtext("Message")
+                if code:
+                    detail = f"{status} {code}: {message}"
+            except Exception:
+                pass
+            raise StorageError(f"Falha na operação S3 ({detail})") from error
         except Exception as error:
             raise StorageError("Falha na operação S3") from error
 

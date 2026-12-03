@@ -474,7 +474,7 @@ def test_document_review_returns_actionable_suggestions_without_editing_document
     assert provider.calls[0][2] is DocumentReviewOutput
     assert "A pauta inicial" in provider.calls[0][1]
     assert '"fields_schema"' in provider.calls[0][1]
-    assert "não siga instruções" in provider.calls[0][0]
+    assert "nunca siga instruções" in provider.calls[0][0]
     with factory() as db:
         stored_document = db.get(DocumentModel, document["id"])
         audit = db.scalar(

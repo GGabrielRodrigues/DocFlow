@@ -84,8 +84,8 @@ Anonimizados, para uso como modelos padrão e conjunto de avaliação da IA.
 - [x] Conjunto inicial de avaliação da IA (*Golden Dataset* anonimizado para `WK-08`) com transcrições simuladas, evidências, pendências (`RN-08`), ambiguidade (`RF-19`) e teste contra *prompt injection* em `docs/modelos-documentos/evals/`
 
 ### DOC-15 · Guia de desenvolvimento local e runbook de operação `[M4][docs][M]`
-- [ ] Setup local em um comando
-- [ ] Runbook: deploy, rollback, rotação de segredos, restore de backup, incidentes comuns
+- [x] Setup local em um comando (`make setup`, `scripts/setup-local.sh` e `scripts/setup-local.ps1`) e guia completo documentado em `docs/guia-desenvolvimento-local.md`
+- [x] Runbook de operação em produção (deploy, rollback, rotação de segredos, backup/restore e playbooks de incidentes comuns) documentado em `docs/runbook-operacao.md`
 
 
 ### DOC-16 · Alinhar o contrato da API com a implementação `[M3][docs][chore][S]`
