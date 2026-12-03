@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import os
 import re
 import subprocess
 from io import BytesIO
@@ -132,7 +133,23 @@ def _convert_with_libreoffice(
 ) -> Path:
     profile = source.parent / f"lo-profile-{uuid4()}"
     output_path = source.with_suffix(f".{output_format}")
-    output_filter = "pdf:writer_pdf_Export" if output_format == "pdf" else "docx"
+    output_filter = (
+        "pdf:writer_pdf_Export"
+        if output_format == "pdf"
+        else "docx:Office Open XML Text"
+    )
+    cache_directory = source.parent / "cache"
+    config_directory = source.parent / "config"
+    cache_directory.mkdir(exist_ok=True)
+    config_directory.mkdir(exist_ok=True)
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "HOME": str(source.parent),
+            "XDG_CACHE_HOME": str(cache_directory),
+            "XDG_CONFIG_HOME": str(config_directory),
+        }
+    )
     try:
         result = subprocess.run(
             [
@@ -153,6 +170,7 @@ def _convert_with_libreoffice(
             check=False,
             text=True,
             timeout=timeout_seconds,
+            env=environment,
         )
     except FileNotFoundError as error:
         raise DocumentExportRenderError(
@@ -164,9 +182,13 @@ def _convert_with_libreoffice(
         ) from error
 
     if result.returncode != 0 or not output_path.is_file():
-        detail = (result.stderr or result.stdout).strip()
+        detail = "\n".join(
+            output.strip()
+            for output in (result.stdout, result.stderr)
+            if output.strip()
+        )
         raise DocumentExportRenderError(
-            f"LibreOffice falhou ao converter o documento: {detail[:1000]}"
+            f"LibreOffice falhou ao converter o documento: {detail[-1000:]}"
         )
     return output_path
 

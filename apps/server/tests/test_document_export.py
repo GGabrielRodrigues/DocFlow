@@ -82,11 +82,19 @@ def test_html_to_pdf_uses_escaped_context_and_libreoffice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     converted_sources: list[str] = []
+    conversion_filters: list[str] = []
 
     def fake_run(args: list[str], **kwargs: object) -> CompletedProcess[str]:
         source = Path(args[-1])
         converted_sources.append(source.read_text(encoding="utf-8"))
-        output_format = args[args.index("--convert-to") + 1].split(":")[0]
+        conversion_filter = args[args.index("--convert-to") + 1]
+        conversion_filters.append(conversion_filter)
+        environment = kwargs["env"]
+        assert isinstance(environment, dict)
+        assert environment["HOME"] == str(source.parent)
+        assert Path(environment["XDG_CACHE_HOME"]).is_dir()
+        assert Path(environment["XDG_CONFIG_HOME"]).is_dir()
+        output_format = conversion_filter.split(":")[0]
         source.with_suffix(f".{output_format}").write_bytes(
             b"%PDF-1.7" if output_format == "pdf" else b"fake docx"
         )
@@ -107,6 +115,10 @@ def test_html_to_pdf_uses_escaped_context_and_libreoffice(
     assert len(converted_sources) == 2
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in converted_sources[0]
     assert "<p>Joana</p>" in converted_sources[0]
+    assert conversion_filters == [
+        "docx:Office Open XML Text",
+        "pdf:writer_pdf_Export",
+    ]
 
 
 def test_fallback_html_renders_docx_without_template(
@@ -134,6 +146,34 @@ def test_fallback_html_renders_docx_without_template(
     assert rendered == b"PK-fallback-docx"
     assert "<h1>Ofício 01</h1>" in captured_html[0]
     assert "Secretaria de Obras" in captured_html[0]
+
+
+def test_libreoffice_failure_keeps_final_stderr_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_run(args: list[str], **kwargs: object) -> CompletedProcess[str]:
+        return CompletedProcess(
+            args=args,
+            returncode=1,
+            stdout="",
+            stderr=("Fontconfig warning\n" * 100)
+            + "Error: no export filter for document.docx found",
+        )
+
+    monkeypatch.setattr("docflow.tasks.document_export.subprocess.run", fake_run)
+
+    with pytest.raises(
+        DocumentExportRenderError,
+        match="Error: no export filter for document.docx found",
+    ):
+        render_document_export(
+            title="Ata",
+            sections={},
+            extracted_fields={},
+            template_format=None,
+            template_content=None,
+            export_format="DOCX",
+        )
 
 
 def test_missing_docx_field_fails_instead_of_exporting_an_incomplete_document() -> None:
