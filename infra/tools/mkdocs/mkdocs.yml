@@ -34,6 +34,7 @@ nav:
   - Desenvolvimento:
       - Ambiente local: docs/guia-desenvolvimento-local.md
       - Como contribuir: CONTRIBUTING.md
+      - Como escrever documentação: docs/guia-de-estilo-documentacao.md
       - Contrato da API: contracts/docs/contrato-api.md
       - Frontend: apps/web/docs/arquitetura-frontend.md
       - Backend: apps/server/README.md
@@ -120,6 +121,8 @@ plugins:
 
 markdown_extensions:
   - admonition
+  # Alertas no formato do GitHub (> [!NOTE]): legíveis no GitHub e no hub.
+  - github-callouts
   - attr_list
   - def_list
   - footnotes

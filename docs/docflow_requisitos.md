@@ -1,8 +1,16 @@
-# DocFlow — Documento de Requisitos (v0.2)
+# Requisitos
 
-> Base: análise de público fornecida + protótipo atual (React/Vite, SaaS multi-instituição, perfis Administrador/Funcionário, fluxo Rascunho → Em validação → Aprovado/Devolvido, trilha de auditoria, modelos Ata/Ofício/Prestação de contas).
+Os requisitos do DocFlow (versão 0.2): visão, funcionalidades, requisitos funcionais e
+não funcionais, regras de negócio e a ligação de cada requisito com as issues. Este é
+o documento que define os IDs `RF-`, `RNF-` e `RN-` citados no restante da
+documentação.
 
-## 1. Visão
+> [!NOTE]
+> A primeira versão partiu da análise de público e do protótipo da interface. Quando o
+> comportamento implementado diverge do texto, a divergência é decidida aqui e
+> registrada no pull request.
+
+## Visão
 
 Plataforma **SaaS multi-instituição** de automação inteligente de documentos administrativos: transforma reuniões gravadas (vídeo/áudio de até 2h30 em português) em transcrições com identificação de falantes via provedores de IA em nuvem e preenche documentos institucionais padronizados, sempre com **revisão e aprovação humana**.
 
@@ -17,7 +25,7 @@ Plataforma **SaaS multi-instituição** de automação inteligente de documentos
 | Diretor / gestor | Padronizar processos, gerenciar equipe e acompanhar produção | Administrador |
 | Responsável de TI | Segurança, LGPD, governança e auditoria da instituição | Administrador |
 
-## 2. Funcionalidades essenciais
+## Funcionalidades essenciais
 
 **MVP (SaaS Multi-instituição)**
 1. Cadastro de instituição, usuários e perfis (`Administrador` e `Funcionário`, em modelo multi-tenant).
@@ -25,37 +33,37 @@ Plataforma **SaaS multi-instituição** de automação inteligente de documentos
 3. Transcrição em português (pt-BR) via nuvem com separação de falantes (diarização) e edição/renomeação dos falantes.
 4. Compressão ilimitada de vídeos.
 5. Biblioteca de modelos de documento por instituição.
-6. Geração de documento (ata, ofício, prestação de contas) a partir da transcrição via IA em nuvem, com extração de campos.
+6. Geração de documento (ata, ofício, memorando, prestação de contas) a partir da transcrição via IA em nuvem, com extração de campos.
 7. Detecção de campos ausentes/inconsistentes.
-8. Editor de revisão + fluxo de validação/aprovação (realizado pelo próprio solicitante do documento, seja Administrador ou Funcionário).
+8. Editor de revisão + fluxo de validação/aprovação por outro usuário da instituição (a autoaprovação pode ser habilitada pelo Administrador).
 9. Exportação (DOCX/PDF).
 10. Histórico de versões e trilha de auditoria.
 
-**Fora do escopo do MVP (Pós-MVP):** suporte a outros idiomas além de português, execução de modelos de IA locais/próprios, geração de múltiplos documentos a partir de uma reunião, upload de modelos próprios com detecção automática de campos por IA, geração em lote, assinatura digital e integração com sistemas de processo (ex.: SEI e similares), busca semântica, memorandos/relatórios/planos de ação, SSO.
+**Fora do escopo do MVP (Pós-MVP):** suporte a outros idiomas além de português, execução de modelos de IA locais/próprios, geração de múltiplos documentos a partir de uma reunião, upload de modelos próprios com detecção automática de campos por IA, geração em lote, assinatura digital e integração com sistemas de processo (ex.: SEI e similares), busca semântica, relatórios e planos de ação, SSO.
 
-## 3. Requisitos Funcionais
+## Requisitos funcionais
 
-### 3.1 Conta, instituição e acesso
+### Conta, instituição e acesso
 - **RF-01** Cadastrar instituição (nome, tipo, CNPJ, contato, endereço) e seu primeiro administrador.
 - **RF-02** Autenticar usuários (e-mail/senha; recuperação de senha; MFA desejável).
 - **RF-03** Administrador gerencia usuários (criar, editar, inativar, definir perfil entre `Administrador` e `Funcionário`).
 - **RF-04** Controle de acesso por perfil (`Administrador` e `Funcionário`) e por instituição (SaaS multi-tenant).
 
-### 3.2 Mídia
+### Mídia
 - **RF-05** Enviar arquivos de vídeo/áudio de até 10 GB e duração máxima de 2h30 (150 minutos), com upload em partes, retomável e barra de progresso.
 - **RF-06** Validar formato (MP4, MKV, MOV, WebM, MP3, WAV, M4A…), tamanho (≤ 10 GB), duração (≤ 2h30) e integridade antes de processar.
 - **RF-07** Listar, pré-visualizar, baixar e excluir mídias da instituição.
 - **RF-08** Comprimir vídeo de forma ilimitada com perfis predefinidos (ex.: "Reunião – leve", "Alta qualidade", "Somente áudio") e mostrar tamanho antes/depois.
 - **RF-09** Processamento assíncrono com status (na fila, processando, concluído, falhou), notificação ao concluir e possibilidade de cancelar/reprocessar.
 
-### 3.3 Transcrição
+### Transcrição
 - **RF-10** Transcrever áudio/vídeo em português (pt-BR) com marcação de tempo utilizando provedor de IA em nuvem.
 - **RF-11** Separar a fala por pessoa (Falante 1, 2…) e permitir renomear falantes por nomes reais, propagando a mudança.
 - **RF-12** Editor de transcrição sincronizado com o player (clicar no trecho → pula no vídeo; corrigir texto e falante).
 - **RF-13** Exportar transcrição (TXT, DOCX, SRT/VTT).
 - **RF-14** Informar o usuário sobre qualidade (ex.: trechos de baixa confiança destacados).
 
-### 3.4 Modelos e documentos
+### Modelos e documentos
 - **RF-15** Biblioteca de modelos por instituição (criar, editar, versionar, ativar/desativar), com categorias, campos e regras de preenchimento (obrigatório, formato).
 - **RF-16** Modelos padrão do sistema (ata, ofício, memorando, prestação de contas) disponíveis a todas as instituições.
 - **RF-17** Importar modelo (DOCX) e identificar campos a preencher (pós-MVP para detecção por IA).
@@ -66,19 +74,19 @@ Plataforma **SaaS multi-instituição** de automação inteligente de documentos
 - **RF-22** Revisão automática: inconsistências, ortografia, divergência com o modelo.
 - **RF-23** Exportar em DOCX e PDF.
 
-### 3.5 Fluxo de validação e rastreabilidade
+### Fluxo de validação e rastreabilidade
 - **RF-24** Estados do documento: Rascunho → Em validação → Aprovado / Devolvido (com justificativa).
-- **RF-25** Encaminhar o documento para validação, permitindo que a própria pessoa que solicitou a sua geração (seja `Administrador` ou `Funcionário`) realize a validação/aprovação.
+- **RF-25** Encaminhar o documento para validação por outro usuário ativo da instituição (`Administrador` ou `Funcionário`); a validação pelo próprio autor depende da política de autoaprovação (RN-07).
 - **RF-26** Histórico de versões com comparação (diff) e restauração.
 - **RF-27** Trilha de auditoria (quem, o quê, quando) para login, upload, geração, edição, aprovação, exportação e exclusão; consultável pelo administrador.
 - **RF-28** Dashboard: documentos por status, mídias em processamento, atividades recentes.
 - **RF-29** Busca e filtros de documentos, mídias e transcrições.
 
-### 3.6 Privacidade
+### Privacidade
 - **RF-30** Excluir mídia/transcrição sob demanda e por política de retenção configurável.
 - **RF-31** Exportar/excluir dados pessoais de um titular mediante solicitação (LGPD).
 
-## 4. Requisitos Não Funcionais
+## Requisitos não funcionais
 
 | ID | Categoria | Requisito |
 |---|---|---|
@@ -96,11 +104,11 @@ Plataforma **SaaS multi-instituição** de automação inteligente de documentos
 | RNF-12 | Confiabilidade da IA | Saída estruturada validada por esquema; avaliação periódica com conjunto de testes (WER, DER, fidelidade de campos). |
 | RNF-13 | Observabilidade | Logs estruturados, métricas, rastreamento por job, alertas de falha e custo de IA por instituição. |
 | RNF-14 | Manutenibilidade | Código com testes automatizados (TDD no domínio), CI, módulos desacoplados. |
-| RNF-15 | Portabilidade | Execução via contêineres (Docker Compose em dev e produção, provisionamento com Terraform). |
+| RNF-15 | Portabilidade | Execução via contêineres (Docker Compose em desenvolvimento; Terraform em produção). |
 | RNF-16 | Custo | Controle de uso/cotas por instituição para horas de transcrição, tokens de IA e armazenamento (compressão de vídeo ilimitada no MVP). |
 | RNF-17 | Compatibilidade | Navegadores modernos (Chrome, Edge, Firefox, Safari — últimas 2 versões). |
 
-## 5. Regras de Negócio
+## Regras de negócio
 
 - **RN-01** Todo dado pertence a uma instituição; usuário só acessa dados da sua instituição (SaaS multi-instituição).
 - **RN-02** Cada instituição tem ao menos um Administrador ativo; o último administrador não pode ser inativado/removido.
@@ -121,9 +129,9 @@ Plataforma **SaaS multi-instituição** de automação inteligente de documentos
 - **RN-17** Falantes são identificados como "Falante N" até serem renomeados por um humano; o sistema não infere identidade real por voz.
 - **RN-18** Compressão é ilimitada por instituição no MVP e nunca sobrescreve o original sem confirmação; a versão comprimida é sempre salva como um novo arquivo.
 
-## 6. Matriz de Rastreabilidade Inicial (Requisito → Issue)
+## Matriz de rastreabilidade
 
-### 6.1 Requisitos Funcionais (RF)
+### Requisitos funcionais
 
 | Requisito | Descrição resumida | Issues relacionadas |
 |---|---|---|
@@ -142,7 +150,7 @@ Plataforma **SaaS multi-instituição** de automação inteligente de documentos
 | **RF-13** | Exportação da transcrição (TXT, DOCX, SRT/VTT) | `BE-11`, `FE-09` |
 | **RF-14** | Destaque de trechos de baixa confiança na transcrição | `BE-11`, `WK-03`, `FE-09` |
 | **RF-15** | Biblioteca de modelos por instituição com versionamento | `BE-13`, `FE-11` |
-| **RF-16** | Modelos padrão do sistema (ata, ofício, prestação de contas) | `DOC-14`, `BE-13`, `FE-11` |
+| **RF-16** | Modelos padrão do sistema (ata, ofício, memorando, prestação de contas) | `DOC-14`, `BE-13`, `FE-11` |
 | **RF-17** | Importação de modelo DOCX (detecção por IA no pós-MVP) | `BE-13`, `FE-11` |
 | **RF-18** | Geração de documento via IA a partir de transcrições | `BE-14`, `WK-05`, `WK-06`, `FE-12` |
 | **RF-19** | Detecção de campos pendentes/ambíguos sem alucinação | `BE-14`, `WK-06`, `FE-12` |
@@ -151,7 +159,7 @@ Plataforma **SaaS multi-instituição** de automação inteligente de documentos
 | **RF-22** | Revisão automática de inconsistências e ortografia | `BE-17`, `WK-07`, `FE-13` |
 | **RF-23** | Exportação de documentos em DOCX e PDF | `BE-18`, `WK-10`, `FE-14` |
 | **RF-24** | Máquina de estados do documento (Rascunho → Validação → Aprovado/Devolvido) | `DOC-10`, `BE-16`, `FE-14` |
-| **RF-25** | Envio para validação e aprovação pelo solicitante | `BE-16`, `BE-24`, `FE-14` |
+| **RF-25** | Envio para validação e aprovação por outro usuário | `BE-16`, `BE-24`, `FE-14` |
 | **RF-26** | Histórico de versões de documentos com diff e restauração | `BE-15`, `FE-13` |
 | **RF-27** | Trilha de auditoria consultável pelo administrador | `BE-07`, `FE-15` |
 | **RF-28** | Dashboard com indicadores e atividades recentes | `BE-19`, `FE-15` |
@@ -159,7 +167,7 @@ Plataforma **SaaS multi-instituição** de automação inteligente de documentos
 | **RF-30** | Exclusão de mídia/transcrição sob demanda e por retenção | `BE-21`, `WK-11`, `FE-16` |
 | **RF-31** | Exportação e exclusão de dados de titulares (LGPD) | `DOC-12`, `BE-21`, `FE-16` |
 
-### 6.2 Requisitos Não Funcionais (RNF) e Regras de Negócio (RN)
+### Requisitos não funcionais e regras de negócio
 
 | ID | Escopo | Issues relacionadas |
 |---|---|---|
@@ -176,7 +184,7 @@ Plataforma **SaaS multi-instituição** de automação inteligente de documentos
 | **RNF-15** | Contêineres e IaC (Docker Compose, Terraform, Infisical) | `DOC-07`, `INF-01` a `INF-12`, `INF-16` |
 | **RNF-16, RN-16, RN-18** | Cotas de transcrição/IA/storage e compressão ilimitada | `INF-18`, `BE-20`, `WK-09`, `WK-11`, `FE-10`, `FE-16` |
 | **RN-02, RN-03, RN-04** | Regras de administradores, perfis e inativação de usuários | `BE-04`, `BE-05`, `BE-06`, `FE-05` |
-| **RN-06, RN-07, RN-08, RN-09, RN-10** | Ciclo de vida do documento, validação pelo solicitante e evidências | `BE-14`, `BE-15`, `BE-16`, `WK-06`, `FE-12`, `FE-13`, `FE-14` |
+| **RN-06, RN-07, RN-08, RN-09, RN-10** | Ciclo de vida do documento, validação e evidências | `BE-14`, `BE-15`, `BE-16`, `WK-06`, `FE-12`, `FE-13`, `FE-14` |
 | **RN-12** | Imutabilidade de versão de modelo nos documentos gerados | `BE-13` |
 | **RN-13** | Confidencialidade de mídias e transcrições | `BE-09`, `BE-11` |
 | **RN-17** | Identificação neutra de falantes ("Falante N") | `BE-12`, `WK-03`, `FE-09` |

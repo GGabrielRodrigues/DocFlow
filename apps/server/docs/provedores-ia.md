@@ -1,109 +1,91 @@
-# Provedores de IA e Arquitetura de Interfaces (`apps/server/docs/provedores-ia.md`)
+# Provedores de IA
 
-Este documento registra a pesquisa comparativa, a escolha dos provedores iniciais de Inteligência Artificial em nuvem para o MVP do **DocFlow** e o desenho das interfaces (`TranscriptionProvider` e `LLMProvider`) que evitam aprisionamento tecnológico (*vendor lock-in*).
+Quais serviços de IA o DocFlow usa, por que foram escolhidos e como o código fica
+independente deles. Leia antes de trocar de provedor, ajustar modelos ou mexer na
+transcrição e na geração de documentos.
 
----
+## Como a IA entra no fluxo
 
-## 1. Como a IA funciona no DocFlow (Visão Simples)
-
-O DocFlow utiliza IA em nuvem em **duas etapas distintas**, isoladas por interfaces no código do backend (`apps/server`):
+A IA em nuvem aparece em duas etapas, cada uma atrás de uma interface no backend:
 
 ```mermaid
 flowchart LR
-  Video["Vídeo no Silo/S3\n(até 10 GB / 2h30)"]
-  FFmpeg["Worker FFmpeg\nExtrai apenas o áudio\n(mono 16 kHz: ~80–150 MB)"]
-  TP["Interface:\nTranscriptionProvider"]
-  DG["Adaptador Principal:\nDeepgram Nova-3"]
-  AAI["Adaptador Reserva:\nAssemblyAI"]
-  FakeT["Adaptador de Testes:\nFakeTranscriptionProvider"]
-
-  Transcript["Transcrição em PT-BR\n+ Falantes (1, 2...)\n+ Timestamps"]
-  LP["Interface:\nLLMProvider"]
-  Gem["Adaptador Principal:\nGoogle Gemini 2.5 Flash"]
-  OAI["Adaptador Reserva:\nOpenAI GPT-4o-mini"]
-  FakeL["Adaptador de Testes:\nFakeLLMProvider"]
-
-  Doc["Documento em Rascunho\n(Campos + Evidências + Pendentes)"]
-
-  Video --> FFmpeg --> TP
-  TP --> DG
-  TP -.-> AAI
-  TP -.-> FakeT
-  DG --> Transcript --> LP
-  LP --> Gem
-  LP -.-> OAI
-  LP -.-> FakeL
-  Gem --> Doc
+  V["Vídeo no Silo"] --> F["FFmpeg extrai o áudio<br/>FLAC mono 16 kHz"]
+  F --> TP["TranscriptionProvider"]
+  TP --> DG["Deepgram"]
+  TP -.-> FT["Fake (testes)"]
+  DG --> T["Transcrição<br/>com falantes"]
+  T --> LP["LLMProvider"]
+  LP --> GM["Gemini"]
+  LP -.-> FL["Fake (testes)"]
+  GM --> D["Rascunho com campos,<br/>evidências e pendências"]
 ```
 
-### Por que o limite de 10 GB do vídeo nunca estoura o limite do provedor de transcrição?
-1. Em um vídeo de reunião de até **10 GB** e duração máxima de **2h30** (regra `RN-05`), cerca de **98% do tamanho é imagem**.
-2. Antes de chamar a IA em nuvem, o worker executa o **FFmpeg** para extrair e normalizar **apenas o áudio** (mono, 16 kHz):
-   - **2h30 de áudio comprimido (FLAC / MP3 / Opus 16 kHz mono):** pesa apenas **~70 MB a 135 MB**.
-   - **2h30 de áudio sem compressão (WAV puro 16 kHz 16-bit mono):** pesa apenas **~275 MB**.
-3. Ou seja: o vídeo bruto de 10 GB fica salvo apenas no nosso storage local (**Silo/S3**), e apenas o áudio leve (~100 MB) trafega pela internet até o provedor de transcrição.
+1. **Transcrição.** O worker extrai só o áudio do vídeo e o envia ao provedor, que
+   devolve o texto com falantes, tempos e confiança por trecho.
+2. **Geração.** O provedor de LLM lê a transcrição e preenche os campos do modelo de
+   documento, citando o trecho que sustenta cada valor. Sem evidência, o campo fica
+   pendente.
 
----
+> [!NOTE]
+> Quase todo o tamanho de um vídeo de reunião é imagem. Duas horas e meia de áudio
+> mono a 16 kHz em FLAC ficam em torno de 100 MB, então um vídeo de 10 GB nunca
+> esbarra no limite de 2 GB por requisição do Deepgram. O vídeo original não sai do
+> nosso armazenamento.
 
-## 2. Comparativo: Provedores de Transcrição (`TranscriptionProvider`)
+## O que está em uso
 
-Requisitos do MVP: suporte nativo a **Português do Brasil (`pt-BR`)**, **diarização de falantes** (*Speaker 1*, *Speaker 2*...), marcação de tempo (*timestamps* de início e fim) e nível de confiança por trecho.
+| Etapa | Provedor | Configuração padrão |
+| :--- | :--- | :--- |
+| Transcrição | Deepgram | modelo `nova-3`, `pt-BR`, diarização e *smart format* |
+| Geração e revisão de documentos | Google Gemini | modelo `gemini-3.5-flash-lite`, saída estruturada validada com Pydantic |
+| Testes e desenvolvimento offline | `FakeTranscriptionProvider` e `FakeLLMProvider` | respostas determinísticas, sem rede nem custo |
 
-| Critério | **Deepgram (Nova-3)** ⭐ *(Escolhido)* | **AssemblyAI (Universal-2)** *(Reserva)* | **Google Cloud STT V2 (Chirp 2)** | **OpenAI / Groq Whisper API** |
+O provedor e o modelo são escolhidos por variáveis de ambiente (veja
+[Trocar de provedor](#trocar-de-provedor)).
+
+## Por que esses provedores
+
+A escolha foi feita comparando os provedores com os requisitos do MVP. Preços e
+prazos abaixo são as referências da época da decisão — confira os valores atuais
+antes de usá-los em orçamento.
+
+### Transcrição
+
+Requisitos: português do Brasil, separação de falantes, tempos de início e fim, e
+confiança por trecho.
+
+| Critério | Deepgram (escolhido) | AssemblyAI (reserva) | Google Cloud STT v2 | Whisper (OpenAI/Groq) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Qualidade em PT-BR + Diarização** | **Excelente.** Altíssima precisão em `pt-BR`, diarização nativa (`diarize=true`), pontuação inteligente (`smart_format`) e confiança por palavra/trecho. | **Excelente.** Ótima separação de falantes em reuniões com múltiplas vozes e ruído de fundo. | **Muito boa.** Boa precisão em `pt-BR` e suporte a diarização, porém exige configuração mais complexa no GCP. | Excelente transcrição em `pt-BR`, mas **não possui diarização nativa** na API oficial (exigiria rodar `pyannote` separado). |
-| **Velocidade (2h30 de áudio)** | **~1 a 2 minutos** (um dos mais rápidos do mercado). | ~2 a 4 minutos. | ~3 a 6 minutos (batch). | ~2 a 5 minutos (exige fatiar o áudio). |
-| **Preço médio / hora** | **~US\$ 0,32 / hora** (pré-gravado com diarização). | **~US\$ 0,37 / hora** | **~US\$ 0,96 / hora** | ~US\$ 0,04 a US\$ 0,36 / hora (sem falantes). |
-| **Custo por reunião de 2h30** | **~US\$ 0,80** (~R\$ 4,50) | **~US\$ 0,92** (~R\$ 5,20) | **~US\$ 2,40** (~R\$ 13,50) | Descartado por falta de diarização. |
-| **Limite de arquivo** | **Até 2 GB** por requisição (nosso áudio de 2h30 tem ~100 MB). | **Até 5 GB** (ou 10h de áudio). | Ilimitado via bucket GCS. | **25 MB a 100 MB** (obriga a quebrar o áudio em pedaços). |
-| **DPA / LGPD e Retenção** | Possui DPA, conformidade SOC2/GDPR e opção de *opt-out* de uso de dados para treino. | Possui DPA, SOC2 Tipo 2; **não** treina modelos com dados da API por padrão; endpoint de deleção imediata. | Contrato LGPD nativo do Google Cloud; não treina com dados de clientes. | Não treina via API (retenção de 30 dias para auditoria). |
-| **Região dos Dados** | EUA / União Europeia (`api.eu.deepgram.com`). | EUA / União Europeia (`api.eu.assemblyai.com`). | **Brasil (`southamerica-east1` - São Paulo)** ou EUA/UE. | EUA / União Europeia. |
+| Português + falantes | Excelente, com diarização nativa | Excelente, bom em reuniões com ruído | Muito boa, configuração mais complexa | Boa transcrição, **sem diarização** |
+| Tempo para 2h30 | 1 a 2 min | 2 a 4 min | 3 a 6 min | 2 a 5 min, com o áudio fatiado |
+| Custo por reunião de 2h30 | ~US$ 0,80 | ~US$ 0,92 | ~US$ 2,40 | Descartado |
+| Limite por arquivo | 2 GB | 5 GB | Ilimitado via bucket | 25 a 100 MB |
+| Privacidade | DPA, SOC 2, opção de não usar dados em treino | DPA, SOC 2, não treina com dados da API | Contrato LGPD do Google Cloud | Não treina via API |
+| Região dos dados | EUA ou UE | EUA ou UE | **Brasil** (São Paulo), EUA ou UE | EUA ou UE |
 
----
+> [!TIP]
+> Se uma instituição exigir em contrato que o áudio não saia do Brasil, o Google
+> Cloud STT v2 na região `southamerica-east1` atende — basta implementar o adaptador.
 
-## 3. Comparativo: Provedores de LLM para Documentos (`LLMProvider`)
+### Geração de documentos
 
-Requisitos do MVP: ler a transcrição completa de uma reunião de até **2h30** (~25.000 a 35.000 palavras ≈ **40.000 tokens**), extrair os campos do modelo de documento (participantes, pauta, decisões, responsáveis, prazos) sem jamais inventar dados (`RN-08`), citar o trecho/timestamp de evidência (`RF-20`) e devolver um **JSON estritamente validado por Pydantic**.
+Requisitos: ler a transcrição inteira de uma reunião de 2h30 (cerca de 40 mil tokens),
+extrair os campos sem inventar dados, citar a evidência e devolver JSON validado.
 
-| Critério | **Google Gemini 2.5 Flash** ⭐ *(Escolhido)* | **OpenAI (`gpt-4o-mini`)** *(Reserva)* | **Anthropic (`Claude 3.5 Haiku` / `Sonnet`)** |
+| Critério | Gemini (escolhido) | OpenAI `gpt-4o-mini` (reserva) | Anthropic Claude |
 | :--- | :--- | :--- | :--- |
-| **Janela de Contexto** | **1.000.000 tokens** (cabe mais de 20 reuniões de 2h30 inteiras de uma só vez, sem precisar fatiar). | **128.000 tokens** (cabe 1 reunião de 2h30 inteira com folga). | **200.000 tokens** (cabe 1 reunião de 2h30 inteira). |
-| **Saída Estruturada (Pydantic)** | **Nativa (`response_schema`).** O schema compatível é derivado do modelo Pydantic; a resposta é validada localmente pelo Pydantic. | **Nativa (`Structured Outputs`).** Suporte direto a schemas Pydantic (`client.beta.chat.completions.parse`). | Via *Tool Use* / JSON mode (muito boa, mas exige validação extra). |
-| **Custo médio por reunião de 2h30 (~40k tokens entrada + ~4k saída)** | **~US\$ 0,02 a US\$ 0,04** (menos de **R\$ 0,25** por documento gerado!). Possui *free tier* para desenvolvimento. | **~US\$ 0,02 a US\$ 0,05** (~R\$ 0,25 por documento gerado). | **~US\$ 0,08 (Haiku) a US\$ 0,30 (Sonnet)**. |
-| **Retenção de Dados e Privacidade (LGPD)** | Na modalidade paga (API Pay-as-you-go / Vertex AI), os dados **não são usados** para treinar modelos do Google. | Dados enviados via API **não são usados** para treinar modelos por padrão (retenção de 30 dias para segurança, ou *Zero Data Retention* sob contrato). | Dados da API **não são usados** para treino por padrão. |
-| **Região dos Dados** | Global / EUA / **São Paulo (`southamerica-east1` via Vertex AI)**. | EUA / União Europeia. | EUA / União Europeia (ou via Vertex/Bedrock). |
+| Contexto | 1 milhão de tokens | 128 mil tokens | 200 mil tokens |
+| Saída estruturada | Nativa, com schema derivado do Pydantic | Nativa (*Structured Outputs*) | Via *tool use*, exige validação extra |
+| Custo por documento | ~US$ 0,02 a 0,04 | ~US$ 0,02 a 0,05 | ~US$ 0,08 a 0,30 |
+| Privacidade | Na modalidade paga, não treina com os dados | Não treina por padrão | Não treina por padrão |
+| Região dos dados | Global, EUA ou **Brasil** (Vertex AI) | EUA ou UE | EUA ou UE |
 
----
+## As interfaces
 
-## 4. Decisão Inicial para o MVP
-
-1. **Transcrição com Diarização (`TranscriptionProvider`):**
-   - **Provedor Principal:** **Deepgram (`nova-3`, idioma `pt-BR`, `diarize=true`, `smart_format=true`)**.
-   - **Provedor Reserva (Plano B):** **AssemblyAI (`universal-2`, `language_code="pt"`, `speaker_labels=True`)**.
-   - *(Caso uma instituição pública exija contratualmente que o áudio não saia do território brasileiro, basta ativar o adaptador do **Google Cloud Speech-to-Text V2** apontando para a região `southamerica-east1` em São Paulo).*
-
-2. **Geração e Revisão de Documentos (`LLMProvider`):**
-   - **Provedor Principal:** **Google Gemini 2.5 Flash** (via SDK oficial `google-genai` com `response_schema` Pydantic).
-   - **Provedor Reserva (Plano B):** **OpenAI `gpt-4o-mini`** (com `Structured Outputs`).
-
-3. **Desenvolvimento Local e Testes Automatizados (CI):**
-   - **`FakeTranscriptionProvider` e `FakeLLMProvider`:** implementações locais determinísticas e instantâneas que devolvem transcrições e documentos de exemplo sem gastar créditos e sem precisar de internet para rodar a suíte de testes (`pytest` e `Playwright`).
-
----
-
-## 5. Desenho das Interfaces e Plano de Troca
-
-O domínio e os casos de uso do DocFlow conhecem **apenas os protocolos internos** (nunca importam SDKs da Deepgram, Google ou OpenAI diretamente):
+O domínio conhece só os protocolos internos e nunca importa o SDK de um fornecedor:
 
 ```python
-from docflow.domain.ports.transcription import TranscriptionProvider
-from docflow.domain.llm import LLMGenerationResult
-from pydantic import BaseModel
-from typing import Protocol, TypeVar
-
-T = TypeVar("T", bound=BaseModel)
-
-
 class LLMProvider(Protocol):
     async def generate_structured(
         self,
@@ -115,34 +97,64 @@ class LLMProvider(Protocol):
     ) -> LLMGenerationResult[T]: ...
 ```
 
-`LLMGenerationResult[T]` contém a saída validada por Pydantic, o provedor/modelo,
-os tokens de entrada e saída acumulados (inclusive tentativas de reparo) e o número
-de tentativas. O adaptador Gemini impõe timeout e limite de tokens de saída; respostas
-inválidas são reenviadas com feedback de validação até o máximo configurado. O schema
-enviado ao Gemini omite `additionalProperties`, incompatível com a API; a validação
-estrita continua sendo aplicada localmente ao conteúdo retornado.
+- **`LLMGenerationResult[T]`** traz a saída já validada pelo Pydantic, o provedor e o
+  modelo usados, os tokens de entrada e saída (somando as tentativas de correção) e o
+  número de tentativas.
+- O **adaptador Gemini** aplica timeout e limite de tokens de saída. Uma resposta
+  inválida é reenviada com o erro de validação, até o máximo configurado. O schema
+  enviado ao Gemini omite `additionalProperties`, que a API não aceita; a validação
+  estrita continua sendo feita localmente.
+- **`TranscriptionResult`** traz o texto, a duração, os falantes com nomes neutros
+  (*Falante 1*, *Falante 2*…) e os trechos com tempos em milissegundos, falante e
+  confiança entre 0 e 1.
+- O **adaptador Deepgram** usa a API REST com utterances, envia o arquivo em streaming
+  e recusa áudio acima de 2 GB. O Deepgram descobre sozinho quantos falantes há: o
+  parâmetro `expected_speakers` do contrato é só uma dica e não é repassado. Limites de
+  taxa viram `TranscriptionRateLimitError`, com o `Retry-After` quando houver, para o
+  worker tentar de novo.
 
-`TranscriptionResult` contém texto e duração, uma lista de `TranscriptionSpeaker` com IDs internos e nomes neutros (`Falante 1`, `Falante 2`...) e segmentos com timestamps em milissegundos, `speaker_id` e confiança entre 0 e 1. O Deepgram identifica automaticamente a quantidade de falantes; `expected_speakers` é uma dica do contrato e não é suportada como parâmetro pela API do Deepgram.
+## Trocar de provedor
 
-### Como funciona o Plano de Troca
-A seleção disponível no código é controlada por variáveis de ambiente no Infisical, sem necessidade de alterar regras de negócio:
+As variáveis ficam no Infisical e também são aceitas com o prefixo `DOCFLOW_`:
 
-- `TRANSCRIPTION_PROVIDER=deepgram` *(valores implementados: `deepgram`, `fake`; AssemblyAI e Google STT seguem como provedores planejados)*
-- `LLM_PROVIDER=gemini` *(valores implementados: `gemini`, `fake`; OpenAI permanece como provedor reserva planejado)*
-- `DEEPGRAM_API_KEY`: chave do adaptador Deepgram.
-- `GEMINI_API_KEY`: chave do adaptador Gemini.
-- `GEMINI_MODEL=gemini-3.5-flash-lite`, `LLM_TIMEOUT_SECONDS=120`,
-  `LLM_MAX_RETRIES=2` e `LLM_MAX_OUTPUT_TOKENS=4096` configuram modelo, timeout,
-  tentativas para corrigir JSON inválido e limite de custo por saída. Os equivalentes
-  com prefixo `DOCFLOW_` também são aceitos.
+| Variável | Padrão | Valores |
+| :--- | :--- | :--- |
+| `TRANSCRIPTION_PROVIDER` | `deepgram` | `deepgram`, `fake` |
+| `LLM_PROVIDER` | `gemini` | `gemini`, `fake` |
+| `DEEPGRAM_API_KEY` | — | chave do Deepgram |
+| `GEMINI_API_KEY` | — | chave do Gemini |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | qualquer modelo Gemini com saída estruturada |
+| `LLM_TIMEOUT_SECONDS` | `120` | timeout por chamada |
+| `LLM_MAX_RETRIES` | `2` | tentativas para corrigir JSON inválido |
+| `LLM_MAX_OUTPUT_TOKENS` | `4096` | limite de custo por resposta |
 
-O processamento de documentos por IA exige consentimento explícito da instituição.
-Um administrador pode habilitar ou revogar o consentimento em
-`PATCH /api/v1/institutions/ai-processing-consent`; cada mudança é auditada. A
-regeneração de seção verifica esse consentimento antes de enviar o conteúdo ao provedor.
+Para trocar entre provedores já implementados:
 
-O adaptador Deepgram usa o endpoint REST oficial com `nova-3`, `pt-BR`, diarização e utterances; envia o arquivo local em streaming e rejeita áudio acima de 2 GB. Rate limits são expostos como `TranscriptionRateLimitError` com o `Retry-After` quando fornecido, para que o worker aplique retentativas sem bloquear a chamada do provedor.
+1. Ajuste as variáveis e a chave de API no Infisical.
+2. Recrie os contêineres que chamam a IA — o worker da fila `ai` (transcrição e
+   geração) e a API (regeneração de seção e revisão automática):
 
-Se um provedor sofrer instabilidade, aumentar preços ou deixar de atender requisitos contratuais de uma instituição:
-1. Altera-se a variável correspondente no **Infisical** (e a chave de API do novo provedor).
-2. Reiniciam-se os contêineres `worker-ai` sem necessidade de reescrever casos de uso, banco de dados ou telas do frontend.
+   ```bash
+   cd infra/apps
+   terraform apply \
+     -replace=module.apps_env.module.server.docker_container.worker_ai \
+     -replace=module.apps_env.module.server.docker_container.api
+   ```
+
+> [!IMPORTANT]
+> Um `terraform apply` simples não basta: o `env` desses contêineres está em
+> `ignore_changes`, então as variáveis novas só entram com `-replace`.
+
+Casos de uso, banco e telas não mudam. AssemblyAI, Google STT e OpenAI são reservas
+planejadas: ainda não têm adaptador, que precisa ser implementado antes da troca.
+
+## Consentimento da instituição
+
+O processamento por IA só acontece se a instituição tiver dado consentimento. Um
+administrador habilita ou revoga em `PATCH /api/v1/institutions/ai-processing-consent`,
+e cada mudança vai para a auditoria. A geração e a regeneração de seções conferem o
+consentimento antes de enviar qualquer conteúdo ao provedor.
+
+## Referências
+
+- Requisitos e regras: RF-20, RN-05, RN-08

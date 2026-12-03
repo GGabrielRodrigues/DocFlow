@@ -1,222 +1,261 @@
-# Diagramas Entidade-Relacionamento Detalhados (`apps/server/docs/diagrama-er.md`)
+# Diagramas entidade-relacionamento
 
-Para facilitar a leitura direta no GitHub sem precisar de *zoom* ou navegação por setas, o Diagrama Entidade-Relacionamento (ER) completo do **DocFlow** está dividido abaixo nos **3 contextos de domínio** do sistema.
+As tabelas do banco do DocFlow, divididas em três contextos para caber na tela. Os
+conceitos e as regras de estado estão no [Modelo de domínio](modelo-dominio.md); a
+fonte da verdade das colunas é
+[`infra/database/models.py`](../src/docflow/infra/database/models.py).
 
-> Voltar para: [`apps/server/docs/modelo-dominio.md`](./modelo-dominio.md)
+Todos os IDs são UUIDs. Toda tabela com `institution_id` é isolada por instituição
+(veja [Multi-tenancy](multi-tenancy.md)); as exceções são `institutions`,
+`media_shares` e as tabelas de modelos, em que `institution_id` vazio indica um modelo
+padrão do sistema.
 
----
+> [!NOTE]
+> As tabelas `audit_logs`, `transcript_edits`, `template_versions` e
+> `document_versions` só aceitam inserção: triggers no PostgreSQL recusam `UPDATE` e
+> `DELETE`.
 
-## 1. Contexto de Identidade, Auditoria e Consumo (`identity`, `audit`)
-
-Reúne a instituição (tenant raiz), seus usuários (`ADMIN` / `EMPLOYEE`), a trilha imutável de auditoria e a contabilização mensal de cotas.
+## Identidade, auditoria e consumo
 
 ```mermaid
 erDiagram
-  INSTITUTION ||--o{ USER : "possui"
-  INSTITUTION ||--o{ AUDIT_LOG : "registra"
-  INSTITUTION ||--o{ USAGE : "contabiliza"
-  USER ||--o{ AUDIT_LOG : "executa acao"
+  INSTITUTIONS ||--o{ USERS : "possui"
+  INSTITUTIONS ||--o{ AUDIT_LOGS : "registra"
+  INSTITUTIONS ||--o{ USAGE_RECORDS : "consome"
+  INSTITUTIONS ||--o{ QUOTA_ALERTS : "recebe"
 
-  INSTITUTION {
+  INSTITUTIONS {
     uuid id PK
     string name
-    string institution_type "SCHOOL | PUBLIC_AGENCY | NGO | OTHER"
-    string cnpj UK
+    string institution_type
+    string cnpj
     string email
     string phone
     string address
-    boolean ai_processing_enabled "RN-15 consentimento IA nuvem"
-    int retention_days "RN-14 prazo retencao midias"
-    int quota_transcription_minutes "RN-16 limite mensal"
-    bigint quota_storage_bytes "RN-16 limite storage"
+    boolean ai_processing_enabled "consentimento para IA"
+    boolean allow_author_self_approval
+    int quota_transcription_minutes "vazio = sem limite"
+    bigint quota_llm_tokens
+    bigint quota_storage_bytes
+    int retention_days "prazo de retenção das mídias"
     timestamp created_at
-    timestamp updated_at
   }
 
-  USER {
+  USERS {
     uuid id PK
-    uuid institution_id FK "RN-01 multi-tenant"
+    uuid institution_id FK
     string name
-    string email
-    string password_hash "Argon2id"
+    string email "único por instituição"
+    string password_hash
     string role "ADMIN | EMPLOYEE"
     string status "ACTIVE | INACTIVE"
-    timestamp last_login_at
+    timestamp anonymized_at "LGPD"
     timestamp created_at
-    timestamp updated_at
   }
 
-  AUDIT_LOG {
+  AUDIT_LOGS {
     uuid id PK
     uuid institution_id FK
-    uuid user_id FK "Nullable em falha de login"
-    string action "LOGIN | UPLOAD | GENERATE | APPROVE | RETURN | EXPORT"
-    string entity_type "Institution | User | Media | Transcript | Document"
-    uuid entity_id
-    string summary
-    jsonb metadata
+    uuid user_id "vazio em falha de login"
+    string action "ex.: media.deleted"
+    string resource_type
+    string resource_id
+    json details
     string ip_address
-    timestamp created_at "Append-only (RN-11)"
+    timestamp created_at
   }
 
-  USAGE {
+  USAGE_RECORDS {
     uuid id PK
     uuid institution_id FK
-    string period_month "Formato YYYY-MM"
-    int transcription_minutes_used
-    bigint storage_bytes_used
-    bigint llm_input_tokens
-    bigint llm_output_tokens
-    int compression_jobs_count "Informativo - ilimitado (RN-18)"
-    timestamp updated_at
+    string metric "TRANSCRIPTION_SECONDS | LLM_TOKENS | STORAGE_BYTES"
+    bigint quantity "negativo ao liberar espaço"
+    string source_type
+    uuid source_id
+    string idempotency_key "único por instituição"
+    timestamp created_at
+  }
+
+  QUOTA_ALERTS {
+    uuid id PK
+    uuid institution_id FK
+    string metric
+    string period "AAAA-MM"
+    int threshold "80 ou 100 (%)"
+    timestamp created_at
   }
 ```
 
----
-
-## 2. Contexto de Mídia, Jobs e Transcrição (`media`, `transcription`)
-
-Reúne o upload multipart de vídeos/áudios (até 10 GB e 2h30), a fila de jobs assíncronos do Celery e a transcrição com diarização de falantes em português (`pt-BR`).
+## Mídia, jobs e transcrição
 
 ```mermaid
 erDiagram
-  MEDIA ||--o{ MEDIA : "origina comprimida (source_media_id)"
-  MEDIA ||--o| TRANSCRIPT : "gera"
-  MEDIA ||--o{ JOB : "processada por"
-  TRANSCRIPT ||--o{ SPEAKER : "identifica"
-  TRANSCRIPT ||--o{ TRANSCRIPT_SEGMENT : "contem"
-  TRANSCRIPT ||--o{ TRANSCRIPT_EDIT : "versiona edicoes"
-  SPEAKER ||--o{ TRANSCRIPT_SEGMENT : "fala em"
-  USER ||--o{ TRANSCRIPT_EDIT : "edita"
+  MEDIA ||--o{ MEDIA : "comprimida a partir de"
+  MEDIA ||--o| MEDIA_UPLOAD_SESSIONS : "enviada por"
+  MEDIA ||--o{ MEDIA_SHARES : "compartilhada"
+  USERS ||--o{ MEDIA_SHARES : "recebe"
+  MEDIA ||--o{ TRANSCRIPTS : "gera"
+  TRANSCRIPTS ||--o{ SPEAKERS : "identifica"
+  TRANSCRIPTS ||--o{ TRANSCRIPT_SEGMENTS : "contém"
+  TRANSCRIPTS ||--o{ TRANSCRIPT_EDITS : "registra"
+  SPEAKERS ||--o{ TRANSCRIPT_SEGMENTS : "fala em"
+  USERS ||--o{ JOBS : "solicita"
 
   MEDIA {
     uuid id PK
     uuid institution_id FK
-    uuid uploaded_by_id FK
-    uuid source_media_id FK "Nullable: original da versao comprimida"
-    string title
+    uuid author_id FK
+    uuid source_media_id FK "original, se comprimida"
     string original_filename
     string content_type
-    bigint size_bytes "Max 10 GiB (RN-05)"
-    int duration_seconds "Max 9000s / 2h30 (RN-05)"
-    string storage_bucket "media-raw | media-processed"
-    string storage_key "Prefixo: institution_id/media_id/..."
-    string s3_upload_id "Multipart Upload ID"
-    string compression_profile "ORIGINAL | LIGHT | HIGH_QUALITY | AUDIO_ONLY"
-    string status "UPLOADING | PROCESSING | READY | FAILED | ABORTED | DELETED"
-    string error_message
-    timestamp expires_at "Politica de retencao (RN-14)"
+    bigint size_bytes
+    int declared_duration_seconds "informada pelo navegador"
+    float duration_seconds "medida pelo ffprobe"
+    string audio_codec
+    string video_codec
+    int width
+    int height
+    boolean has_audio
+    string validation_error
+    string storage_bucket "media-raw"
+    string storage_key
+    string multipart_upload_id
+    string status "UPLOADING | PROCESSING | READY | FAILED | CANCELED"
     timestamp created_at
   }
 
-  JOB {
-    uuid id PK
+  MEDIA_UPLOAD_SESSIONS {
+    uuid media_id PK
     uuid institution_id FK
-    uuid created_by_id FK
-    uuid media_id FK "Nullable"
-    uuid document_id FK "Nullable"
-    string job_type "METADATA | COMPRESSION | TRANSCRIPTION | DOC_GEN | DOC_REVIEW | DOC_EXPORT"
-    string queue_name "io | cpu | ai"
-    string status "QUEUED | PROCESSING | COMPLETED | FAILED | CANCELED"
-    int progress_percent "0 a 100"
-    int attempts
-    string idempotency_key UK
-    jsonb payload
-    jsonb result_summary
-    string error_message
-    timestamp started_at
-    timestamp finished_at
+    uuid author_id FK
+    string storage_bucket
+    string storage_key
+    string multipart_upload_id
+    string original_filename
+    string content_type
+    bigint size_bytes
+    int declared_duration_seconds
+    int total_parts
+    string status
     timestamp created_at
+    timestamp expires_at "24 horas"
   }
 
-  TRANSCRIPT {
+  MEDIA_SHARES {
     uuid id PK
-    uuid institution_id FK
     uuid media_id FK
-    string language "pt-BR"
-    string provider_name "deepgram | assemblyai | google_stt | fake"
-    float overall_confidence "0.0 a 1.0"
-    int version
+    uuid user_id FK
+  }
+
+  JOBS {
+    uuid id PK
+    uuid institution_id FK
+    uuid requested_by_id FK
+    string type
+    string state "QUEUED | PROCESSING | COMPLETED | FAILED | CANCELED"
+    int progress "0 a 100"
+    string error
+    int attempts
+    string resource_type "media, document..."
+    uuid resource_id
+    json payload
+    json result
+    string idempotency_key
+    string celery_task_id
     timestamp created_at
     timestamp updated_at
   }
 
-  SPEAKER {
+  TRANSCRIPTS {
+    uuid id PK
+    uuid institution_id FK
+    uuid media_id FK
+    string language "pt-BR"
+    int version "sobe a cada edição"
+    timestamp created_at
+    timestamp updated_at
+  }
+
+  SPEAKERS {
     uuid id PK
     uuid institution_id FK
     uuid transcript_id FK
-    string name "Rotulo neutro ate edicao humana (RN-17)"
-    uuid merged_into_id FK "Falante canonico se mesclado"
+    string name "Falante 1 até ser renomeado"
+    uuid merged_into_id FK "destino, se mesclado"
     timestamp created_at
   }
 
-  TRANSCRIPT_SEGMENT {
+  TRANSCRIPT_SEGMENTS {
     uuid id PK
     uuid institution_id FK
     uuid transcript_id FK
-    uuid speaker_id FK "Nullable"
-    int start_ms "Inicio em ms"
-    int end_ms "Fim em ms"
-    text text "Texto editavel"
-    float confidence "0.0 a 1.0 (RF-14)"
+    uuid speaker_id FK
+    int start_ms
+    int end_ms
+    string text
+    float confidence "0 a 1"
   }
 
-  TRANSCRIPT_EDIT {
+  TRANSCRIPT_EDITS {
     uuid id PK
     uuid institution_id FK
     uuid transcript_id FK
     uuid editor_id FK
-    int version "Unica por transcricao"
-    string action "SEGMENT_UPDATED | SPEAKER_RENAMED | SPEAKERS_MERGED"
-    json details "Diferencas e IDs afetados"
-    timestamp created_at "Append-only"
+    int version
+    string action "transcript.segment_updated | speaker_renamed | speakers_merged"
+    json details
+    timestamp created_at
   }
 ```
 
-Cada edição altera a versão atual da transcrição e grava, na mesma transação, o histórico da mudança e um evento append-only em `AUDIT_LOG`. A renomeação atualiza o registro `SPEAKER`, portanto todos os trechos que referenciam esse falante passam a exibir o novo nome. Mesclar falantes reatribui os trechos ao destino e preserva a origem com `merged_into_id`.
+Um job aponta para o que processa por `resource_type` e `resource_id`, não por chave
+estrangeira. Cada edição de transcrição sobe a versão, grava um `TRANSCRIPT_EDITS` e um
+evento de auditoria na mesma transação. Renomear um falante muda o nome em todos os
+trechos dele; mesclar reatribui os trechos ao destino e guarda a origem com
+`merged_into_id`.
 
----
-
-## 3. Contexto de Modelos e Documentos (`templates`, `documents`)
-
-Reúne o catálogo versionado de modelos (`Template` e `TemplateVersion`) e os documentos gerados pela IA, suas versões imutáveis com evidências e arquivos exportados (`.docx`/`.pdf`).
+## Modelos e documentos
 
 ```mermaid
 erDiagram
-  TEMPLATE ||--o{ TEMPLATE_VERSION : "possui versoes"
-  TEMPLATE_VERSION ||--o{ DOCUMENT : "estrutura (RN-12)"
-  DOCUMENT ||--o{ DOCUMENT_VERSION : "historico de versoes"
-  DOCUMENT }o--o{ TRANSCRIPT : "baseado em (document_transcripts)"
+  TEMPLATES ||--o{ TEMPLATE_VERSIONS : "publica"
+  TEMPLATE_VERSIONS ||--o{ DOCUMENTS : "estrutura"
+  DOCUMENTS ||--o{ DOCUMENT_VERSIONS : "histórico"
+  USERS ||--o{ DOCUMENTS : "autor"
+  USERS ||--o{ DOCUMENT_VERSIONS : "editor"
 
-  TEMPLATE {
+  TEMPLATES {
     uuid id PK
-    uuid institution_id FK "Nullable se is_system_default = true"
+    uuid institution_id FK "vazio = modelo do sistema"
+    string system_key "ATA, OFICIO... nos modelos padrão"
+    uuid created_by_id FK
     string name
     string category "ATA | OFICIO | MEMORANDO | PRESTACAO_CONTAS"
     string description
-    boolean is_system_default "RF-16 modelo padrao"
+    boolean is_system_default
     boolean is_active
     int current_version_number
     timestamp created_at
     timestamp updated_at
   }
 
-  TEMPLATE_VERSION {
+  TEMPLATE_VERSIONS {
     uuid id PK
-    uuid institution_id FK "Nullable se modelo do sistema"
     uuid template_id FK
-    int version_number "Imutavel apos publicacao (RN-12)"
-    jsonb fields_schema "Campos tipados e obrigatoriedade"
-    text body_markdown "Estrutura base das secoes"
-    string docx_storage_key "Template .docx no Silo"
-    timestamp published_at
+    uuid institution_id FK
+    uuid published_by_id FK
+    int version_number
+    json fields_schema "campos tipados"
+    string body_format "HTML | DOCX"
+    bytes body_content
+    timestamp created_at
   }
 
-  DOCUMENT {
+  DOCUMENTS {
     uuid id PK
     uuid institution_id FK
-    uuid template_version_id FK "Versao exata usada (RN-12)"
-    uuid author_id FK "Solicitante e validador (RN-07)"
+    uuid author_id FK
+    uuid template_version_id FK
     string title
     string status "DRAFT | IN_VALIDATION | APPROVED | RETURNED"
     int current_version_number
@@ -224,18 +263,18 @@ erDiagram
     timestamp updated_at
   }
 
-  DOCUMENT_VERSION {
+  DOCUMENT_VERSIONS {
     uuid id PK
     uuid institution_id FK
     uuid document_id FK
     uuid editor_id FK
     int version_number
     string title
-    jsonb sections "Conteudo textual por secao"
-    jsonb extracted_fields "Campos estruturados e evidencias"
-    string status "Estado ao criar o snapshot"
-    string change_type "CREATED | EDITED | SECTION_REGENERATED | RESTORED"
-    text change_note
+    json sections "texto por seção"
+    json extracted_fields "campos e evidências"
+    string status "estado no momento da versão"
+    string change_type "CREATED | EDITED | SECTION_REGENERATED | RESTORED | STATUS_CHANGED"
+    string change_note
     int restored_from_version_number
     string llm_provider
     string llm_model
@@ -245,7 +284,6 @@ erDiagram
   }
 ```
 
-`DOCUMENT_VERSION` é append-only no ORM e protegido por triggers no banco. A
-restauração copia um snapshot anterior para uma nova versão `DRAFT`; jamais altera
-o conteúdo histórico. A regeneração de uma seção exige consentimento institucional
-para IA e registra provedor/modelo e tokens sem incluir o conteúdo privado na auditoria.
+Os PDFs e DOCX exportados não têm tabela própria: ficam no bucket `documents` do Silo,
+numa chave definida no `payload` do job de exportação e registrada na auditoria
+(`document.exported`).

@@ -1,113 +1,107 @@
-# Stack Tecnológica do DocFlow
+# Stack tecnológica
 
-Este documento descreve, de forma direta e prática, as tecnologias escolhidas para construir e operar o **DocFlow**, explicando o papel de cada ferramenta dentro da plataforma.
+As tecnologias que compõem o DocFlow e o papel de cada uma. Leia para se situar antes
+de contribuir ou ao avaliar uma dependência nova. As versões exatas estão no
+`package.json` da web e no `pyproject.toml` do backend.
 
----
-
-## 1. Visão Geral em uma Imagem
+## Visão geral
 
 ```mermaid
 flowchart LR
-  User["Usuário (Navegador)"]
+  U["Navegador"]
 
-  subgraph Web["Frontend (apps/web)"]
-    React["React 19 + TypeScript + Vite"]
+  subgraph Web["Frontend — apps/web"]
+    R["React 19 + TypeScript + Vite"]
   end
 
-  subgraph Server["Backend & Workers (apps/server)"]
-    API["FastAPI (API HTTP)"]
-    Workers["Celery Workers (Filas: io, cpu, ai)"]
-    FFmpeg["FFmpeg / LibreOffice"]
+  subgraph Server["Backend — apps/server"]
+    API["FastAPI"]
+    WK["Workers Celery<br/>filas io, cpu e ai"]
+    FF["FFmpeg e LibreOffice"]
   end
 
-  subgraph Data["Dados & Armazenamento"]
-    PG[("PostgreSQL 16\n(Dados + RLS Multi-tenant)")]
-    Redis[("Redis\n(Filas + Cache)")]
-    Silo[("Silo / S3\n(Vídeos, Áudios, Docs)")]
+  subgraph Data["Dados"]
+    PG[("PostgreSQL 16")]
+    RD[("Redis")]
+    SL[("Silo — S3")]
   end
 
-  subgraph CloudAI["IA em Nuvem"]
-    STT["Provedor de Transcrição\n(Diarização PT-BR)"]
-    LLM["Provedor de LLM\n(Extração Estruturada)"]
+  subgraph IA["IA em nuvem"]
+    STT["Deepgram<br/>transcrição"]
+    LLM["Gemini<br/>geração"]
   end
 
-  User -->|HTTPS| React
-  React -->|REST / JSON + SSE| API
-  React -->|Upload Multipart Direto| Silo
-  API --> PG
-  API --> Redis
-  API -->|Presigned URLs| Silo
-  Redis --> Workers
-  Workers --> PG
-  Workers --> Silo
-  Workers --> FFmpeg
-  Workers -->|TranscriptionProvider| STT
-  Workers -->|LLMProvider| LLM
+  U --> R
+  R -->|REST e SSE| API
+  R -->|upload direto| SL
+  API --> PG & RD
+  API -->|URLs assinadas| SL
+  RD --> WK
+  WK --> PG & SL & FF
+  WK --> STT & LLM
 ```
 
----
+## Frontend
 
-## 2. Frontend (`apps/web`)
+| Tecnologia | Papel |
+| :--- | :--- |
+| React 19 + TypeScript 5.7 | Interface |
+| Vite 8 | Servidor de desenvolvimento e build |
+| Tailwind CSS v4 | Estilos, pelo plugin `@tailwindcss/vite` |
+| Vitest + Testing Library | Testes de unidade e de componentes |
+| Playwright | Testes de ponta a ponta (`npm run test:e2e`) |
+| oxlint e oxfmt | Lint e formatação |
 
-Focado em uma interface rápida, acessível (WCAG 2.1 AA) e totalmente tipada em português (`pt-BR`).
+> [!NOTE]
+> As únicas dependências de produção são `react` e `react-dom`. Roteamento, cache de
+> requisições e cliente HTTP são implementações próprias em `src/lib` — não há React
+> Router nem TanStack Query. Os tipos da API são gerados do `contracts/openapi.json` por
+> um script do projeto. Veja [Arquitetura do frontend](../apps/web/docs/arquitetura-frontend.md).
 
-| Tecnologia | Papel no Projeto | Por que escolhemos? |
-| :--- | :--- | :--- |
-| **React 19 + TypeScript 5.7** | Construção da interface de usuário | Ecossistema maduro, tipagem estática forte de ponta a ponta e facilidade para criar editores ricos (transcrição sincronizada com vídeo e revisão de documentos). |
-| **Vite 8** | Bundler e servidor de desenvolvimento | Inicialização instantânea, Hot Module Replacement (HMR) rápido e build enxuta para produção. |
-| **Tailwind CSS v4** | Estilização e Design System | Produtividade na criação de layouts responsivos e consistência visual sem CSS inchado. |
-| **React Router** | Roteamento SPA | Controle de rotas públicas e protegidas por perfil (`Administrador` e `Funcionário`). |
-| **TanStack Query** | Estado assíncrono e cache HTTP | Sincronização de dados com a API, invalidação automática de cache e acompanhamento de jobs. |
-| **OpenAPI TypeScript / Orval** | Cliente HTTP tipado | Gera automaticamente os tipos e chamadas da API a partir do `contracts/openapi.json` exportado pelo backend, evitando divergências entre front e back. |
-| **Vitest + Testing Library + Playwright** | Testes de unidade, componentes e E2E | Garante que fluxos críticos (upload, transcrição, geração e aprovação) funcionem sem regressões. |
+## Backend e workers
 
----
+Um monolito modular em Python: a API e os workers compartilham o código e rodam em
+contêineres separados. Veja [Backend](../apps/server/README.md).
 
-## 3. Backend e Workers (`apps/server`)
+| Tecnologia | Papel |
+| :--- | :--- |
+| Python 3.12+ e Poetry | Linguagem e gerenciador de dependências |
+| FastAPI + Pydantic | API HTTP, validação e geração do OpenAPI |
+| SQLAlchemy 2 + Alembic | Acesso ao banco e migrações |
+| Celery | Tarefas em segundo plano, nas filas `io`, `cpu` e `ai` |
+| FFmpeg e `ffprobe` | Validação, compressão e extração de áudio, sem carregar o arquivo na memória |
+| Jinja2, `python-docx` e LibreOffice | Montagem dos documentos a partir dos modelos e conversão para DOCX e PDF |
+| Cliente `minio` | Acesso ao Silo pela API S3 |
+| `google-genai` e `httpx` | Chamadas ao Gemini e ao Deepgram |
+| Pytest, Hypothesis e Testcontainers | Testes, incluindo testes baseados em propriedades |
+| Ruff, Mypy e import-linter | Lint, tipos e a regra de que o domínio não importa as outras camadas |
+| pip-audit e Bandit | Vulnerabilidades nas dependências e no código |
 
-Adotamos um **monolito modular** em Python: a API HTTP e os workers assíncronos compartilham a mesma base de código e regras de negócio, mas rodam em processos/contêineres independentes.
+## Dados e armazenamento
 
-| Tecnologia | Papel no Projeto | Por que escolhemos? |
-| :--- | :--- | :--- |
-| **Python 3.12+ & `uv`** | Linguagem base e gerenciador de pacotes | Linguagem padrão do ecossistema de IA/mídia; o `uv` garante resolução e instalação de dependências ultrarrápidas e reprodutíveis. |
-| **FastAPI + Pydantic v2** | API HTTP e validação de esquemas | Alta performance assíncrona, validação rigorosa de dados (incluindo saídas estruturadas da IA) e geração nativa do contrato OpenAPI (`contracts/openapi.json`). |
-| **SQLAlchemy 2 + Alembic** | ORM e migrações de banco de dados | Mapeamento moderno com tipagem estática e histórico versionado de alterações no esquema do banco. |
-| **Celery** | Processamento assíncrono em background | Executa tarefas pesadas fora do ciclo de requisição da API, separadas em três filas: `io` (storage/metadados), `cpu` (FFmpeg/conversões) e `ai` (transcrição e LLMs). |
-| **FFmpeg / `ffprobe`** | Processamento de vídeo e áudio | Valida integridade e duração (≤ 2h30), comprime vídeos e extrai áudio normalizado (mono, 16 kHz) sem carregar arquivos de 10 GB na memória. |
-| **LibreOffice Headless + `python-docx`** | Geração e exportação de documentos | Preenche modelos `.docx` padronizados da instituição e converte para `.pdf` mantendo a formatação oficial. |
-| **Pytest + Hypothesis + Ruff + Mypy** | Testes (TDD), lint e checagem de tipos | Mantém o domínio testado, seguro e livre de acoplamento indevido entre camadas (`import-linter`). |
+| Tecnologia | Papel |
+| :--- | :--- |
+| PostgreSQL 16 | Banco principal, com isolamento por instituição via RLS, busca textual (`tsvector`) e tabelas só de inserção para auditoria e versões |
+| Redis 7 | Fila do Celery, sessões e limites de taxa |
+| Silo | Armazenamento compatível com S3, derivado do MinIO, para mídias e documentos exportados; recebe os envios direto do navegador por URLs assinadas |
 
----
+## IA
 
-## 4. Banco de Dados, Filas e Armazenamento
+A transcrição e a geração usam provedores em nuvem — Deepgram e Gemini —, mas o
+domínio só conhece as interfaces `TranscriptionProvider` e `LLMProvider`. Trocar de
+provedor, ou usar os *fakes* nos testes, muda só o adaptador. Veja
+[Provedores de IA](../apps/server/docs/provedores-ia.md).
 
-| Tecnologia | Papel no Projeto | Por que escolhemos? |
-| :--- | :--- | :--- |
-| **PostgreSQL** | Banco de dados relacional principal | Robusto e confiável; suporta **Row-Level Security (RLS)** para isolamento multi-tenant por `institution_id`, busca textual nativa (`tsvector`) e permissões *append-only* para a trilha de auditoria. |
-| **Redis** | Broker de mensagens e controle de taxa | Gerencia as filas de tarefas do Celery com persistência (AOF), controla *rate limiting* de autenticação e auxilia no acompanhamento de progresso de jobs. |
-| **Silo (fork do MinIO, S3-compatível)** | Object Storage self-hosted | Alternativa aberta e gratuita ao MinIO com total compatibilidade S3. Armazena arquivos grandes (vídeos de até 10 GB, áudios processados e documentos exportados) em buckets separados (`media-raw`, `media-processed`, `documents`) e permite **upload multipart direto do navegador** via URLs pré-assinadas, sem sobrecarregar a API. |
+## Infraestrutura
 
----
+Tudo roda num servidor próprio, em contêineres. Veja [Infraestrutura](../infra/README.md).
 
-## 5. Inteligência Artificial (Nuvem atrás de Interfaces)
-
-No MVP, tanto a transcrição quanto a geração de documentos utilizam **provedores em nuvem**, mas o código de negócio nunca chama um SDK externo diretamente:
-
-- **`TranscriptionProvider` (Interface):** encapsula o serviço de Speech-to-Text com **diarização de falantes** e *timestamps* em português (`pt-BR`).
-- **`LLMProvider` (Interface):** encapsula o modelo de linguagem responsável por extrair campos do documento (participantes, pauta, decisões, prazos) com **evidências vinculadas à transcrição** e validação via Pydantic, bem como a revisão automática do texto.
-
-> **Vantagem prática:** podemos trocar de provedor de IA (por custo, qualidade ou exigência de LGPD) ou usar *fakes* determinísticos nos testes automatizados alterando apenas o adaptador de infraestrutura.
-
----
-
-## 6. Infraestrutura, Segurança e Operação (`infra/`)
-
-Toda a aplicação roda em **servidor próprio (on-premise)** utilizando contêineres padronizados.
-
-| Tecnologia | Papel no Projeto | Por que escolhemos? |
-| :--- | :--- | :--- |
-| **Docker Engine** | Execução de contêineres | Isola todos os serviços na rede interna `shared-network` com limites de CPU/memória e volumes persistentes. |
-| **Cloudflare Tunnel (`cloudflared`)** | Exposição externa, DNS e TLS | Conecta o servidor on-premise à borda da Cloudflare via túnel *outbound-only*, provendo DNS e HTTPS/TLS automáticos para `app.`, `api.` e `s3.` sem abrir portas no roteador local. |
-| **Terraform + HCP Terraform Cloud** | Infraestrutura como Código (IaC) | Controla contêineres, volumes e redes pelo provider `kreuzwerker/docker` direto no socket do Docker (`/var/run/docker.sock`) ou via SSH (`docker_ssh_host`), com estado remoto (`.tfstate`) no tier gratuito do **HCP Terraform Cloud**. |
-| **Infisical** | Gestão centralizada de segredos | Injeta variáveis e credenciais dinamicamente via provider `infisical/infisical` (Universal Auth), segregadas nas pastas `/databases`, `/apps`, `/tools` e `/observability`. **Nenhum segredo fica salvo no repositório Git.** |
-| **GitHub Actions** | Integração e Entrega Contínua (CI/CD) | Executa testes, linters, validação de contrato OpenAPI e `terraform plan` a cada Pull Request, além de publicar imagens e automatizar o deploy. |
+| Tecnologia | Papel |
+| :--- | :--- |
+| Docker | Execução dos serviços, na rede interna `shared-network` |
+| Terraform + HCP Terraform | Infraestrutura como código, com o estado remoto |
+| Infisical | Segredos e configuração, lidos pelo Terraform |
+| Cloudflare Tunnel | DNS, HTTPS e acesso público sem abrir portas |
+| Tailscale | Acesso privado ao servidor e às ferramentas |
+| Grafana, Loki, Alloy e Prometheus | Logs, métricas e alertas |
+| GitHub Actions | Testes, verificações, publicação das imagens e deploy |

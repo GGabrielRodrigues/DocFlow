@@ -1,114 +1,115 @@
-# Modelo de Domínio, Glossário e Diagrama ER (`apps/server/docs/modelo-dominio.md`)
+# Modelo de domínio
 
-Este documento define o modelo de domínio do **DocFlow**, incluindo o glossário da linguagem ubíqua, o Diagrama Entidade-Relacionamento (ER) das **14 entidades centrais**, os contratos de campos estruturados e as máquinas de estado de **`Document`**, **`Media`** e **`Job`**.
+Os conceitos do DocFlow, os nomes que eles têm no código e as regras de estado de
+documentos, mídias e jobs. Leia antes de mexer nas regras de negócio ou de criar uma
+tabela. As colunas de cada tabela estão nos
+[Diagramas entidade-relacionamento](diagrama-er.md).
 
----
+## Glossário
 
-## 1. Glossário (Linguagem Ubíqua)
-
-| Termo de Negócio | Entidade no Código | Definição no Domínio do DocFlow |
+| Termo | No código | O que é |
 | :--- | :--- | :--- |
-| **Instituição (Tenant)** | `Institution` | Escola, secretaria, órgão público ou ONG cadastrada na plataforma SaaS. Unidade raiz de isolamento de dados (`institution_id`, `RN-01`); controla o consentimento para processamento por IA (`RN-15`). |
-| **Usuário** | `User` | Membro de uma instituição com perfil **`Administrador`** (`ADMIN`) ou **`Funcionário`** (`EMPLOYEE`). Pode estar `ACTIVE` (`Ativo`) ou `INACTIVE` (`Inativo`, `RN-04`). |
-| **Mídia** | `Media` | Arquivo de vídeo ou áudio de uma reunião (até **10 GB** e **2h30** de duração, `RN-05`) armazenado no Silo (S3). Versões comprimidas geram um novo registro `Media` apontando para o arquivo original (`source_media_id`, `RN-18`). |
-| **Job (Tarefa Assíncrona)** | `Job` | Execução em segundo plano processada pelos workers do Celery (`METADATA_EXTRACTION`, `VIDEO_COMPRESSION`, `TRANSCRIPTION`, `DOCUMENT_GENERATION`, `DOCUMENT_REVIEW`, `DOCUMENT_EXPORT`), com progresso (`0–100%`) e controle de falhas (`RF-09`). |
-| **Transcrição** | `Transcript` | Resultado da conversão de uma `Media` em texto em português (`pt-BR`), contendo a lista de falantes e os trechos temporais (`RF-10`). |
-| **Falante** | `Speaker` | Pessoa identificada na diarização da transcrição. Nasce com rótulo neutro (`"Falante 1"`, `"Falante 2"`, `RN-17`) e pode ser renomeada por um humano (ex.: `"Marina Carvalho"`), propagando o nome em todos os trechos (`RF-11`). |
-| **Trecho de Transcrição** | `TranscriptSegment` | Segmento contínuo de fala dentro de uma `Transcript`, com tempo inicial (`start_ms`), tempo final (`end_ms`), falante (`speaker_id`), texto e índice de confiança (`0.0–1.0`, `RF-12`, `RF-14`). |
-| **Edição de Transcrição** | `TranscriptEdit` | Registro imutável e sequencial de cada correção de texto, reatribuição/renomeação/mesclagem de falantes, com autor e diferenças; cada edição também grava um `AuditLog` (`BE-12`). |
-| **Modelo de Documento** | `Template` | Estrutura padronizada de documento administrativo (`ATA`, `OFICIO`, `MEMORANDO`, `PRESTACAO_CONTAS`). Pode ser um **modelo padrão do sistema** (`is_system_default = true`, `RF-16`) ou **exclusivo de uma instituição** (`RF-15`). |
-| **Versão do Modelo** | `TemplateVersion` | Fotografia imutável de um `Template` publicado, contendo o esquema tipado (texto, data ou lista), validações e corpo HTML/Jinja ou DOCX. Documentos gerados apontam sempre para uma `TemplateVersion` específica (`RN-12`). |
-| **Documento** | `DocumentModel` | Documento administrativo da instituição, isolado por tenant e associado ao solicitante (`author_id`) e à versão do modelo usada. A edição de um aprovado cria uma versão atual em `DRAFT` (`RN-09`). |
-| **Versão do Documento** | `DocumentVersionModel` | Snapshot imutável com título, seções, campos extraídos, estado no momento da criação, autor da alteração e metadados de restauração/regeneração. Edição, regeneração e restauração acrescentam versões; diff compara snapshots sem alterá-los (`RF-21`, `RF-26`). |
-| **Evidência de Campo** | *(Valor em `DocumentVersion`)* | Vínculo entre um campo extraído pela IA e o(s) trecho(s) da transcrição (`transcript_segment_id`, `start_ms`, `end_ms`, citação) que comprovam a informação (`RF-20`, `RN-08`). |
-| **Registro de Auditoria** | `AuditLog` | Evento imutável (*append-only*, `RN-11`) que registra quem fez o quê e quando na instituição (login, upload, geração, edição, aprovação, devolução, exportação, exclusão). |
-| **Consumo / Cota** | `Usage` | Consolidação mensal do consumo da instituição (minutos de áudio transcritos, bytes armazenados no Silo e tokens de LLM consumidos) para controle de limites do plano (`RN-16`; compressão de vídeo é ilimitada e não consome cota, `RN-18`). |
+| Instituição | `Institution` | Escola, secretaria, órgão público ou ONG que usa o DocFlow. É a unidade de isolamento: todo dado pertence a uma instituição. Guarda o consentimento para IA, o prazo de retenção e as cotas. |
+| Usuário | `User` | Pessoa de uma instituição, com perfil `ADMIN` ou `EMPLOYEE` e situação `ACTIVE` ou `INACTIVE`. |
+| Mídia | `Media` | Vídeo ou áudio de uma reunião, guardado no Silo. Uma versão comprimida é uma nova mídia que aponta para a original (`source_media_id`); a original nunca é alterada. |
+| Sessão de envio | `MediaUploadSession` | O upload multipart em andamento de uma mídia, com o total de partes e a validade de 24 horas. |
+| Compartilhamento de mídia | `MediaShare` | Dá a outro usuário acesso a uma mídia. |
+| Job | `Job` | Tarefa em segundo plano executada pelos workers, com tipo, estado, progresso de 0 a 100 e tentativas. |
+| Transcrição | `Transcript` | O texto de uma mídia em português, com falantes e trechos. |
+| Falante | `Speaker` | Uma voz identificada na transcrição. Nasce com nome neutro (*Falante 1*, *Falante 2*…) e pode ser renomeado ou mesclado a outro. |
+| Trecho | `TranscriptSegment` | Fala contínua de um falante, com início e fim em milissegundos, texto e confiança entre 0 e 1. |
+| Edição de transcrição | `TranscriptEdit` | Registro imutável de cada correção de texto, renomeação ou mesclagem de falantes, com autor e detalhes. |
+| Modelo de documento | `Template` | Estrutura de um tipo de documento: ata, ofício, memorando ou prestação de contas. Pode ser um modelo padrão do sistema, visível a todas as instituições, ou exclusivo de uma instituição. |
+| Versão do modelo | `TemplateVersion` | Fotografia imutável de um modelo publicado: os campos tipados e o corpo em HTML com Jinja ou em DOCX. |
+| Documento | `Document` | Documento administrativo de uma instituição, com autor, estado e a versão do modelo usada. |
+| Versão do documento | `DocumentVersion` | Fotografia imutável de um documento: título, seções, campos extraídos, estado e o tipo de mudança que a criou. |
+| Evidência | dentro de `extracted_fields` | O trecho da transcrição que sustenta o valor de um campo preenchido pela IA. |
+| Registro de auditoria | `AuditLog` | Evento imutável de quem fez o quê e quando: login, envio, geração, edição, aprovação, exportação, exclusão. |
+| Lançamento de consumo | `UsageRecord` | Uma entrada no consumo da instituição: segundos transcritos, tokens de LLM ou bytes armazenados. O uso é a soma dos lançamentos. |
+| Alerta de cota | `QuotaAlert` | Marca que a instituição já foi avisada de ter passado de um limite no período. |
 
----
-
-## 2. Visão Geral dos Relacionamentos e Diagrama ER
-
-Abaixo está o **mapa macro** de como as 14 entidades se conectam. Para visualizar todas as colunas, tipos e chaves de cada tabela em diagramas menores (divididos por contexto), acesse:
-
-👉 **[Diagramas Entidade-Relacionamento Detalhados (`docs/diagrama-er.md`)](./diagrama-er.md)**
+## Como as entidades se relacionam
 
 ```mermaid
 flowchart TB
-  subgraph Tenant["1. Identidade, Governança e Consumo"]
-    INST["Institution (Tenant)"]
-    USR["User (Admin / Funcionário)"]
-    AUD["AuditLog (Append-only)"]
-    USG["Usage (Cotas mensais)"]
+  subgraph Identidade["Identidade, auditoria e consumo"]
+    INST["Institution"]
+    USR["User"]
+    AUD["AuditLog"]
+    USG["UsageRecord e QuotaAlert"]
   end
 
-  subgraph MediaTrans["2. Mídia, Jobs e Transcrição"]
-    MED["Media (Vídeo/Áudio até 10 GB / 2h30)"]
-    JOB["Job (Filas Celery: io, cpu, ai)"]
-    TRN["Transcript (pt-BR)"]
-    SPK["Speaker (Falante 1, 2...)"]
-    SEG["TranscriptSegment (Trecho + Timestamp)"]
-    TED["TranscriptEdit (Histórico imutável)"]
+  subgraph Midia["Mídia, jobs e transcrição"]
+    MED["Media"]
+    UPS["MediaUploadSession"]
+    JOB["Job"]
+    TRN["Transcript"]
+    SPK["Speaker"]
+    SEG["TranscriptSegment"]
+    TED["TranscriptEdit"]
   end
 
-  subgraph Docs["3. Modelos e Documentos"]
+  subgraph Docs["Modelos e documentos"]
     TPL["Template"]
-    TPV["TemplateVersion (Imutável)"]
-    DOC["Document (Rascunho -> Validação -> Aprovado)"]
-    DCV["DocumentVersion (Campos + Evidências + DOCX/PDF)"]
+    TPV["TemplateVersion"]
+    DOC["Document"]
+    DCV["DocumentVersion"]
   end
 
-  INST --> USR & MED & TPL & DOC & JOB & AUD & USG
+  INST --> USR & MED & DOC & JOB & AUD & USG
   USR -->|envia| MED
-  USR -->|solicita e valida| DOC
+  MED --> UPS
   MED -->|gera| TRN
-  MED -->|processada por| JOB
-  TRN --> SPK & SEG
+  TRN --> SPK & SEG & TED
   SPK --> SEG
-  TRN --> TED
-  USR -->|edita| TED
   TPL --> TPV
   TPV -->|estrutura| DOC
-  TRN -.->|embasa evidências| DOC
   DOC --> DCV
+  SEG -.->|evidência| DCV
 ```
 
----
+A ligação entre um documento e as transcrições não é uma tabela: a geração recebe de 1
+a 20 transcrições, e cada campo preenchido aponta para os trechos que usou.
 
-## 3. Estruturas JSONB Importantes (Campos e Evidências)
+## Campos do modelo
 
-### 3.1. Esquema de Campos do Modelo (`TemplateVersion.fields_schema`)
-Cada campo possui `key`, `label`, `type` (`text`, `date` ou `list`), `required`, descrição opcional e regras `validation` próprias do tipo. Por exemplo:
+Cada versão de modelo traz em `fields_schema` a lista de campos. Cada campo tem
+`key`, `label`, `type` (`text`, `date` ou `list`), `required`, uma `description`
+opcional e regras de `validation` conforme o tipo — `min_length`, `max_length` e
+`pattern` para texto, `min_date` e `max_date` para datas, `min_items` e `max_items`
+para listas:
 
 ```json
 [
   {
     "key": "data_reuniao",
-    "label": "Data da Reunião",
+    "label": "Data da reunião",
     "type": "date",
     "required": true,
     "description": "Data em que a reunião ocorreu",
-    "validation": { "min_date": "2020-01-01", "max_date": "2030-12-31" }
+    "validation": { "min_date": "2020-01-01" }
   },
   {
     "key": "participantes",
-    "label": "Lista de Participantes",
+    "label": "Participantes",
     "type": "list",
     "required": true,
-    "description": "Nomes e cargos dos presentes identificados na reunião",
     "validation": { "min_items": 1 }
-  },
-  {
-    "key": "deliberacoes",
-    "label": "Deliberações e Encaminhamentos",
-    "type": "text",
-    "required": true,
-    "description": "Decisões tomadas, responsável e prazo acordado"
   }
 ]
 ```
 
-### 3.2. Campos Extraídos com Evidência (`DocumentVersion.extracted_fields`)
-Garante o cumprimento de `RF-19`, `RF-20` e `RN-08` (a IA nunca inventa valores; tudo que é preenchido aponta para o trecho da transcrição):
+O corpo do modelo é HTML com sintaxe Jinja, validada na publicação, ou um arquivo DOCX
+de até 10 MiB. Cada publicação cria uma nova `TemplateVersion` numerada; desativar um
+modelo não apaga as versões. Os quatro modelos padrão — ata, ofício, memorando e
+prestação de contas — são criados na instalação e não podem ser alterados pelas
+instituições.
+
+## Campos extraídos e evidências
+
+A IA devolve cada campo com um estado: `FILLED`, `PENDING` (não encontrado) ou
+`AMBIGUOUS` (a gravação traz informações conflitantes). Um campo preenchido cita os
+trechos que o sustentam; um campo sem valor explica o motivo:
 
 ```json
 {
@@ -118,82 +119,92 @@ Garante o cumprimento de `RF-19`, `RF-20` e `RN-08` (a IA nunca inventa valores;
     "confidence": 0.98,
     "evidences": [
       {
-        "transcript_id": "8f14e45f-ceea-467f-a8f1-...",
-        "segment_id": "3c91a110-12b4-4e89-9a01-...",
+        "transcript_id": "8f14e45f-…",
+        "segment_id": "3c91a110-…",
         "start_ms": 12400,
         "end_ms": 18900,
-        "quote": "Damos início à reunião ordinária do conselho hoje, dia 10 de novembro de 2026."
+        "quote": "Damos início à reunião ordinária do conselho hoje, dia 10 de novembro."
       }
     ]
   },
-  "numero_processo_sei": {
+  "numero_processo": {
     "value": null,
     "status": "PENDING",
     "confidence": 0.0,
     "evidences": [],
-    "missing_reason": "O número do processo administrativo não foi mencionado na gravação."
+    "missing_reason": "O número do processo não foi mencionado na gravação."
   }
 }
 ```
-> **Regra de Domínio (`RN-08`):** Enquanto existir qualquer campo com `required == true` no `TemplateVersion` cujo `status` em `DocumentVersion.extracted_fields` seja `"PENDING"` ou `"AMBIGUOUS"`, a transição do `Document` para `APPROVED` é bloqueada pelo domínio.
 
-### 3.2. Publicação e modelos padrão
+O backend confere cada evidência: o trecho precisa existir numa das transcrições
+usadas, e os tempos vêm do trecho, não da IA.
 
-Cada publicação cria uma `TemplateVersion` numerada e imutável; edições seguintes geram uma nova versão, sem sobrescrever o conteúdo publicado. O modelo atual aponta para a versão publicada mais recente. Desativar ou excluir via API é uma desativação lógica, preservando versões e referências. A instalação inicial inclui os modelos padrão de ata, ofício, memorando e prestação de contas, disponíveis para leitura em todas as instituições e protegidos contra alterações institucionais.
+> [!IMPORTANT]
+> Um documento só pode ser aprovado quando todos os campos obrigatórios estão
+> `FILLED` e têm valor. Um campo obrigatório `PENDING` ou `AMBIGUOUS` bloqueia a
+> aprovação com `409`.
 
-O corpo pode ser HTML com sintaxe Jinja validada na publicação ou um arquivo DOCX em Base64, limitado a 10 MiB e validado como pacote Office Open XML.
-
----
-
-## 4. Máquinas de Estado
-
-### 4.1. Máquina de Estados de `Document` (`RF-24`, `RF-25`, `RN-06` a `RN-10`)
+## Estados do documento
 
 ```mermaid
 stateDiagram-v2
-  [*] --> DRAFT : Criado ou gerado pela IA (RN-06)
-
-  DRAFT --> DRAFT : Edição de texto ou regeneração de seção (nova DocumentVersion)
-  DRAFT --> IN_VALIDATION : Solicitante envia para validação (RF-25)
-
-  IN_VALIDATION --> APPROVED : Solicitante aprova sem campos obrigatórios pendentes (RN-07, RN-08)
-  IN_VALIDATION --> RETURNED : Solicitante devolve com justificativa (RN-10)
-
-  RETURNED --> DRAFT : Solicitante edita documento devolvido
-  RETURNED --> IN_VALIDATION : Reenvia após ajustes
-
-  APPROVED --> DRAFT : Edição de aprovado cria nova DocumentVersion em Rascunho (RN-09)
+  [*] --> DRAFT : criado ou gerado pela IA
+  DRAFT --> DRAFT : edição, regeneração de seção ou restauração
+  DRAFT --> IN_VALIDATION : autor envia para validação
+  IN_VALIDATION --> APPROVED : validador aprova
+  IN_VALIDATION --> RETURNED : validador devolve com justificativa
+  RETURNED --> IN_VALIDATION : autor reenvia
+  RETURNED --> DRAFT : autor edita
+  APPROVED --> DRAFT : edição cria uma nova versão em rascunho
 ```
 
-### 4.2. Máquina de Estados de `Media` (`RF-05` a `RF-08`, `RN-05`, `RN-14`)
+- Quem valida é outro usuário com acesso ao documento. O próprio autor só pode
+  aprovar ou devolver se a instituição permitir (`allow_author_self_approval`).
+- A devolução exige uma justificativa.
+- Um documento em validação não pode ser editado até a decisão.
+- Toda mudança — edição, regeneração, restauração ou troca de estado — cria uma nova
+  `DocumentVersion` (`change_type`: `CREATED`, `EDITED`, `SECTION_REGENERATED`,
+  `RESTORED` ou `STATUS_CHANGED`). Restaurar copia uma versão antiga para uma nova; o
+  histórico nunca é alterado.
+
+## Estados da mídia
 
 ```mermaid
 stateDiagram-v2
-  [*] --> UPLOADING : Inicia upload multipart (valida <= 10 GB e <= 2h30)
-
-  UPLOADING --> PROCESSING : Conclui envio das partes de 50 MB no Silo
-  UPLOADING --> ABORTED : Cancelado pelo usuário ou expirado após 24h
-
-  PROCESSING --> READY : Worker ffprobe valida integridade, áudio e duração <= 2h30 (WK-02)
-  PROCESSING --> FAILED : Arquivo corrompido, sem áudio ou duração > 2h30
-
-  READY --> DELETED : Excluída pelo usuário (RF-07) ou política de retenção (RN-14)
+  [*] --> UPLOADING : envio iniciado, limites conferidos
+  UPLOADING --> PROCESSING : todas as partes enviadas
+  UPLOADING --> CANCELED : usuário cancela
+  UPLOADING --> FAILED : envio expira após 24 horas
+  PROCESSING --> READY : ffprobe confirma integridade, áudio e duração
+  PROCESSING --> FAILED : arquivo corrompido, sem áudio ou longo demais
 ```
 
-### 4.3. Máquina de Estados de `Job` (`RF-09`, `RNF-04`, `WK-01`)
+Uma mídia comprimida já nasce `READY`. Excluir uma mídia — pelo usuário ou pela
+política de retenção — apaga os arquivos no Silo e o registro no banco, junto com as
+transcrições dela; a exclusão fica na auditoria.
+
+## Estados do job
 
 ```mermaid
 stateDiagram-v2
-  [*] --> QUEUED : Job criado no banco e publicado no Redis
-
-  QUEUED --> PROCESSING : Worker Celery assume a execução
-  QUEUED --> CANCELED : Cancelado pelo usuário antes de iniciar
-
-  PROCESSING --> PROCESSING : Atualiza progresso de 0 a 100 por cento
-  PROCESSING --> COMPLETED : Tarefa finalizada com sucesso
-  PROCESSING --> QUEUED : Falha transitória (reenfileirado com backoff)
-  PROCESSING --> FAILED : Erro definitivo ou limite de tentativas atingido
-  PROCESSING --> CANCELED : Cancelado pelo usuário (revoga task e limpa temporários)
-
-  FAILED --> QUEUED : Reprocessamento manual solicitado pelo usuário (RF-09)
+  [*] --> QUEUED : criado no banco e publicado no Redis
+  QUEUED --> PROCESSING : worker assume
+  QUEUED --> CANCELED : cancelado antes de começar
+  PROCESSING --> PROCESSING : progresso de 0 a 100
+  PROCESSING --> COMPLETED : concluído
+  PROCESSING --> QUEUED : falha transitória, nova tentativa
+  PROCESSING --> FAILED : erro definitivo ou tentativas esgotadas
+  PROCESSING --> CANCELED : cancelado durante a execução
+  FAILED --> QUEUED : reprocessamento pedido pelo usuário
+  CANCELED --> QUEUED : reprocessamento pedido pelo usuário
 ```
+
+Os tipos de job são `METADATA_EXTRACTION`, `VIDEO_COMPRESSION`, `TRANSCRIPTION`,
+`DOCUMENT_GENERATION`, `DOCUMENT_REVIEW` e `DOCUMENT_EXPORT`. As transições permitidas
+estão em [`domain/jobs.py`](../src/docflow/domain/jobs.py).
+
+## Referências
+
+- Requisitos: RF-05 a RF-12, RF-14 a RF-16, RF-19 a RF-21, RF-24 a RF-26, RNF-04
+- Regras de negócio: RN-01, RN-04 a RN-12, RN-14 a RN-18

@@ -29,3 +29,7 @@ This is the canonical project structure. Start with task-relevant files below. O
 This project uses **Tailwind CSS v4** through the `@tailwindcss/vite` plugin configured in `vite.config.ts`. `src/index.css` imports Tailwind with `@import 'tailwindcss';`. Use Tailwind utility classes directly in JSX and put global CSS or Tailwind v4 theme customization in `src/index.css`. This scaffold does not need a Tailwind config file or PostCSS config.
 
 `src/main.tsx` imports `src/index.css`, so global font wiring belongs in `src/index.css`. Keep CSS `@import` statements first, then add any `@font-face` rules and font-family defaults there.
+
+## Documentation
+
+Markdown docs (`docs/`, each module's `docs/`, READMEs) follow `docs/guia-de-estilo-documentacao.md`: plain titles without file paths, a short opening saying what the doc covers, no issue IDs in the body (they go in a final "Referências" section), and GitHub alerts (`> [!NOTE]`) for callouts. Check facts against the code before writing them, and update docs in the same PR as the behavior change. New docs must be added to the `nav` in `infra/tools/mkdocs/mkdocs.yml`, which publishes the documentation hub.

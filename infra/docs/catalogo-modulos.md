@@ -1,90 +1,111 @@
-# Catálogo de Domínios, Submódulos, Dockerfiles e Cloudflare Tunnel
+# Catálogo de módulos
 
-Este documento detalha os **4 domínios** da infraestrutura do **DocFlow** em `infra/` (`databases`, `apps`, `tools`, `observability`), como os **2 `Dockerfile`s** do projeto mapeiam para os submódulos de `apps`, a topologia da rede `shared-network` e a exposição via **Cloudflare Tunnel**.
+Cada serviço que o Terraform sobe no servidor: em que domínio fica, que contêiner cria
+e por onde é acessado. Consulte para achar o módulo de um serviço ou o endereço de um
+contêiner. A organização geral está em [Infraestrutura](../README.md).
 
----
+## Serviços por domínio
 
-## 1. Relação entre os `Dockerfile`s do Projeto e o Domínio `apps`
+Todos os contêineres estão na rede `shared-network` e se encontram pelo nome do
+contêiner.
 
-Em todo o monorepo do DocFlow, existem **apenas 2 `Dockerfile`s** (um para cada aplicação que nós desenvolvemos):
+| Domínio | Módulo | Contêiner | Endereço interno | Porta no servidor | O que é |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `databases` | `postgres` | `postgres` | `postgres:5432` | — | PostgreSQL 16.2 |
+| `databases` | `redis` | `redis` | `redis:6379` | `redis_port` | Redis 7: fila do Celery, sessões e limites de taxa |
+| `databases` | `silo` | `silo` | `silo:9000` (S3), `silo:9001` (console) | 9000 e 9001 | Armazenamento S3 compatível com MinIO |
+| `apps` | `web` | `docflow-web` | `docflow-web:80` | — | Frontend React servido pelo Nginx |
+| `apps` | `server` | `docflow-api` | `docflow-api:8000` | — | API FastAPI; aplica as migrações ao subir |
+| `apps` | `server` | `docflow-worker-io` | — | — | Worker da fila `io` |
+| `apps` | `server` | `docflow-worker-cpu` | — | — | Worker da fila `cpu` (FFmpeg e LibreOffice) |
+| `apps` | `server` | `docflow-worker-ai` | — | — | Worker da fila `ai` (Deepgram e Gemini) |
+| `tools` | `pgadmin` | `pgadmin` | `pgadmin:80` | `pgadmin_port` | Administração do PostgreSQL |
+| `tools` | `portainer` | `portainer` | `portainer:9443` | 9443 | Administração dos contêineres |
+| `tools` | `sonarqube` | `sonarqube` | `sonarqube:9000` | 9002 | Análise estática de código |
+| `tools` | `mkdocs` | `docflow-docs` | `docflow-docs:8080` | `mkdocs_port` (8090) | Hub de documentação |
+| `observability` | `grafana` | `grafana` | `grafana:3000` | `grafana_port` | Painéis e alertas |
+| `observability` | `grafana_loki` | `grafana-loki` | `grafana-loki:3100` | `loki_port` | Logs, guardados no bucket `loki-data` do Silo |
+| `observability` | `grafana_alloy` | `grafana-alloy` | — | — | Coleta os logs dos contêineres |
+| `observability` | `prometheus` | `prometheus` | `prometheus:9090` | 9091 | Métricas |
 
-| Dockerfile no Monorepo | Imagem Gerada (GHCR) | Submódulo Terraform Correspondente | Contêineres Provisionados pelo Submódulo |
-| :--- | :--- | :--- | :--- |
-| [`apps/web/Dockerfile`](../../apps/web/Dockerfile) | `ghcr.io/<org>/docflow-web:<tag>` | `infra/apps/modules/web` | **`docflow-web`**: Frontend React compilado servido via Nginx (porta `80`). |
-| `apps/server/Dockerfile` | `ghcr.io/<org>/docflow-server:<tag>` | `infra/apps/modules/server` | Usa **1 único `docker_image`** (`docflow-server`) e sobe os contêineres mudando apenas o `command`:<br>1. **`docflow-api`** (`uvicorn app.main:app --host 0.0.0.0 --port 8000`)<br>2. **`docflow-worker-io`** (`celery -A app.worker worker -Q io`)<br>3. **`docflow-worker-cpu`** (`celery -A app.worker worker -Q cpu` — com limites dedicados de CPU/RAM para FFmpeg/LibreOffice)<br>4. **`docflow-worker-ai`** (`celery -A app.worker worker -Q ai` — chamadas Deepgram e Gemini) |
+As portas no servidor não passam pelo túnel: o acesso a elas é pela rede do Tailscale.
+O acesso público passa pelo Cloudflare Tunnel (veja [abaixo](#acesso-público)).
 
-> **Por que isso é ótimo?**
-> Evitamos duplicar `Dockerfile`s e evitamos criar 4 submódulos quase idênticos para o backend. O submódulo `infra/apps/modules/server` baixa a imagem `docflow-server` uma única vez (`keep_locally = true`) e instancia a API e os workers compartilhando as mesmas variáveis de banco, Redis e Silo.
+## Uma imagem, quatro contêineres
 
----
+O backend tem um único `Dockerfile` (`apps/server/Dockerfile`). O módulo
+`apps/modules/server` baixa a imagem uma vez e cria quatro contêineres que só mudam no
+comando:
 
-## 2. Catálogo Completo dos 4 Domínios e Submódulos
+| Contêiner | Comando |
+| :--- | :--- |
+| `docflow-api` | `alembic upgrade head && uvicorn docflow.main:app --host 0.0.0.0 --port 8000` |
+| `docflow-worker-io` | `celery -A docflow.worker worker -Q io` |
+| `docflow-worker-cpu` | `celery -A docflow.worker worker -Q cpu` |
+| `docflow-worker-ai` | `celery -A docflow.worker worker -Q ai` |
 
-Cada um dos 4 domínios possui seu próprio workspace no **HCP Terraform Cloud** e sua própria pasta no **Infisical**:
+Os quatro recebem as mesmas variáveis de ambiente. Só o `docflow-worker-cpu` tem
+limites: 2 GB de memória e 1024 *CPU shares*, para que uma conversão de vídeo não
+esgote a memória do servidor.
 
-| Domínio | Submódulo (`modules/<servico>`) | Descrição Técnica | Rede Docker | Hostname Interno (DNS Docker) |
-| :--- | :--- | :--- | :--- | :--- |
-| **`databases`** | `postgres` | Banco relacional principal (PostgreSQL 16.2 Alpine) com logs de conexão e *slow queries* habilitados. | `shared-network` | `postgres:5432` |
-| **`databases`** | `redis` | Broker do Celery, cache e controle de *rate limit* com quotas de CPU/RAM e persistência. | `shared-network` | `redis:6379` |
-| **`databases`** | `silo` | Object Storage S3-compatível on-premise (Silo, fork do MinIO) + container de setup de buckets (`media-raw`, `media-processed`, `documents`, `observability`) e usuários. | `shared-network` | `silo:9000` (API S3)<br>`silo:9001` (Console) |
-| **`apps`** | `web` | Frontend SPA em React + Nginx (`apps/web/Dockerfile`). | `shared-network` | `docflow-web:80` |
-| **`apps`** | `server` | Monolito modular Python (`apps/server/Dockerfile`): sobe o container `docflow-api` (FastAPI) e os containers `docflow-worker-io`, `docflow-worker-cpu` e `docflow-worker-ai` (Celery). | `shared-network` | `docflow-api:8000`<br>`docflow-worker-io`<br>`docflow-worker-cpu`<br>`docflow-worker-ai` |
-| **`tools`** | `pgadmin` | Interface web administrativa para inspeção e manutenção do PostgreSQL. | `shared-network` | `pgadmin:80` |
-| **`tools`** | `portainer` | Gerenciamento visual dos contêineres, volumes e imagens do servidor Docker. | `shared-network` | `portainer:9443` |
-| **`tools`** | `mkdocs` | Hub de documentação (MkDocs Material): páginas editoriais em `infra/tools/mkdocs/pages/` e documentos dos módulos, com menu por assunto no `mkdocs.yml`; imagem de `infra/tools/mkdocs/Dockerfile`, publicada pelo workflow `deploy-docs.yml`. | `shared-network` | `docflow-docs:8080` |
-| **`observability`** | `grafana` | Painel unificado de observabilidade com *datasources* e dashboards provisionados via `upload`. | `shared-network` | `grafana:3000` |
-| **`observability`** | `grafana_loki` | Agregador de logs estruturados persistindo chunks no bucket de observabilidade do Silo (S3). | `shared-network` | `grafana-loki:3100` |
-| **`observability`** | `grafana_alloy` | Agente coletor de logs e métricas dos contêineres Docker. | `shared-network` | `grafana-alloy` |
+> [!WARNING]
+> Não há contêiner do Celery Beat em produção. As rotinas agendadas — retenção de
+> mídias, limpeza de envios abandonados, limpeza de temporários e consolidação do
+> consumo — estão no código, mas não rodam até que um contêiner
+> `celery -A docflow.worker beat` seja adicionado ao módulo `server`.
 
----
+A web tem o próprio `Dockerfile` (`apps/web/Dockerfile`) e o módulo `apps/modules/web`.
+As imagens ficam no GitHub Container Registry, e os workflows de deploy trocam a tag
+(`server_image_tag`, `web_image_tag`) a cada build.
 
-## 3. Exposição Segura à Internet via Cloudflare Tunnel (DNS + TLS)
+## Armazenamento no Silo
 
-O servidor on-premise do DocFlow utiliza **Cloudflare Tunnel (`cloudflared`)** para expor os serviços necessários à internet. Assim, **DNS e certificados TLS/HTTPS são 100% providos pela Cloudflare**, sem necessidade de abrir portas `80`/`443` no roteador ou manter proxy Let's Encrypt local:
+O contêiner de setup do Silo cria os buckets e o usuário da aplicação:
+
+| Bucket | Conteúdo |
+| :--- | :--- |
+| `media-raw` | Mídias enviadas pelos usuários e as versões comprimidas |
+| `media-processed` | Reservado: nenhum fluxo grava nele hoje; a retenção só o limpa |
+| `documents` | Documentos exportados (DOCX e PDF) |
+| `loki-data` | Logs do Loki |
+
+> [!NOTE]
+> O setup cria um único usuário de aplicação (`silo_docflow_app_user`), com acesso de
+> leitura e escrita. O Loki usa as mesmas credenciais: trocar a senha desse usuário
+> derruba a API e os logs juntos.
+
+## Acesso público
+
+O Cloudflare Tunnel publica três endereços, com DNS e HTTPS da Cloudflare, sem abrir
+portas no roteador:
 
 ```mermaid
 flowchart LR
-  Browser["Navegador do Usuário"]
-  CF["Cloudflare Edge\n(DNS + Certificado TLS Automático + WAF)"]
-
-  subgraph Server["Servidor On-Premise (Rede: shared-network)"]
-    CFD["Cloudflare Tunnel (cloudflared)\n(Conexão Outbound-Only)"]
-    Web["docflow-web:80\n(apps/modules/web)"]
-    API["docflow-api:8000\n(apps/modules/server)"]
-    Silo["silo:9000\n(databases/modules/silo)"]
-    Graf["grafana:3000\n(observability/modules/grafana)"]
-  end
-
-  Browser -->|HTTPS TLS 1.3| CF
-  CF <==>|Túnel Criptografado Outbound| CFD
-  CFD -->|app.dominio.com| Web
-  CFD -->|api.dominio.com| API
-  CFD -->|s3.dominio.com| Silo
-  CFD -->|grafana.dominio.com| Graf
+  U["Navegador"] -->|HTTPS| CF["Cloudflare"]
+  CF <-->|túnel de saída| T["cloudflared<br/>no servidor"]
+  T -->|docflow.gabrieldevops.dev.br| W["docflow-web:80"]
+  T -->|docflow-api.gabrieldevops.dev.br| A["docflow-api:8000"]
+  T -->|docflow-s3.gabrieldevops.dev.br| S["silo:9000"]
 ```
 
-### Principais Vantagens dessa Topologia:
-1. **DNS e TLS Gerenciados pela Cloudflare**: os subdomínios (`app.`, `api.`, `s3.`) são roteados automaticamente pelo túnel com HTTPS ativo de fábrica.
-2. **Upload Multipart Direto para o Silo (`s3.<dominio>`)**: o navegador faz upload multipart de vídeos de até 10 GB direto para o endpoint HTTPS `s3.<dominio>` (que aponta pelo túnel para `silo:9000`), usando URLs pré-assinadas emitidas pela `docflow-api`.
+O endereço S3 existe porque o navegador envia as mídias direto ao Silo, com URLs
+assinadas pela API (veja
+[Upload de mídias grandes](../../apps/server/docs/upload-multipart.md)).
 
----
+> [!NOTE]
+> O `cloudflared` e as rotas do túnel não são gerenciados por este repositório: mudanças
+> de hostname são feitas no painel da Cloudflare.
 
-## 4. Topologia da Rede `shared-network` e Ordem de Subida
+## A rede compartilhada
 
-1. **Criação Única no Domínio `databases`**:
-   Como os bancos de dados são a base de tudo, a rede global `shared-network` é criada em `infra/databases/modules/env_base/main.tf`:
-   ```hcl
-   resource "docker_network" "shared" {
-     name   = "shared-network"
-     driver = "bridge"
-   }
-   ```
-2. **Consumo via `data` nos Demais Domínios (`apps`, `tools`, `observability`)**:
-   Nos módulos `env_base` de `apps`, `tools` e `observability`, a rede é referenciada via *data source*:
-   ```hcl
-   data "docker_network" "shared" {
-     name = "shared-network"
-   }
-   ```
-3. **Ordem de Provisionamento**:
-   1º **`databases`** (cria a `shared-network` e sobe `postgres`, `redis` e `silo`) → 2º **`apps`**, **`tools`** e **`observability`** (em qualquer ordem).
+O domínio `databases` cria a rede em `databases/modules/env_base`:
+
+```hcl
+resource "docker_network" "shared" {
+  name   = "shared-network"
+  driver = "bridge"
+}
+```
+
+Os demais domínios só a leem, com `data "docker_network" "shared"`. Por isso
+`databases` é sempre aplicado primeiro.
