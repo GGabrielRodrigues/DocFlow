@@ -45,6 +45,7 @@ import { UsersPage } from "@/modules/admin/UsersPage"
 import { AuthFlow, type LoginAttemptOutcome } from "@/modules/auth/AuthFlow"
 import { ApiDocumentWizardPage } from "@/modules/documents/ApiDocumentWizardPage"
 import { ApiDocumentsPage } from "@/modules/documents/ApiDocumentsPage"
+import { ApiValidationsPage } from "@/modules/documents/ApiValidationsPage"
 import { DocumentFormPage } from "@/modules/documents/DocumentFormPage"
 import { DocumentsPage } from "@/modules/documents/DocumentsPage"
 import { ValidationsPage } from "@/modules/documents/ValidationsPage"
@@ -1109,14 +1110,24 @@ export function AppShell() {
             <Route
               path="/validations"
               element={
-                <ValidationsPage
-                  documents={scopedDocuments}
-                  users={knownUsers}
-                  isAdmin={isAdmin}
-                  update={(id, status) =>
-                    updateValidationMutation.mutate({ id, status })
-                  }
-                />
+                API_MODE ? (
+                  <ApiValidationsPage
+                    currentUser={currentUser}
+                    users={knownUsers}
+                    isAdmin={isAdmin}
+                    onNotify={notify}
+                  />
+                ) : (
+                  <ValidationsPage
+                    documents={scopedDocuments}
+                    users={knownUsers}
+                    isAdmin={isAdmin}
+                    currentUser={currentUser}
+                    update={(id, status) =>
+                      updateValidationMutation.mutate({ id, status })
+                    }
+                  />
+                )
               }
             />
             <Route

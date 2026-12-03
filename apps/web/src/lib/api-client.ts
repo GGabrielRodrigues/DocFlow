@@ -14,10 +14,13 @@ import type {
   DocumentCreateRequest,
   DocumentDetail,
   DocumentDiffResponse,
+  DocumentExportRequest,
+  DocumentExportResponse,
   DocumentGenerationRequest,
   DocumentListResponse,
   DocumentPatchRequest,
   DocumentRestoreRequest,
+  DocumentReturnRequest,
   DocumentReviewRequest,
   DocumentReviewResponse,
   DocumentStateChangeRequest,
@@ -621,5 +624,44 @@ export const docflowTypedApi = {
         pathParams: { document_id: documentId },
         body,
       }),
+    listPendingValidation: (
+      query?: DocumentListQuery,
+    ): Promise<DocumentListResponse> =>
+      openapiRequest("/api/v1/documents/pending-validation", "get", { query }),
+    approveDocument: (
+      documentId: string,
+      body: DocumentStateChangeRequest,
+    ): Promise<DocumentDetail> =>
+      openapiRequest("/api/v1/documents/{document_id}/approve", "post", {
+        pathParams: { document_id: documentId },
+        body,
+      }),
+    returnDocument: (
+      documentId: string,
+      body: DocumentReturnRequest,
+    ): Promise<DocumentDetail> =>
+      openapiRequest("/api/v1/documents/{document_id}/return", "post", {
+        pathParams: { document_id: documentId },
+        body,
+      }),
+    requestExport: (
+      documentId: string,
+      body: DocumentExportRequest,
+    ): Promise<DocumentExportResponse> =>
+      openapiRequest("/api/v1/documents/{document_id}/exports", "post", {
+        pathParams: { document_id: documentId },
+        body,
+      }),
+    getExportStatus: (
+      documentId: string,
+      jobId: string,
+    ): Promise<DocumentExportResponse> =>
+      openapiRequest(
+        "/api/v1/documents/{document_id}/exports/{job_id}",
+        "get",
+        {
+          pathParams: { document_id: documentId, job_id: jobId },
+        },
+      ),
   },
 }

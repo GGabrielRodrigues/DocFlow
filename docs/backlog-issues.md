@@ -582,9 +582,9 @@ Cobre RF-21, RF-22, RF-26. Depende de BE-15, BE-17.
 
 ### FE-14 · Fluxo de validação e exportação `[M3][frontend][feature][M]`
 Cobre RF-23, RF-24, RF-25. Depende de BE-16, BE-18.
-- [ ] Enviar para validação, aprovar, devolver com justificativa (validação por usuário ativo; autoaprovação segue a política institucional)
-- [ ] Mensagens claras de bloqueio (campos obrigatórios pendentes)
-- [ ] Exportar DOCX/PDF
+- [x] Enviar para validação, aprovar, devolver com justificativa (validação por usuário ativo; autoaprovação segue a política institucional)
+- [x] Mensagens claras de bloqueio (campos obrigatórios pendentes)
+- [x] Exportar DOCX/PDF
 
 ### FE-15 · Dashboard, busca e auditoria `[M3][frontend][feature][M]`
 Cobre RF-27, RF-28, RF-29. Dashboard real, busca/filtros globais e tela de auditoria do administrador.
