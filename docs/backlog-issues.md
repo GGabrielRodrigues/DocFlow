@@ -577,8 +577,8 @@ Cobre RF-18, RF-19, RF-20. Depende de BE-14.
 
 ### FE-13 · Editor de documento, versões e revisão automática `[M3][frontend][feature][L]`
 Cobre RF-21, RF-22, RF-26. Depende de BE-15, BE-17.
-- [ ] Edição, regeneração de seção, sugestões da revisão automática aplicáveis com um clique
-- [ ] Histórico de versões com comparação e restauração
+- [x] Edição, regeneração de seção, sugestões da revisão automática aplicáveis com um clique
+- [x] Histórico de versões com comparação e restauração
 
 ### FE-14 · Fluxo de validação e exportação `[M3][frontend][feature][M]`
 Cobre RF-23, RF-24, RF-25. Depende de BE-16, BE-18.

@@ -13,10 +13,16 @@ import type {
   DocumentApprovalPolicyUpdate,
   DocumentCreateRequest,
   DocumentDetail,
+  DocumentDiffResponse,
   DocumentGenerationRequest,
   DocumentListResponse,
   DocumentPatchRequest,
+  DocumentRestoreRequest,
+  DocumentReviewRequest,
+  DocumentReviewResponse,
   DocumentStateChangeRequest,
+  DocumentVersionListResponse,
+  DocumentVersionResponse,
   ForgotPasswordRequest,
   InstitutionDetailResponse,
   InstitutionProfileUpdate,
@@ -44,6 +50,7 @@ import type {
   RenameSpeakerRequest,
   ResetPasswordRequest,
   SearchResponse,
+  SectionRegenerationRequest,
   SegmentEditRequest,
   SegmentResponse,
   SpeakerResponse,
@@ -74,30 +81,28 @@ export type HttpMethod = "get" | "post" | "put" | "patch" | "delete"
 
 export type PathMethods<P extends ApiPath> = Extract<keyof paths[P], HttpMethod>
 
-export type OperationFor<
-  P extends ApiPath,
-  M extends PathMethods<P>,
-> = paths[P][M]
+export type OperationFor<P extends ApiPath,
+M extends PathMethods<P>,> = paths[P][M]
 
-export type ExtractJsonSuccess<Op> = Op extends {
+export type ExtractJsonSuccess<Op,> = Op extends {
   responses: infer R
 }
   ? "200" extends keyof R
-    ? R["200"] extends { content: { "application/json": infer T200 } }
-      ? T200
+  ? R["200"] extends { content: { "application/json": infer T200 } }
+  ? T200
+  : void
+  : "201" extends keyof R
+    ? R["201"] extends { content: { "application/json": infer T201 } }
+    ? T201
+    : void
+    : "202" extends keyof R
+      ? R["202"] extends { content: { "application/json": infer T202 } }
+      ? T202
       : void
-    : "201" extends keyof R
-      ? R["201"] extends { content: { "application/json": infer T201 } }
-        ? T201
-        : void
-      : "202" extends keyof R
-        ? R["202"] extends { content: { "application/json": infer T202 } }
-          ? T202
-          : void
-        : void
+      : void
   : void
 
-export type ExtractRequestBody<Op> = Op extends {
+export type ExtractRequestBody<Op,> = Op extends {
   requestBody: { content: { "application/json": infer B } }
 }
   ? B
@@ -140,7 +145,7 @@ function normalizeQueryParams(
   const cleaned: Record<string, string | number | boolean | undefined> = {}
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== null) {
-      cleaned[key] = value as string | number | boolean
+      cleaned[key] = (value as string | number | boolean)
     }
   }
   return cleaned
@@ -149,10 +154,8 @@ function normalizeQueryParams(
 /**
  * Executa uma chamada HTTP tipada garantida pelo contrato `contracts/openapi.json` (FE-03).
  */
-export async function openapiRequest<
-  P extends ApiPath,
-  M extends PathMethods<P>,
->(
+export async function openapiRequest<P extends ApiPath,
+M extends PathMethods<P>,>(
   path: P,
   method: M,
   init: TypedRequestInit<OperationFor<P, M>> = {},
@@ -176,47 +179,31 @@ export async function openapiRequest<
   )
 }
 
-export type AuditListQuery = NonNullable<
-  operations["list_audit_logs_api_v1_audit_get"]["parameters"]["query"]
->
+export type AuditListQuery = NonNullable<operations["list_audit_logs_api_v1_audit_get"]["parameters"]["query"]>
 
-export type MediaListQuery = NonNullable<
-  operations["list_media_api_v1_media_get"]["parameters"]["query"]
->
+export type MediaListQuery = NonNullable<operations["list_media_api_v1_media_get"]["parameters"]["query"]>
 
-export type JobListQuery = NonNullable<
-  operations["list_jobs_api_v1_jobs_get"]["parameters"]["query"]
->
+export type JobListQuery = NonNullable<operations["list_jobs_api_v1_jobs_get"]["parameters"]["query"]>
 
-export type TemplateListQuery = NonNullable<
-  operations["list_templates_api_v1_templates_get"]["parameters"]["query"]
->
+export type TemplateListQuery = NonNullable<operations["list_templates_api_v1_templates_get"]["parameters"]["query"]>
 
-export type TemplateVersionListQuery = NonNullable<
-  operations["list_versions_api_v1_templates__template_id__versions_get"]["parameters"]["query"]
->
+export type TemplateVersionListQuery = NonNullable<operations["list_versions_api_v1_templates__template_id__versions_get"]["parameters"]["query"]>
 
-export type TranscriptListQuery = NonNullable<
-  operations["list_transcripts_api_v1_transcripts_get"]["parameters"]["query"]
->
+export type TranscriptListQuery = NonNullable<operations["list_transcripts_api_v1_transcripts_get"]["parameters"]["query"]>
 
-export type TranscriptSegmentsQuery = NonNullable<
-  operations["list_segments_api_v1_transcripts__transcript_id__segments_get"]["parameters"]["query"]
->
+export type TranscriptSegmentsQuery = NonNullable<operations["list_segments_api_v1_transcripts__transcript_id__segments_get"]["parameters"]["query"]>
 
 export type TranscriptExportFormat = "txt" | "docx" | "srt" | "vtt"
 
-export type SearchQuery = NonNullable<
-  operations["search_api_v1_search_get"]["parameters"]["query"]
->
+export type SearchQuery = NonNullable<operations["search_api_v1_search_get"]["parameters"]["query"]>
 
-export type UserListQuery = NonNullable<
-  operations["list_users_api_v1_users_get"]["parameters"]["query"]
->
+export type UserListQuery = NonNullable<operations["list_users_api_v1_users_get"]["parameters"]["query"]>
 
-export type DocumentListQuery = NonNullable<
-  operations["list_documents_api_v1_documents_get"]["parameters"]["query"]
->
+export type DocumentListQuery = NonNullable<operations["list_documents_api_v1_documents_get"]["parameters"]["query"]>
+
+export type DocumentVersionListQuery = NonNullable<operations["list_document_versions_api_v1_documents__document_id__versions_get"]["parameters"]["query"]>
+
+export type DocumentDiffQuery = NonNullable<operations["diff_document_versions_api_v1_documents__document_id__diff_get"]["parameters"]["query"]>
 
 /**
  * Cliente de API de alto nível tipado a partir do esquema OpenAPI (`contracts/openapi.json`).
@@ -265,8 +252,7 @@ export const docflowTypedApi = {
       openapiRequest("/api/v1/auth/forgot-password", "post", { body }),
     resetPassword: (body: ResetPasswordRequest): Promise<MessageResponse> =>
       openapiRequest("/api/v1/auth/reset-password", "post", { body }),
-    getMe: (): Promise<MeResponse> =>
-      openapiRequest("/api/v1/auth/me", "get"),
+    getMe: (): Promise<MeResponse> => openapiRequest("/api/v1/auth/me", "get"),
   },
   media: {
     initUpload: (body: UploadInitRequest): Promise<UploadInitResponse> =>
@@ -373,7 +359,10 @@ export const docflowTypedApi = {
         "/api/v1/templates/{template_id}/versions/{version_number}",
         "get",
         {
-          pathParams: { template_id: templateId, version_number: versionNumber },
+          pathParams: {
+            template_id: templateId,
+            version_number: versionNumber,
+          },
         },
       ),
   },
@@ -553,15 +542,82 @@ export const docflowTypedApi = {
       fieldKey: string,
       body: CompleteDocumentFieldRequest,
     ): Promise<DocumentDetail> =>
-      openapiRequest("/api/v1/documents/{document_id}/fields/{field_key}", "patch", {
-        pathParams: { document_id: documentId, field_key: fieldKey },
-        body,
-      }),
+      openapiRequest(
+        "/api/v1/documents/{document_id}/fields/{field_key}",
+        "patch",
+        {
+          pathParams: { document_id: documentId, field_key: fieldKey },
+          body,
+        },
+      ),
     submitForValidation: (
       documentId: string,
       body: DocumentStateChangeRequest,
     ): Promise<DocumentDetail> =>
-      openapiRequest("/api/v1/documents/{document_id}/submit-validation", "post", {
+      openapiRequest(
+        "/api/v1/documents/{document_id}/submit-validation",
+        "post",
+        {
+          pathParams: { document_id: documentId },
+          body,
+        },
+      ),
+    regenerateSection: (
+      documentId: string,
+      sectionKey: string,
+      body: SectionRegenerationRequest,
+    ): Promise<DocumentDetail> =>
+      openapiRequest(
+        "/api/v1/documents/{document_id}/sections/{section_key}/regenerate",
+        "post",
+        {
+          pathParams: { document_id: documentId, section_key: sectionKey },
+          body,
+        },
+      ),
+    reviewDocument: (
+      documentId: string,
+      body: DocumentReviewRequest,
+    ): Promise<DocumentReviewResponse> =>
+      openapiRequest("/api/v1/documents/{document_id}/review", "post", {
+        pathParams: { document_id: documentId },
+        body,
+      }),
+    listVersions: (
+      documentId: string,
+      query?: DocumentVersionListQuery,
+    ): Promise<DocumentVersionListResponse> =>
+      openapiRequest("/api/v1/documents/{document_id}/versions", "get", {
+        pathParams: { document_id: documentId },
+        query,
+      }),
+    getVersion: (
+      documentId: string,
+      versionNumber: number,
+    ): Promise<DocumentVersionResponse> =>
+      openapiRequest(
+        "/api/v1/documents/{document_id}/versions/{version_number}",
+        "get",
+        {
+          pathParams: {
+            document_id: documentId,
+            version_number: versionNumber,
+          },
+        },
+      ),
+    diffVersions: (
+      documentId: string,
+      query: DocumentDiffQuery,
+    ): Promise<DocumentDiffResponse> =>
+      openapiRequest("/api/v1/documents/{document_id}/diff", "get", {
+        pathParams: { document_id: documentId },
+        query,
+      }),
+    restoreVersion: (
+      documentId: string,
+      body: DocumentRestoreRequest,
+    ): Promise<DocumentDetail> =>
+      openapiRequest("/api/v1/documents/{document_id}/restore", "post", {
         pathParams: { document_id: documentId },
         body,
       }),

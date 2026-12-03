@@ -44,6 +44,7 @@ import { InstitutionPage } from "@/modules/admin/InstitutionPage"
 import { UsersPage } from "@/modules/admin/UsersPage"
 import { AuthFlow, type LoginAttemptOutcome } from "@/modules/auth/AuthFlow"
 import { ApiDocumentWizardPage } from "@/modules/documents/ApiDocumentWizardPage"
+import { ApiDocumentsPage } from "@/modules/documents/ApiDocumentsPage"
 import { DocumentFormPage } from "@/modules/documents/DocumentFormPage"
 import { DocumentsPage } from "@/modules/documents/DocumentsPage"
 import { ValidationsPage } from "@/modules/documents/ValidationsPage"
@@ -1041,11 +1042,20 @@ export function AppShell() {
             <Route
               path="/documents"
               element={
-                <DocumentsPage
-                  documents={scopedDocuments}
-                  users={knownUsers}
-                  onNavigate={navigateToPage}
-                />
+                API_MODE ? (
+                  <ApiDocumentsPage
+                    currentUser={currentUser}
+                    users={knownUsers}
+                    onNavigate={navigateToPage}
+                    onNotify={notify}
+                  />
+                ) : (
+                  <DocumentsPage
+                    documents={scopedDocuments}
+                    users={knownUsers}
+                    onNavigate={navigateToPage}
+                  />
+                )
               }
             />
             <Route

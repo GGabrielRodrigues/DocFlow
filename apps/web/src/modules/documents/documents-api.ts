@@ -1,12 +1,69 @@
 import { docflowTypedApi } from "@/lib/api-client"
 import type {
   DocumentDetail,
+  DocumentDiffResponse,
+  DocumentListItem,
   DocumentPatchRequest,
+  DocumentReviewResponse,
+  DocumentStatus as ApiDocumentStatus,
+  DocumentVersionListResponse,
   JobResponse,
 } from "@/lib/api-schema.gen"
 import { ApiProblemError } from "@/lib/http-client"
+import type { DocumentItem, DocumentStatus } from "@/lib/types"
 
-/** Integração do assistente de geração de documentos com a API real (FE-12). */
+/** Integração de documentos (FE-12 / FE-13) com a API real. */
+
+export const documentQueryKeys = {
+  all: (userId: string) => ["api", "documents", userId] as const,
+  list: (userId: string) => ["api", "documents", userId, "list"] as const,
+  detail: (userId: string, documentId: string) =>
+    ["api", "documents", userId, "detail", documentId] as const,
+  versions: (userId: string, documentId: string) =>
+    ["api", "documents", userId, "versions", documentId] as const,
+}
+
+const API_STATUS_TO_UI: Record<ApiDocumentStatus, DocumentStatus> = {
+  DRAFT: "Rascunho",
+  IN_VALIDATION: "Em validação",
+  APPROVED: "Aprovado",
+  RETURNED: "Devolvido",
+}
+
+export function mapApiDocumentStatus(
+  status: ApiDocumentStatus,
+): DocumentStatus {
+  return API_STATUS_TO_UI[status] ?? "Rascunho"
+}
+
+export function mapApiDocumentListItem(
+  item: DocumentListItem,
+  institutionId: string,
+): DocumentItem {
+  return {
+    id: item.id,
+    institutionId,
+    title: item.title,
+    type: "Ata",
+    content: "",
+    status: mapApiDocumentStatus(item.status),
+    authorId: item.author_id,
+    updatedAt: item.updated_at,
+    templateVersion: item.current_version_number,
+  }
+}
+
+export async function fetchApiDocuments(
+  institutionId: string,
+): Promise<DocumentItem[]> {
+  const response = await docflowTypedApi.documents.listDocuments({
+    page: 1,
+    page_size: 100,
+  })
+  return response.items.map((item) =>
+    mapApiDocumentListItem(item, institutionId),
+  )
+}
 
 export interface GenerateDocumentInput {
   templateId: string
@@ -66,6 +123,62 @@ export function submitApiDocumentForValidation(
 ): Promise<DocumentDetail> {
   return docflowTypedApi.documents.submitForValidation(documentId, {
     expected_version_number: expectedVersionNumber,
+  })
+}
+
+export function regenerateApiDocumentSection(
+  documentId: string,
+  sectionKey: string,
+  expectedVersionNumber: number,
+  instruction?: string,
+): Promise<DocumentDetail> {
+  const trimmed = instruction?.trim()
+  return docflowTypedApi.documents.regenerateSection(documentId, sectionKey, {
+    expected_version_number: expectedVersionNumber,
+    instruction: trimmed ? trimmed : null,
+  })
+}
+
+export function reviewApiDocument(
+  documentId: string,
+  expectedVersionNumber: number,
+): Promise<DocumentReviewResponse> {
+  return docflowTypedApi.documents.reviewDocument(documentId, {
+    expected_version_number: expectedVersionNumber,
+  })
+}
+
+export function fetchApiDocumentVersions(
+  documentId: string,
+): Promise<DocumentVersionListResponse> {
+  return docflowTypedApi.documents.listVersions(documentId, {
+    page: 1,
+    page_size: 100,
+  })
+}
+
+export function diffApiDocumentVersions(
+  documentId: string,
+  fromVersion: number,
+  toVersion: number,
+): Promise<DocumentDiffResponse> {
+  return docflowTypedApi.documents.diffVersions(documentId, {
+    from_version: fromVersion,
+    to_version: toVersion,
+  })
+}
+
+export function restoreApiDocumentVersion(
+  documentId: string,
+  sourceVersionNumber: number,
+  expectedVersionNumber: number,
+  changeNote?: string,
+): Promise<DocumentDetail> {
+  const trimmed = changeNote?.trim()
+  return docflowTypedApi.documents.restoreVersion(documentId, {
+    source_version_number: sourceVersionNumber,
+    expected_version_number: expectedVersionNumber,
+    change_note: trimmed ? trimmed : null,
   })
 }
 
