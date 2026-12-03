@@ -194,10 +194,10 @@ Depende de INF-12.
 - [x] Rollback imediato para qualquer tag anterior via `terraform apply -var="web_image_tag=<sha>"` ou `workflow_dispatch`
 
 ### INF-15 · Observabilidade `[M4][infra][feature][L]`
-- [ ] Logs estruturados centralizados (Loki/Grafana ou serviço gerenciado)
-- [ ] Métricas (Prometheus/Grafana): API, fila, tempo de jobs, uso de CPU/disco
-- [ ] Erros no Sentry (DSN no Infisical)
-- [ ] Alertas: serviço fora, fila crescendo, disco > 80%, backup falhou
+- [x] Logs estruturados centralizados (Loki + Grafana + Alloy em `infra/observability`)
+- [x] Métricas (Prometheus/Grafana): endpoint `/metrics` com os 4 Golden Signals na API FastAPI (`docflow.core.metrics`), módulo `infra/observability/modules/prometheus`, datasource Prometheus e dashboard `docflow-golden-signals.json` provisionados no Grafana
+- [ ] Erros no Sentry (DSN no Infisical) *(fora do escopo atual por decisão do time)*
+- [x] Alertas provisionados no Grafana (`alerts.yaml`: API indisponível, taxa de erro 5xx > 5%, latência P95 > 1.5s)
 - [ ] Monitoramento externo de uptime
 
 ### INF-16 · Ambiente de desenvolvimento local `[M0][infra][chore][M]`

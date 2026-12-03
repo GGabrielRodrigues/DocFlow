@@ -6,6 +6,15 @@ module "grafana" {
   grafana_port           = var.grafana_port
   grafana_image_tag      = var.grafana_image_tag
   loki_url               = var.loki_url
+  prometheus_url         = var.prometheus_url
+}
+
+module "prometheus" {
+  source = "../prometheus"
+
+  prometheus_port           = var.prometheus_port
+  prometheus_image_tag      = var.prometheus_image_tag
+  prometheus_retention_time = var.prometheus_retention_time
 }
 
 module "grafana_alloy" {

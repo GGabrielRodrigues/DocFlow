@@ -29,7 +29,8 @@ resource "docker_container" "grafana" {
     "GF_SECURITY_ADMIN_USER=${var.grafana_admin_user}",
     "GF_SECURITY_ADMIN_PASSWORD=${var.grafana_admin_password}",
     "GF_USERS_ALLOW_SIGN_UP=false",
-    "LOKI_URL=${var.loki_url}"
+    "LOKI_URL=${var.loki_url}",
+    "PROMETHEUS_URL=${var.prometheus_url}"
   ]
 
   ports {
@@ -50,6 +51,11 @@ resource "docker_container" "grafana" {
   upload {
     content = file("${path.module}/files/provisioning/dashboards/dashboards.yaml")
     file    = "/etc/grafana/provisioning/dashboards/dashboards.yaml"
+  }
+
+  upload {
+    content = file("${path.module}/files/provisioning/alerting/alerts.yaml")
+    file    = "/etc/grafana/provisioning/alerting/alerts.yaml"
   }
 
   dynamic "upload" {

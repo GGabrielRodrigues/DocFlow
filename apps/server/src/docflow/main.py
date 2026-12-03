@@ -4,6 +4,7 @@ import uvicorn
 from celery import Celery
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
 
 from docflow.api.quotas import install_quota_support
 from docflow.api.router import create_api_router
@@ -11,6 +12,11 @@ from docflow.application.usage import QuotaService
 from docflow.core.celery import create_celery_app
 from docflow.core.config import Settings, get_settings
 from docflow.core.logging import configure_logging
+from docflow.core.metrics import (
+    PROMETHEUS_CONTENT_TYPE,
+    MetricsRegistry,
+    PrometheusMetricsMiddleware,
+)
 from docflow.core.middleware import (
     RequestBodyLimitMiddleware,
     RequestIdMiddleware,
@@ -84,6 +90,16 @@ def create_app(
         max_age=600,
     )
     app.add_middleware(SecurityHeadersMiddleware)
+    metrics_registry = MetricsRegistry()
+    app.state.metrics_registry = metrics_registry
+    app.add_middleware(PrometheusMetricsMiddleware, registry=metrics_registry)
+
+    @app.get("/metrics", include_in_schema=False)
+    async def prometheus_metrics() -> PlainTextResponse:
+        return PlainTextResponse(
+            content=metrics_registry.render_prometheus(),
+            media_type=PROMETHEUS_CONTENT_TYPE,
+        )
     configured_storage = storage
     if configured_storage is None and app_settings.storage_endpoint:
         if not app_settings.storage_access_key or not app_settings.storage_secret_key:

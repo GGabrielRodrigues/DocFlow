@@ -89,3 +89,28 @@ variable "project_name" {
   description = "Project label value attached to scraped logs"
   default     = "docflow"
 }
+
+# Prometheus Variables
+variable "prometheus_port" {
+  type        = number
+  description = "External port mapped to Prometheus UI/API"
+  default     = 9090
+}
+
+variable "prometheus_image_tag" {
+  type        = string
+  description = "The tag of the prom/prometheus Docker image to use"
+  default     = "v2.55.1"
+}
+
+variable "prometheus_retention_time" {
+  type        = string
+  description = "Retention period for Prometheus metrics (e.g., 15d)"
+  default     = "15d"
+}
+
+variable "prometheus_url" {
+  type        = string
+  description = "Internal URL for Prometheus datasource used by Grafana"
+  default     = "http://prometheus:9090"
+}

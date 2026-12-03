@@ -11,3 +11,4 @@ f4d5fdb40718a24834bc4610d05098408e5d3c08:apps/server/tests/test_users_api.py:gen
 8eb1ee298e3af19ea084add7f88b9506bd9b34a5:apps/server/tests/test_auth_api.py:generic-api-key:42
 8eb1ee298e3af19ea084add7f88b9506bd9b34a5:apps/server/tests/test_auth_api.py:generic-api-key:158
 8eb1ee298e3af19ea084add7f88b9506bd9b34a5:apps/server/tests/test_auth_service.py:generic-api-key:43
+ae7303cb44f13d3279ba9de2a8db6e658ffb71fa:apps/server/tests/test_auth_api.py:generic-api-key:464
