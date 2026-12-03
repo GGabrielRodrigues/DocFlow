@@ -83,6 +83,9 @@ no corpo do texto. Quando a rastreabilidade importar, coloque-os numa seção fi
 - Issues: BE-07, FE-09
 ```
 
+A exceção são os documentos que **definem** os IDs — os [Requisitos](docflow_requisitos.md)
+e o backlog —, em que eles são o próprio conteúdo.
+
 ## Manter atualizado
 
 - Um documento descreve o sistema **como ele é**. Mudou o comportamento, atualize o

@@ -1,237 +1,234 @@
-# Runbook de Operação em Produção — DocFlow (`docs/runbook-operacao.md`)
+# Runbook de produção
 
-Este runbook reúne os procedimentos operacionais padronizados para operar o **DocFlow** em produção no servidor **on-premise**: **deploy**, **rollback**, **rotação de segredos**, **backup e restore** (PostgreSQL, Silo S3 e recuperação de desastre) e **resposta a incidentes comuns**.
-
-Ele atende à issue **`DOC-15`** em conjunto com o [Guia de Desenvolvimento Local](./guia-desenvolvimento-local.md) e complementa a documentação técnica de infraestrutura em [`infra/README.md`](../infra/README.md).
+Os procedimentos para operar o DocFlow em produção: deploy, rollback, rotação de
+segredos, backup e restauração, e a resposta aos incidentes mais comuns. A organização
+da infraestrutura está em [Infraestrutura](../infra/README.md); o ambiente local, no
+[Guia de desenvolvimento local](guia-desenvolvimento-local.md).
 
 > [!CAUTION]
-> **Regra de ouro de operação:**
-> - **Nunca** altere contêineres manualmente com `docker run` fora do Terraform, salvo contenção emergencial temporária — reconcilie sempre via `infra/` + HCP Terraform Cloud.
-> - **Nunca** salve senhas, tokens, `.env` ou `terraform.tfvars` no Git. Todos os segredos de produção residem exclusivamente no **Infisical (`env_slug = "prod"`)**.
+> - Nunca altere contêineres à mão (`docker run`, `docker rm`) fora do Terraform, salvo
+>   numa contenção de emergência — e reconcilie pelo Terraform logo depois.
+> - Nunca salve senhas, tokens, `.env` ou `terraform.tfvars` no Git. Os segredos de
+>   produção vivem só no Infisical.
 
----
+## O ambiente de produção
 
-## 1. Mapa Rápido do Ambiente de Produção
-
-| Componente | Detalhe Operacional | Referência |
+| Componente | Detalhe | Onde ver mais |
 | :--- | :--- | :--- |
-| **Servidor On-Premise** | `VM1-ubuntu-2204-cloud-init` (Ubuntu 22.04.5 LTS, 4 vCPUs Intel i3-12100T, **7.8 GiB RAM**, **99 GB** disco `/dev/sda1`, Docker 29.9.3) | [`infra/docs/servidor.md`](../infra/docs/servidor.md) |
-| **Acesso Privado (VPN)** | **Tailscale (`100.102.165.104`)** — SSH (`:22`, somente chave), Grafana (`:3000`), Prometheus (`:9091`), pgAdmin (`:5050`), Portainer (`:9443`), SonarQube (`:9000`/config.), Hub de documentação MkDocs (`:8090`), Silo Console (`:9001`) | [`infra/AGENTS.md`](../infra/AGENTS.md) |
-| **Exposição Pública (HTTPS)** | **Cloudflare Tunnel (`cloudflared`)** — `docflow.gabrieldevops.dev.br` (`docflow-web:80`), `docflow-api.gabrieldevops.dev.br` (`docflow-api:8000`), `docflow-s3.gabrieldevops.dev.br` (`silo:9000`) | [`infra/docs/catalogo-modulos.md`](../infra/docs/catalogo-modulos.md) |
-| **Rede Interna Docker** | `shared-network` (`bridge`, criada em `infra/databases`) | [`infra/databases/modules/env_base/main.tf`](../infra/databases/modules/env_base/main.tf) |
-| **Observabilidade & Alertas** | **Prometheus (`:9091`)** coletando `/metrics` da `docflow-api`, **Grafana (`:3000`)** com dashboard *Golden Signals* e alertas provisionados (`docflow-api-down`, `docflow-api-high-5xx`, `docflow-api-high-p95-latency`), **Loki + Alloy** para logs centralizados | [`infra/observability/modules/grafana/files/provisioning/alerting/alerts.yaml`](../infra/observability/modules/grafana/files/provisioning/alerting/alerts.yaml) |
-| **IaC & Estado Remoto** | **Terraform `>= 1.8.0`** + **HCP Terraform Cloud** (org `DocFlow`, Local Execution Mode, 4 workspaces: `databases`, `apps`, `tools`, `observability`) | [`infra/README.md`](../infra/README.md) |
-| **Gestão de Segredos** | **Infisical** (`env_slug = "prod"`), pastas `/databases`, `/apps`, `/tools`, `/observability` | [`infra/docs/variaveis-e-segredos.md`](../infra/docs/variaveis-e-segredos.md) |
-| **Registro de Imagens** | **GHCR**: `ghcr.io/ggabrielrodrigues/docflow-web:<sha7>` e `ghcr.io/ggabrielrodrigues/docflow-server:<sha7>` | [`.github/workflows/deploy-web.yml`](../.github/workflows/deploy-web.yml) |
+| Servidor | VM Ubuntu 22.04, 4 vCPUs, 7,8 GiB de memória sem swap, 99 GB de disco | [Servidor](../infra/docs/servidor.md) |
+| Acesso privado | Tailscale (`100.102.165.104`): SSH por chave, console do Silo (9001), Grafana, Prometheus (9091), pgAdmin, Portainer (9443), SonarQube (9002) e hub de documentação (8090) | [Catálogo de módulos](../infra/docs/catalogo-modulos.md) |
+| Acesso público | Cloudflare Tunnel: `docflow.gabrieldevops.dev.br` (web), `docflow-api.gabrieldevops.dev.br` (API) e `docflow-s3.gabrieldevops.dev.br` (Silo) | [Catálogo de módulos](../infra/docs/catalogo-modulos.md#acesso-público) |
+| Observabilidade | Prometheus coleta o `/metrics` da API; Grafana com o painel *Golden Signals* e alertas; Loki e Alloy para logs | [`alerts.yaml`](../infra/observability/modules/grafana/files/provisioning/alerting/alerts.yaml) |
+| Terraform | HCP Terraform, organização `DocFlow`, workspaces `databases`, `apps`, `tools` e `observability` | [Infraestrutura](../infra/README.md) |
+| Segredos | Infisical, ambiente `prod`, uma pasta por domínio | [Variáveis e segredos](../infra/docs/variaveis-e-segredos.md) |
+| Imagens | `ghcr.io/ggabrielrodrigues/docflow-web` e `docflow-server`, com as tags `latest`, SHA curto e SHA completo | Workflows `deploy-web.yml` e `deploy-server.yml` |
 
-### Pré-requisitos do Operador
+### Antes de operar pela linha de comando
 
-Antes de executar procedimentos manuais via CLI:
+1. Esteja no Tailscale, com acesso SSH por chave (`ssh ubuntu@100.102.165.104`).
+2. Tenha o Terraform 1.8 ou superior, autenticado no HCP Terraform (`terraform login`).
+3. Tenha o `infra/<domínio>/terraform.tfvars` com as credenciais do Infisical.
+4. Dentro do servidor, exporte `TF_VAR_docker_host="unix:///var/run/docker.sock"`. Da
+   sua máquina, deixe vazio: o Terraform usa o SSH pelo Tailscale.
 
-1. Estar conectado à VPN **Tailscale** com acesso SSH por chave à VM (`ssh ubuntu@100.102.165.104`).
-2. Ter o **Terraform `>= 1.8.0`** instalado e autenticado no HCP Terraform Cloud (`terraform login` ou `TF_TOKEN_app_terraform_io`).
-3. Ter o arquivo local `infra/<dominio>/terraform.tfvars` preenchido com a Machine Identity do Infisical (`infisical_client_id`, `infisical_client_secret`, `infisical_workspace_id` — arquivo ignorado pelo Git).
-4. Ao operar **diretamente dentro do servidor**, exportar `export TF_VAR_docker_host="unix:///var/run/docker.sock"`. Da estação local, deixar `TF_VAR_docker_host` vazio para usar automaticamente `docker_ssh_host` via Tailscale.
-
----
-
-## 2. Procedimento de Deploy
+## Deploy
 
 ```mermaid
 flowchart LR
-  Merge["Push / Merge na main"] --> CI["CI de Qualidade\n(web-quality / server-quality /\nterraform-ci / sonarqube)"]
-  CI --> Build["GitHub Actions (ubuntu-latest)\nBuild & Push GHCR\nTags: :latest, :<sha7>, :<sha>"]
-  Build --> Runner["Runner self-hosted no servidor\nTF_VAR_docker_host=unix:///var/run/docker.sock"]
-  Runner --> TF["terraform apply -target=...\n-var=<app>_image_tag=<sha7>\n(api roda alembic upgrade head)"]
-  TF --> Verify["Verificação Pós-Deploy\n/health, /ready, /metrics,\nGrafana Golden Signals & Loki"]
+  M["Push na main"] --> B["GitHub Actions<br/>build e push no GHCR"]
+  B --> R["Runner no servidor<br/>terraform apply -target"]
+  R --> V["Verificação<br/>/health, logs e Grafana"]
 ```
 
-### 2.1. Deploy Automático de Aplicações (`web` e `server`)
+### Aplicações
 
-O deploy de código de aplicação é disparado automaticamente em todo push para `main`:
+Um push na `main` que mude `apps/web/**` ou `apps/server/**` dispara o deploy
+correspondente:
 
-- **Frontend (`apps/web/**`):** workflow [`.github/workflows/deploy-web.yml`](../.github/workflows/deploy-web.yml)
-  - Constrói `apps/web/Dockerfile` embutindo `VITE_API_BASE_URL` (padrão `https://docflow-api.gabrieldevops.dev.br`, sobrescrevível via repository variable `VITE_API_BASE_URL`) e publica `ghcr.io/ggabrielrodrigues/docflow-web:<sha7>` (e `:latest`).
-  - No runner `self-hosted`, executa em `infra/apps`:
-    ```bash
-    terraform init
-    terraform apply -auto-approve \
-      -target=module.apps_env.module.web \
-      -var="web_image_tag=<sha7>"
-    ```
-- **Backend & Workers (`apps/server/**`):** workflow [`.github/workflows/deploy-server.yml`](../.github/workflows/deploy-server.yml)
-  - Constrói `apps/server/Dockerfile` (Python 3.12 + FFmpeg/`ffprobe` + LibreOffice Writer) e publica a imagem única `ghcr.io/ggabrielrodrigues/docflow-server:<sha7>` usada por `docflow-api`, `docflow-worker-io`, `docflow-worker-cpu` e `docflow-worker-ai`.
-  - No runner `self-hosted`, executa em `infra/apps`:
-    ```bash
-    terraform init
-    terraform apply -auto-approve \
-      -target=module.apps_env.module.server \
-      -var="server_image_tag=<sha7>"
-    ```
+- **Web** (`deploy-web.yml`): gera a imagem com `VITE_API_BASE_URL` embutido (padrão
+  `https://docflow-api.gabrieldevops.dev.br`, sobrescrito pela variável de repositório
+  de mesmo nome) e aplica no runner do servidor:
 
-### 2.2. Migrações de Banco de Dados (Alembic) no Deploy
+  ```bash
+  terraform apply -auto-approve -target=module.apps_env.module.web -var="web_image_tag=<sha7>"
+  ```
 
-Em produção (`infra/apps/modules/server/main.tf`), o contêiner `docflow-api` executa automaticamente `alembic upgrade head` (idempotente) antes de subir o Uvicorn:
+- **Backend** (`deploy-server.yml`): gera a imagem única — Python, FFmpeg e LibreOffice
+  Writer — usada pela API e pelos três workers:
 
-```text
-sh -c "alembic upgrade head && uvicorn docflow.main:app --host 0.0.0.0 --port 8000"
-```
+  ```bash
+  terraform apply -auto-approve -target=module.apps_env.module.server -var="server_image_tag=<sha7>"
+  ```
 
-Cuidados obrigatórios sempre que uma release de `apps/server` incluir nova revisão em `apps/server/alembic/versions/`:
+Os dois workflows também podem ser disparados à mão, na aba **Actions**, com **Run
+workflow** na `main`.
 
-1. **Padrão expand-and-contract:** escreva migrações retrocompatíveis (adicione colunas como `nullable` ou com `default`, publique o código e somente remova colunas antigas em uma release posterior).
-2. **Antes de publicar migrações de alto impacto**, gere um dump rápido de segurança do PostgreSQL (ver [Seção 5.1](#51-estratégia-e-execução-de-backup)).
-3. **Verifique a revisão aplicada** após o deploy:
+### Migrações
+
+O contêiner `docflow-api` roda `alembic upgrade head` antes de subir o Uvicorn. Numa
+release com migração nova:
+
+1. Escreva migrações compatíveis com a versão anterior do código (*expand and
+   contract*): colunas novas são opcionais ou têm padrão, e colunas antigas só saem
+   numa release seguinte.
+2. Antes de uma migração de alto impacto, faça um
+   [backup manual](#backup-manual-do-banco).
+3. Depois do deploy, confira a revisão aplicada:
+
    ```bash
    ssh ubuntu@100.102.165.104 "docker exec docflow-api alembic current"
    ```
 
-### 2.3. Deploy Manual (via `workflow_dispatch` ou CLI)
+> [!WARNING]
+> Nunca renomeie nem reescreva uma migração que já está na `main`: o deploy gravou o
+> identificador dela no banco de produção.
 
-- **Via GitHub Actions:** na aba **Actions**, selecione *Build and Deploy Web* ou *Build and Deploy Server* e clique em **Run workflow** na branch `main`.
-- **Via Terraform CLI (para mudanças de infraestrutura em `infra/`):**
-  1. Valide antes com `make -C infra check` (obrigatório conforme `infra/AGENTS.md`).
-  2. Respeite a ordem de dependência entre domínios: **`databases` primeiro** (cria `shared-network`), depois **`apps`**, **`tools`** e **`observability`** em qualquer ordem.
-  3. Execute:
-     ```bash
-     cd infra/<dominio>
-     terraform init
-     terraform plan
-     terraform apply
-     ```
+### Infraestrutura
 
-### 2.4. Checklist de Verificação Pós-Deploy
+1. Valide com `make -C infra check`.
+2. Aplique `databases` antes dos demais domínios, se ele mudou.
+3. No domínio alterado:
 
-Execute imediatamente após cada deploy (tempo alvo: ≤ 5 minutos):
+   ```bash
+   cd infra/<domínio>
+   terraform init
+   terraform plan
+   terraform apply
+   ```
+
+### Verificação depois do deploy
 
 ```bash
-# 1. Confirmar contêineres saudáveis e sem crashloop
+# Contêineres no ar, sem reinícios em loop
 ssh ubuntu@100.102.165.104 "docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}'"
 
-# 2. Verificar liveness e readiness da API pública
+# API e web respondendo
 curl -fsS https://docflow-api.gabrieldevops.dev.br/health
-curl -i https://docflow-api.gabrieldevops.dev.br/ready
-
-# 3. Verificar resposta do Frontend
 curl -fsSI https://docflow.gabrieldevops.dev.br | head -n 5
 
-# 4. Verificar logs recentes da API e workers + painel Golden Signals no Grafana (http://100.102.165.104:3000)
+# Logs recentes; depois, o painel Golden Signals no Grafana
 ssh ubuntu@100.102.165.104 "docker logs --tail=50 docflow-api"
 ssh ubuntu@100.102.165.104 "docker logs --tail=30 docflow-worker-io"
 ```
 
----
+> [!NOTE]
+> Não use o `/ready` para verificar o deploy: as verificações dele ainda não foram
+> implementadas, e ele sempre responde `503`.
 
-## 3. Procedimento de Rollback
+## Rollback
 
-As imagens no GHCR usam tags imutáveis por SHA curto (`<sha7>`), permitindo reversão em menos de **2 minutos** sem reconstruir nada.
+As imagens têm tags imutáveis pelo SHA curto, então voltar uma versão não exige
+build.
 
-### 3.1. Rollback de Frontend (`docflow-web`) ou Backend (`docflow-server`)
+### Web ou backend
 
-1. **Identifique o `<sha7>` estável anterior** no histórico da `main` (`git log --oneline -n 10`) ou na aba *Packages* do repositório no GitHub (`ghcr.io/ggabrielrodrigues/docflow-web` / `docflow-server`).
-2. **Aplique o rollback direto via Terraform** (do servidor via SSH ou da estação local via Tailscale):
+1. Ache o SHA estável anterior no histórico da `main` (`git log --oneline -n 10`) ou
+   nos pacotes do repositório no GitHub.
+2. Aplique a tag antiga:
 
-```bash
-cd infra/apps
-# Se estiver dentro do servidor on-premise:
-export TF_VAR_docker_host="unix:///var/run/docker.sock"
-
-terraform init
-
-# Rollback apenas do Frontend:
-terraform apply -target=module.apps_env.module.web -var="web_image_tag=<sha7_estavel>"
-
-# Rollback apenas do Backend (API + 3 workers):
-terraform apply -target=module.apps_env.module.server -var="server_image_tag=<sha7_estavel>"
-```
-
-3. **Alinhe o estado no Infisical e no Git:**
-   - Atualize `web_image_tag` ou `server_image_tag` no Infisical (`/apps`) se o deploy manual divergir da tag padrão.
-   - Abra um `git revert <commit_problematico>` na `main` para evitar que o próximo push reintroduza o defeito.
-
-### 3.2. Rollback de Migração de Banco (Alembic)
-
-> [!WARNING]
-> **Nunca** execute `alembic downgrade` destrutivo (ex.: `DROP COLUMN` / `DROP TABLE`) em produção sem antes capturar um dump de segurança do estado atual.
-
-- **Cenário A — Migração aditiva (nova coluna/índice/tabela):** na maioria dos casos, **não** é necessário fazer downgrade do banco; apenas reverta a imagem do `docflow-server` para `<sha7_estavel>`.
-- **Cenário B — Migração incompatível que precisa ser desfeita:**
-  1. Pare temporariamente `docflow-worker-*` e tire backup imediato do estado atual (`pg_dump`).
-  2. Antes de reiniciar `docflow-api` com a imagem anterior (pois ela rodaria `alembic upgrade head` novamente se ainda apontasse para a imagem nova), execute o downgrade com a imagem atual:
-     ```bash
-     docker exec -it docflow-api alembic downgrade -1
-     ```
-  3. Aplique imediatamente o rollback do `docflow-server` para `<sha7_estavel>` (cuja revisão `head` corresponde ao estado após o downgrade).
-  4. Caso o downgrade envolva perda de dados ou corrupção lógica, interrompa e siga o [Procedimento de Restore do PostgreSQL](#52-restore-do-postgresql).
-
-### 3.3. Rollback de Alteração em Infraestrutura (`infra/`)
-
-1. Execute `git revert <sha_da_alteracao_infra>` em um commit limpo.
-2. Valide com `make -C infra check`.
-3. No domínio afetado (`infra/<dominio>`), execute `terraform plan` (conferindo cuidadosamente se nenhum `docker_volume` será destruído!) e aplique com `terraform apply`.
-
----
-
-## 4. Rotação de Segredos
-
-> [!IMPORTANT]
-> **Comportamento crítico do Terraform no DocFlow (`ignore_changes = [env]`):**
-> Os contêineres declarados em `infra/` possuem `lifecycle { ignore_changes = [network_mode, entrypoint, volumes, env] }` para evitar recriações acidentais causadas por metadados do Docker Engine.
-> Consequentemente, **apenas editar um segredo no Infisical e rodar `terraform apply` simples NÃO reinjeta o novo valor no contêiner existente**.
-> Após atualizar o segredo no Infisical, é obrigatório forçar a recriação controlada do(s) contêiner(es) afetado(s) com **`terraform apply -replace=<endereco_do_recurso>`**.
-
-### 4.1. Cadência Recomendada e Matriz de Impacto
-
-| Segredo (Pasta Infisical) | Cadência | Downtime / Impacto | Recursos Terraform a Recriar (`-replace`) |
-| :--- | :--- | :--- | :--- |
-| `jwt_secret_key` (`/apps`) | A cada 180 dias ou incidente | **Invalida todas as sessões ativas** (usuários precisarão logar novamente) | `infra/apps`: `module.apps_env.module.server.docker_container.api`, `worker_io`, `worker_cpu`, `worker_ai` |
-| `deepgram_api_key`, `gemini_api_key`, `assemblyai_api_key`, `openai_api_key` (`/apps`) | A cada 90–180 dias ou vazamento | **Zero downtime** (criar nova chave antes de revogar a antiga) | `infra/apps`: `module.apps_env.module.server.docker_container.worker_ai` (e `api` se aplicável) |
-| `smtp_password` (`/apps`) | A cada 180 dias | **Zero downtime** | `infra/apps`: `module.apps_env.module.server.docker_container.api` e `worker_io` |
-| `silo_docflow_app_password` (`/databases`) | A cada 180 dias | Breve interrupção em novos uploads/downloads durante a troca | Silo (`mc admin user`) + `infra/apps`: `api`, `worker_io`, `worker_cpu`, `worker_ai` |
-| `silo_loki_password` (`/observability`) | A cada 180 dias | Breve pausa na ingestão de logs | Silo (`mc admin user`) + `infra/observability`: `module.observability_env.module.grafana_loki.docker_container.loki` |
-| `postgres_password` (`/databases`) | A cada 180–365 dias (janela de manutenção) | **Janela curta (2–5 min)** *(nota: `infra/apps/main.tf` aplica `urlencode()` automaticamente em caracteres especiais)* | `ALTER USER` no Postgres + `infra/databases` (`postgres`) + `infra/apps` (`api` e workers) |
-| `redis_password` (`/databases`) | A cada 180–365 dias (janela de manutenção) | **Janela curta (2–5 min)** *(com `urlencode()` automático em `REDIS_URL`)* | `infra/databases` (`redis`) + `infra/apps` (`api` e workers) |
-| `ghcr_token` (`/databases`) | Antes da expiração do PAT | Nenhum para contêineres em execução; afeta próximos pulls | Apenas atualizar no Infisical (`/databases`) |
-| `infisical_client_secret` / `TF_API_TOKEN` | A cada 180 dias | Nenhum para contêineres em execução | Atualizar nos **GitHub Actions Secrets** do repositório e nos `terraform.tfvars` locais dos operadores |
-
-### 4.2. Passo a Passo: Rotação de Chaves de IA, SMTP ou `jwt_secret_key`
-
-1. Gere a nova chave forte:
-   - Para `jwt_secret_key`: `openssl rand -base64 48` (mínimo 32 bytes de entropia).
-   - Para Deepgram / Gemini / SMTP: crie uma **segunda chave ativa** no painel do provedor (mantendo a antiga ativa temporariamente).
-2. Atualize o valor na pasta `/apps` (ambiente `prod`) no painel do **Infisical**.
-3. Recrie os contêineres consumidores via Terraform em `infra/apps`:
    ```bash
    cd infra/apps
    terraform init
+   terraform apply -target=module.apps_env.module.web -var="web_image_tag=<sha7_estavel>"
+   terraform apply -target=module.apps_env.module.server -var="server_image_tag=<sha7_estavel>"
+   ```
 
-   # Exemplo para rotação de chave de IA (somente worker_ai):
+3. Faça um `git revert` do commit problemático na `main`, para o próximo push não
+   trazer o defeito de volta.
+
+### Migração
+
+> [!WARNING]
+> Nunca rode um `alembic downgrade` destrutivo em produção sem antes fazer um backup.
+
+- **Migração aditiva** (coluna, índice ou tabela nova): em geral basta voltar a imagem
+  do backend.
+- **Migração que precisa ser desfeita:**
+  1. Pare os workers e faça um [backup manual](#backup-manual-do-banco).
+  2. Com a imagem **atual** ainda no ar, desfaça a migração — a imagem antiga não
+     conhece a revisão nova:
+
+     ```bash
+     docker exec -it docflow-api alembic downgrade -1
+     ```
+
+  3. Volte imediatamente a imagem do backend para o SHA estável.
+  4. Se o downgrade perder dados, pare e siga a
+     [restauração do banco](#restauração-do-banco).
+
+### Infraestrutura
+
+1. Faça `git revert` da mudança.
+2. Valide com `make -C infra check`.
+3. No domínio afetado, rode `terraform plan` — confira que nenhum `docker_volume` será
+   destruído — e depois `terraform apply`.
+
+## Rotação de segredos
+
+> [!IMPORTANT]
+> Os contêineres têm `env` em `ignore_changes`. Mudar um segredo no Infisical e rodar
+> `terraform apply` **não** atualiza o contêiner: recrie-o com
+> `terraform apply -replace=<endereço>`.
+
+| Segredo (pasta) | Quando trocar | Impacto | Recriar |
+| :--- | :--- | :--- | :--- |
+| `jwt_secret_key` (`/apps`) | A cada 180 dias ou num incidente | Derruba todas as sessões | `api`, `worker_io`, `worker_cpu`, `worker_ai` |
+| `deepgram_api_key`, `gemini_api_key` (`/apps`) | A cada 90 a 180 dias ou num vazamento | Nenhum, se a chave nova for criada antes de revogar a antiga | `worker_ai` e `api` |
+| `smtp_password` (`/apps`) | A cada 180 dias | Nenhum | `api` e `worker_io` |
+| `silo_docflow_app_password` (`/databases`) | A cada 180 dias | Breve falha em envios, downloads e na ingestão de logs | Usuário no Silo, os quatro contêineres do backend e o Loki |
+| `postgres_password` (`/databases`) | A cada 180 a 365 dias, em janela de manutenção | 2 a 5 minutos fora do ar | `ALTER USER`, `postgres` e os quatro contêineres do backend |
+| `redis_password` (`/databases`) | A cada 180 a 365 dias, em janela de manutenção | 2 a 5 minutos fora do ar | `redis` e os quatro contêineres do backend |
+| `ghcr_token` (`/databases`) | Antes de o token expirar | Só os próximos pulls | Nada; basta atualizar no Infisical |
+| `infisical_client_secret` e token do HCP | A cada 180 dias | Nenhum | Atualizar nos segredos do GitHub Actions e nos `terraform.tfvars` |
+
+Os endereços dos contêineres do backend são
+`module.apps_env.module.server.docker_container.<api|worker_io|worker_cpu|worker_ai>`.
+O Terraform aplica `urlencode()` nas senhas do PostgreSQL e do Redis ao montar as URLs
+de conexão, então caracteres especiais são aceitos.
+
+### Chaves de IA, e-mail ou `jwt_secret_key`
+
+1. Gere o valor novo. Para o JWT: `openssl rand -base64 48`. Para provedores, crie uma
+   segunda chave no painel, mantendo a antiga ativa.
+2. Atualize a chave na pasta `/apps` do Infisical.
+3. Recrie os contêineres:
+
+   ```bash
+   cd infra/apps
+   # chave de IA
    terraform apply \
-     -replace=module.apps_env.module.server.docker_container.worker_ai
+     -replace=module.apps_env.module.server.docker_container.worker_ai \
+     -replace=module.apps_env.module.server.docker_container.api
 
-   # Exemplo para rotação de jwt_secret_key (API + todos os workers):
+   # jwt_secret_key
    terraform apply \
      -replace=module.apps_env.module.server.docker_container.api \
      -replace=module.apps_env.module.server.docker_container.worker_io \
      -replace=module.apps_env.module.server.docker_container.worker_cpu \
      -replace=module.apps_env.module.server.docker_container.worker_ai
    ```
-4. Valide o funcionamento (`/health`, login ou disparo de job de teste) e **somente então revogue a chave antiga** no painel do provedor externo.
 
-### 4.3. Passo a Passo: Rotação de Senha do PostgreSQL (`postgres_password`)
+4. Teste (login, um job de teste) e **só então** revogue a chave antiga no provedor.
 
-Realize em janela de manutenção combinada:
+### Senha do PostgreSQL
 
-1. Pause os consumidores de escrita no servidor:
+Em janela de manutenção:
+
+1. Pare a API e os workers:
+
    ```bash
    ssh ubuntu@100.102.165.104 "docker stop docflow-api docflow-worker-io docflow-worker-cpu docflow-worker-ai"
    ```
-2. Altere a senha diretamente no PostgreSQL em execução (sem destruir o volume `postgres-data`):
+
+2. Troque a senha no banco em execução:
+
    ```bash
-   ssh ubuntu@100.102.165.104 "docker exec -i postgres psql -U <postgres_user> -d <postgres_db> -c \"ALTER USER <postgres_user> WITH PASSWORD '<nova_senha_forte>';\""
+   ssh ubuntu@100.102.165.104 "docker exec -i postgres psql -U <postgres_user> -d <postgres_db> -c \"ALTER USER <postgres_user> WITH PASSWORD '<nova_senha>';\""
    ```
-3. Atualize `postgres_password` na pasta `/databases` (`prod`) no **Infisical**.
-4. Recrie o contêiner `postgres` (para manter o `env` sincronizado) e os contêineres de `apps/server`:
+
+3. Atualize `postgres_password` na pasta `/databases`.
+4. Recrie o PostgreSQL e o backend:
+
    ```bash
    cd infra/databases && terraform apply -replace=module.databases_env.module.postgres.docker_container.postgres
    cd ../apps && terraform apply \
@@ -240,87 +237,102 @@ Realize em janela de manutenção combinada:
      -replace=module.apps_env.module.server.docker_container.worker_cpu \
      -replace=module.apps_env.module.server.docker_container.worker_ai
    ```
-5. Valide conectividade via `/ready` e logs sem erro de autenticação.
 
-### 4.4. Passo a Passo: Rotação de Credenciais do Silo S3 (`silo_docflow_app_password`)
+5. Confira os logs da API: não pode haver erro de autenticação no banco.
 
-1. Atualize a senha do usuário no Silo usando `mc`/`mcli` dentro da rede `shared-network`:
+### Credenciais do Silo
+
+> [!WARNING]
+> O Loki usa as mesmas credenciais da aplicação no Silo. Trocar
+> `silo_docflow_app_password` sem atualizar também `silo_loki_password` (pasta
+> `/observability`) e recriar o Loki para a ingestão de logs.
+
+1. Troque a senha do usuário no Silo, pela rede interna:
+
    ```bash
    ssh ubuntu@100.102.165.104
    docker run --rm --network shared-network pgsty/mc:latest sh -c '
      CLI_BIN="mc"; command -v mc >/dev/null 2>&1 || CLI_BIN="mcli"
      $CLI_BIN alias set prod http://silo:9000 "<silo_root_user>" "<silo_root_password>" &&
-     $CLI_BIN admin user add prod "<silo_docflow_app_user>" "<nova_secret_key_forte>" &&
+     $CLI_BIN admin user add prod "<silo_docflow_app_user>" "<nova_senha>" &&
      $CLI_BIN admin policy attach prod readwrite --user "<silo_docflow_app_user>"
    '
    ```
-2. Atualize `silo_docflow_app_password` na pasta `/databases` (`prod`) no **Infisical**.
-3. Recrie os contêineres de `apps/server` com `terraform apply -replace=...` em `infra/apps`.
-4. Teste a emissão de URL pré-assinada e download/upload de um arquivo pequeno.
 
----
+2. Atualize `silo_docflow_app_password` em `/databases` e `silo_loki_password` em
+   `/observability`.
+3. Recrie os quatro contêineres do backend (`infra/apps`) e o Loki
+   (`infra/observability`,
+   `-replace=module.observability_env.module.grafana_loki.docker_container.loki`).
+4. Teste um envio e um download pequenos e confira se os logs voltaram ao Grafana.
 
-## 5. Backup, Restore e Recuperação de Desastre (DR)
+## Backup e restauração
 
-### 5.1. Estratégia e Execução de Backup
-
-| Ativo | Onde Vive | Frequência & Retenção | Destino *Off-Site* |
+| O quê | Onde vive | Backup | Destino |
 | :--- | :--- | :--- | :--- |
-| **Banco PostgreSQL** | Volume `postgres-data` (contêiner `postgres`) | **Diário** (`pg_dump -Fc`), retenção de **30 dias** (`INF-10` / [LGPD Seção 5](./lgpd-governanca-dados.md)) | Storage externo ao servidor on-premise, **criptografado** (ex.: Restic / `age` / GPG → bucket externo ou HD remoto) |
-| **Documentos aprovados (`documents`)** | Volume `silo-data` (bucket `documents` com versionamento ativo) | **Diário** (`mc mirror`), retenção conforme temporalidade institucional | Espelhamento criptografado *off-site* |
-| **Mídias brutas/processadas (`media-raw`, `media-processed`)** | Volume `silo-data` | Política configurável (prioridade menor que `documents`; mídias expiram conforme `retention_days`) | Opcional conforme capacidade contratada |
-| **Estado Terraform (`.tfstate`)** | **HCP Terraform Cloud** | Automático com histórico de versões em cada `apply` | Gerenciado na nuvem (HashiCorp) |
-| **Segredos de produção** | **Infisical** | Versionamento nativo de segredos por pasta | Gerenciado na nuvem (Infisical) |
+| PostgreSQL | Volume `postgres-data` | Diário com `pg_dump -Fc`, 30 dias de retenção | Fora do servidor, criptografado |
+| Documentos exportados | Bucket `documents` (com versionamento) | Diário com `mc mirror` | Fora do servidor, criptografado |
+| Mídias | Bucket `media-raw` | Opcional, conforme a capacidade; expiram pela retenção | — |
+| Estado do Terraform | HCP Terraform | Automático, com histórico a cada `apply` | Nuvem da HashiCorp |
+| Segredos | Infisical | Versionamento por pasta | Nuvem do Infisical |
 
-#### Comando de Backup Manual do PostgreSQL (antes de migrações ou manutenções)
+> [!WARNING]
+> Os backups diários do banco e dos documentos são a política, mas **não estão
+> automatizados** no repositório. Até que estejam, rode o backup manual com
+> regularidade e sempre antes de manutenções.
+
+### Backup manual do banco
 
 ```bash
 ssh ubuntu@100.102.165.104
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p /var/backups/docflow/postgres
 
-# 1. Gera dump em formato customizado comprimido (-Fc)
+# Dump comprimido
 docker exec postgres pg_dump -U <postgres_user> -d <postgres_db> -Fc --no-owner \
   > "/var/backups/docflow/postgres/docflow_${TIMESTAMP}.dump"
 
-# 2. Gera checksum SHA-256 para validação de integridade
+# Checksum para validar a integridade
 sha256sum "/var/backups/docflow/postgres/docflow_${TIMESTAMP}.dump" \
   > "/var/backups/docflow/postgres/docflow_${TIMESTAMP}.dump.sha256"
 
-# 3. Criptografa e envia para o destino off-site (exemplo com GPG + rclone)
+# Criptografa e envia para fora do servidor
 gpg --batch --yes --symmetric --cipher-algo AES256 \
   "/var/backups/docflow/postgres/docflow_${TIMESTAMP}.dump"
 # rclone copy "/var/backups/docflow/postgres/docflow_${TIMESTAMP}.dump.gpg" offsite:docflow-backups/postgres/
 ```
 
-### 5.2. Restore do PostgreSQL
+### Restauração do banco
 
 > [!TIP]
-> **Teste de restauração periódico (`INF-10`):** execute este procedimento mensalmente em um banco temporário (`docflow_restore_test`) para comprovar que os backups estão íntegros e medir o tempo real de restauração (RTO).
+> Teste a restauração todo mês num banco temporário (`docflow_restore_test`), para
+> provar que os backups funcionam e medir quanto tempo a restauração leva.
 
-#### Passo a passo para Restore em Produção
+1. Verifique o backup antes de tocar na produção:
 
-1. **Baixe e verifique a integridade do backup escolhido:**
    ```bash
    ssh ubuntu@100.102.165.104
-   # Descriptografar se estiver em formato .gpg:
    # gpg --decrypt docflow_<timestamp>.dump.gpg > docflow_<timestamp>.dump
-
-   # Verificar checksum e catálogo interno do dump antes de tocar na produção:
    sha256sum -c docflow_<timestamp>.dump.sha256
    docker cp docflow_<timestamp>.dump postgres:/tmp/restore.dump
    docker exec postgres pg_restore --list /tmp/restore.dump | head -n 30
    ```
-2. **Estanque novas escritas** parando a API e os workers:
+
+2. Pare as escritas:
+
    ```bash
    docker stop docflow-api docflow-worker-io docflow-worker-cpu docflow-worker-ai
    ```
-3. **Capture um backup de emergência do estado atual** (mesmo se parcialmente corrompido, para perícia/reversão):
+
+3. Faça um backup de emergência do estado atual, mesmo corrompido:
+
    ```bash
    docker exec postgres pg_dump -U <postgres_user> -d <postgres_db> -Fc \
      > "/var/backups/docflow/postgres/pre_restore_emergency_$(date -u +%Y%m%dT%H%M%SZ).dump"
    ```
-4. **Encerre conexões residuais e restaure o banco limpo:**
+
+4. Encerre as conexões e restaure num banco limpo:
+
    ```bash
    docker exec -i postgres psql -U <postgres_user> -d postgres <<'SQL'
    SELECT pg_terminate_backend(pid)
@@ -330,263 +342,250 @@ gpg --batch --yes --symmetric --cipher-algo AES256 \
    CREATE DATABASE <postgres_db> OWNER <postgres_user>;
    SQL
 
-   docker exec postgres pg_restore \
-     --no-owner \
-     --role=<postgres_user> \
-     -U <postgres_user> \
-     -d <postgres_db> \
-     /tmp/restore.dump
-
+   docker exec postgres pg_restore --no-owner --role=<postgres_user> \
+     -U <postgres_user> -d <postgres_db> /tmp/restore.dump
    docker exec postgres rm -f /tmp/restore.dump
    ```
-5. **Verifique migrações, políticas RLS e conformidade LGPD:**
-   - Religar `docflow-api` (que executará `alembic upgrade head` automaticamente) e validar `docker exec docflow-api alembic current`.
-   - Confirmar contagem de tabelas críticas (`institutions`, `users`, `documents`, `audit_logs`) e que o RLS multi-tenant segue ativo.
-   - **Obrigatório (LGPD — [`docs/lgpd-governanca-dados.md`](./lgpd-governanca-dados.md), Seção 5.1):** caso tenham ocorrido solicitações de exclusão de titulares (`RF-31`) ou expurgo de mídias (`RF-30`) **após** a data do backup restaurado, reaplique essas exclusões imediatamente a partir do registro de requisições LGPD antes de liberar o acesso aos usuários.
-6. **Religue os workers e valide o sistema:**
+
+5. Confira o resultado:
+   - Suba a `docflow-api` (ela aplica as migrações) e rode `alembic current`.
+   - Confira a contagem das tabelas principais (`institutions`, `users`, `documents`,
+     `audit_logs`) e se o RLS continua ativo.
+   - Reaplique os pedidos de exclusão de titulares e os expurgos de mídia feitos
+     **depois** da data do backup, antes de liberar o acesso (veja
+     [Governança de dados e LGPD](lgpd-governanca-dados.md#retenção-e-eliminação)).
+
+6. Religue os workers e verifique:
+
    ```bash
    docker start docflow-worker-io docflow-worker-cpu docflow-worker-ai
    curl -fsS https://docflow-api.gabrieldevops.dev.br/health
    ```
 
-### 5.3. Restore de Objetos no Silo S3
+### Restauração no Silo
 
-- **Recuperar versão anterior de um documento acidentalmente sobrescrito/removido** (bucket `documents` tem versionamento habilitado em `INF-06`):
-  ```bash
-  docker run --rm --network shared-network pgsty/mc:latest sh -c '
-    CLI_BIN="mc"; command -v mc >/dev/null 2>&1 || CLI_BIN="mcli"
-    $CLI_BIN alias set prod http://silo:9000 "<silo_root_user>" "<silo_root_password>" &&
-    $CLI_BIN ls --versions prod/documents/<institution_id>/
-  '
-  # Restaurar versão específica:
-  # mc cp --version-id <version_id> prod/documents/<caminho> prod/documents/<caminho>
-  ```
-- **Restaurar bucket completo a partir do backup *off-site*:**
-  ```bash
-  docker run --rm --network shared-network -v /var/backups/docflow/silo:/backup pgsty/mc:latest sh -c '
-    CLI_BIN="mc"; command -v mc >/dev/null 2>&1 || CLI_BIN="mcli"
-    $CLI_BIN alias set prod http://silo:9000 "<silo_root_user>" "<silo_root_password>" &&
-    $CLI_BIN mirror --overwrite /backup/documents prod/documents
-  '
-  ```
+O bucket `documents` tem versionamento. Para recuperar uma versão anterior de um
+arquivo:
 
-### 5.4. Recuperação de Desastre — Reconstruir o Servidor do Zero (`INF-21`)
+```bash
+docker run --rm --network shared-network pgsty/mc:latest sh -c '
+  CLI_BIN="mc"; command -v mc >/dev/null 2>&1 || CLI_BIN="mcli"
+  $CLI_BIN alias set prod http://silo:9000 "<silo_root_user>" "<silo_root_password>" &&
+  $CLI_BIN ls --versions prod/documents/<institution_id>/
+'
+# mc cp --version-id <version_id> prod/documents/<caminho> prod/documents/<caminho>
+```
 
-Em caso de perda total da VM ou hardware do servidor on-premise:
+Para restaurar o bucket inteiro a partir do backup externo:
 
-1. **Provisionar nova VM Ubuntu 22.04 LTS** com ≥ 4 vCPUs, ≥ 8 GB RAM (configurar swapfile de 4 GB), ≥ 100 GB disco, Docker Engine + Compose v2 e firewall UFW (`ufw default deny incoming`, liberar `tailscale0`).
-2. **Conectar Tailscale e Cloudflare Tunnel (`cloudflared`):**
-   - Ingressar na rede Tailscale e atualizar `docker_ssh_host` no Infisical (`/databases`) caso o IP Tailscale mude.
-   - Autenticar o túnel `cloudflared` apontando para os hostnames internos na `shared-network`.
-3. **Reaplicar os 4 domínios Terraform na ordem obrigatória** (os workspaces no HCP Terraform Cloud já possuem o estado declarativo):
-   - 1º `infra/databases` (`shared-network`, `postgres`, `redis`, `silo`, `silo_setup`)
-   - 2º Restaurar backup do **PostgreSQL** ([Seção 5.2](#52-restore-do-postgresql)) e do **Silo S3** ([Seção 5.3](#53-restore-de-objetos-no-silo-s3))
-   - 3º `infra/apps` (`docflow-web`, `docflow-api`, `docflow-worker-io`, `docflow-worker-cpu`, `docflow-worker-ai`)
-   - 4º `infra/tools` (`pgadmin`, `portainer`, `sonarqube`, `mkdocs`) e `infra/observability` (`prometheus`, `grafana`, `grafana-loki`, `grafana-alloy`)
-4. **Reinstalar o GitHub Actions self-hosted runner** no servidor e validar um deploy de teste.
-5. **Registrar no relatório de DR** o tempo total gasto (RTO real) e a defasagem de dados (RPO real).
+```bash
+docker run --rm --network shared-network -v /var/backups/docflow/silo:/backup pgsty/mc:latest sh -c '
+  CLI_BIN="mc"; command -v mc >/dev/null 2>&1 || CLI_BIN="mcli"
+  $CLI_BIN alias set prod http://silo:9000 "<silo_root_user>" "<silo_root_password>" &&
+  $CLI_BIN mirror --overwrite /backup/documents prod/documents
+'
+```
 
----
+### Reconstruir o servidor do zero
 
-## 6. Playbooks de Incidentes Comuns
+1. Crie uma VM Ubuntu 22.04 com pelo menos 4 vCPUs, 8 GB de memória (com swap de
+   4 GB) e 100 GB de disco, com Docker e o firewall recusando entradas fora da
+   `tailscale0`.
+2. Conecte o Tailscale — atualize `docker_ssh_host` em `/databases` se o IP mudar — e o
+   `cloudflared`, apontando os três hostnames para os contêineres.
+3. Aplique os domínios em ordem; o estado já está no HCP Terraform:
+   1. `infra/databases`.
+   2. Restaure o [banco](#restauração-do-banco) e o [Silo](#restauração-no-silo).
+   3. `infra/apps`.
+   4. `infra/tools` e `infra/observability`.
+4. Reinstale o runner do GitHub Actions no servidor e faça um deploy de teste.
+5. Registre quanto tempo a recuperação levou e quantos dados foram perdidos.
 
-### 6.1. Classificação de Severidade e Alertas Provisionados
+## Incidentes
 
-| Nível | Critério | Tempo Alvo de Resposta | Exemplos / Alertas Grafana (`INF-15`) |
+### Severidade
+
+| Nível | Critério | Resposta | Exemplos |
 | :--- | :--- | :--- | :--- |
-| **SEV-1 (Crítico)** | Indisponibilidade total da plataforma, perda de dados ou incidente de segurança/LGPD | Imediato (≤ 15 min) | Alerta **`docflow-api-down`** (`up{job="docflow-api"} < 1` por 2 min), **`docflow-api-high-5xx`** (> 5% por 5 min), PostgreSQL corrompido, vazamento suspeito |
-| **SEV-2 (Alto)** | Funcionalidade central degradada sem alternativa | ≤ 1 hora | Uploads falhando para todos os tenants, workers parados, provedor de IA fora do ar |
-| **SEV-3 (Médio)** | Degradação parcial ou alerta preventivo | ≤ 4 horas | Alerta **`docflow-api-high-p95-latency`** (P95 > 1,5s por 5 min), disco > 80%, fila crescendo com lentidão |
-| **SEV-4 (Baixo)** | Problema isolado ou cosmético | Próximo dia útil | Dashboard de observabilidade sem métrica auxiliar |
+| SEV-1 | Plataforma fora do ar, perda de dados ou incidente de segurança | Até 15 min | Alertas *API indisponível* (por 2 min) ou *erros 5xx acima de 5%* (por 5 min); banco corrompido; vazamento |
+| SEV-2 | Função central degradada, sem alternativa | Até 1 hora | Envios falhando para todos, workers parados, provedor de IA fora do ar |
+| SEV-3 | Degradação parcial ou risco | Até 4 horas | Alerta de *latência P95 acima de 1,5 s* (por 5 min), disco acima de 80%, fila crescendo |
+| SEV-4 | Problema isolado ou cosmético | Próximo dia útil | Painel sem uma métrica auxiliar |
 
----
+### API ou web fora do ar
 
-### 6.2. Incidente 1 — API ou Frontend Fora do Ar (`502 Bad Gateway` / `503` / `docflow-api-down`)
+**Sintomas:** alerta de API indisponível ou de erros 5xx; o navegador mostra `502`,
+`503` ou timeout.
 
-- **Sintoma:** alerta `docflow-api-down` ou `docflow-api-high-5xx` no Grafana, ou navegador reportando `502`/`503`/timeout em `docflow.gabrieldevops.dev.br` / `docflow-api.gabrieldevops.dev.br`.
-- **Diagnóstico:**
+```bash
+ssh ubuntu@100.102.165.104
+systemctl status cloudflared --no-pager                          # túnel
+docker ps -a --format 'table {{.Names}}\t{{.Status}}\t{{.RunningFor}}'
+curl -i http://127.0.0.1:8000/health                              # API direto na VM
+docker logs --tail=100 docflow-api
+docker logs --tail=50 postgres
+```
+
+- **`cloudflared` parado:** `sudo systemctl restart cloudflared` e confira a saída de
+  rede da VM.
+- **API reiniciando em loop depois de um deploy**, por exemplo numa migração que
+  falhou: leia `docker logs docflow-api` e faça o [rollback](#rollback).
+- **Banco, Redis ou Silo fora:** confira se o contêiner está no ar e na rede
+  (`docker network inspect shared-network`).
+
+### Falha nos envios de vídeo
+
+**Sintomas:** `413`, erro de CORS no navegador, `ETag` ausente ao concluir o envio ou
+`403` na URL assinada.
+
+```bash
+curl -i https://docflow-s3.gabrieldevops.dev.br/minio/health/live
+# Relógio da VM: diferença acima de 15 min invalida as assinaturas S3
+ssh ubuntu@100.102.165.104 "date -u; timedatectl status | grep synchronized; docker logs --tail=80 silo"
+```
+
+- **`413`:** uma requisição passou de 100 MB, o limite do Cloudflare Tunnel, ou uma
+  requisição à API passou de `MAX_REQUEST_BODY_BYTES` (16 MiB). As mídias devem ir em
+  partes de 50 MiB direto ao Silo.
+- **CORS ou `ETag` ausente:** confira `MINIO_API_CORS_ALLOW_ORIGIN` no contêiner `silo`.
+- **`403` ou `RequestTimeTooSkewed`:** sincronize o relógio
+  (`sudo timedatectl set-ntp true`) e confira `silo_public_endpoint` em `/databases`.
+- **URL expirada (15 min):** o usuário clica em **Retomar envio**; o frontend pede URLs
+  novas só para as partes que faltam.
+
+O fluxo completo está em [Upload de mídias grandes](../apps/server/docs/upload-multipart.md).
+
+### Disco acima de 80%
+
+**Sintomas:** `No space left on device` no Silo, no FFmpeg ou no PostgreSQL. Não há
+alerta de disco provisionado: acompanhe com `df -h`.
+
+```bash
+ssh ubuntu@100.102.165.104
+df -h /
+docker system df
+du -sh /var/lib/docker/volumes/* 2>/dev/null | sort -hr | head -n 10
+```
+
+1. Remova envios multipart incompletos com mais de 24 horas — sem o Celery Beat em
+   produção, isso não acontece sozinho:
+
+   ```bash
+   docker run --rm --network shared-network pgsty/mc:latest sh -c '
+     CLI_BIN="mc"; command -v mc >/dev/null 2>&1 || CLI_BIN="mcli"
+     $CLI_BIN alias set prod http://silo:9000 "<silo_root_user>" "<silo_root_password>" &&
+     $CLI_BIN ls --incomplete --recursive prod/media-raw &&
+     $CLI_BIN rm --incomplete --recursive --force --older-than 24h prod/media-raw
+   '
+   ```
+
+2. Se não houver job em execução no worker `cpu`, confira os temporários
+   (`docker exec docflow-worker-cpu ls -lh /tmp`).
+3. Remova imagens antigas:
+
+   ```bash
+   docker image prune -a --filter "until=168h"
+   ```
+
+   > [!CAUTION]
+   > Nunca rode `docker volume prune` em produção.
+
+4. Se o `silo-data` crescer de forma legítima, anexe um segundo disco à VM (veja
+   [Servidor](../infra/docs/servidor.md#disco-e-mídias)) e revise a retenção das
+   instituições.
+
+### Fila crescendo ou jobs parados
+
+**Sintomas:** transcrições, compressões ou exportações paradas na fila ou falhando em
+sequência.
+
+```bash
+ssh ubuntu@100.102.165.104
+# Tamanho das filas
+docker exec redis redis-cli -a "<redis_password>" LLEN io
+docker exec redis redis-cli -a "<redis_password>" LLEN cpu
+docker exec redis redis-cli -a "<redis_password>" LLEN ai
+# Memória do Redis (limite em redis_memory_limit)
+docker exec redis redis-cli -a "<redis_password>" INFO memory | grep -E "used_memory_human|maxmemory_human"
+# Workers vivos e tarefas em execução
+docker exec docflow-worker-io celery -A docflow.worker inspect ping
+docker exec docflow-worker-io celery -A docflow.worker inspect active
+docker logs --tail=100 docflow-worker-cpu
+docker logs --tail=100 docflow-worker-ai
+```
+
+- **Worker travado:** reinicie só ele (`docker restart docflow-worker-cpu`). Com
+  `task_acks_late` e `task_reject_on_worker_lost`, as tarefas interrompidas voltam para
+  a fila (o `visibility_timeout` é de 4 horas).
+- **FFmpeg ou LibreOffice preso num arquivo ruim:** cancele o job pela API e reinicie
+  o worker `cpu`.
+- **Redis perto do limite:** os resultados expiram em 24 horas (`result_expires`); se
+  preciso, aumente `redis_memory_limit` em `/databases` e recrie o Redis.
+
+### Erros no provedor de IA
+
+**Sintomas:** jobs da fila `ai` falhando com `429` (`TranscriptionRateLimitError`),
+`401` ou `403` (chave inválida ou sem crédito) ou `5xx` persistente.
+
+- Procure os logs no Loki (`{container="docflow-worker-ai"}`), pelo `job_id`.
+- Veja o status do [Deepgram](https://status.deepgram.com) e do
+  [Google Cloud](https://status.cloud.google.com), e o saldo da conta.
+- **Chave ou crédito:** regularize e, se preciso, faça a
+  [rotação](#chaves-de-ia-e-mail-ou-jwt_secret_key).
+- **Provedor fora do ar por muito tempo:** não há adaptador reserva implementado —
+  AssemblyAI e OpenAI são só planos. Aguarde a volta e reprocesse os jobs que falharam
+  (`POST /api/v1/jobs/{job_id}/retry`).
+
+### Falta de memória ou lentidão
+
+**Sintomas:** alerta de latência P95, contêineres reiniciando com código `137`
+(`OOMKilled`), SSH lento.
+
+```bash
+ssh ubuntu@100.102.165.104
+free -h
+docker stats --no-stream
+dmesg -T | grep -i -E "oom|killed process" | tail -n 20
+docker inspect --format '{{.Name}} OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}}' $(docker ps -aq)
+```
+
+- Só o worker `cpu` tem limite de memória (2 GB). Num pico, pause-o para estabilizar a
+  API: `docker pause docflow-worker-cpu`.
+- Se a VM ainda não tem swap, crie o arquivo de 4 GB:
+
   ```bash
-  ssh ubuntu@100.102.165.104
-  # 1. Verificar Cloudflare Tunnel
-  systemctl status cloudflared --no-pager
-
-  # 2. Verificar estado dos contêineres
-  docker ps -a --format 'table {{.Names}}\t{{.Status}}\t{{.RunningFor}}'
-
-  # 3. Testar conectividade interna direto na VM
-  curl -i http://127.0.0.1:8000/health
-  curl -i http://127.0.0.1:8000/ready
-
-  # 4. Inspecionar logs da API e bancos (ou Grafana Loki em http://100.102.165.104:3000)
-  docker logs --tail=100 docflow-api
-  docker logs --tail=50 postgres
+  sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+  echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
   ```
-- **Causas comuns & Mitigação:**
-  - `cloudflared` parado → `sudo systemctl restart cloudflared` e checar conectividade de saída da VM.
-  - `docflow-api` em crashloop logo após deploy (ex.: falha em `alembic upgrade head`) → inspecionar `docker logs docflow-api` e executar [Rollback imediato](#31-rollback-de-frontend-docflow-web-ou-backend-docflow-server).
-  - `/ready` retornando `503` com falha em `postgres`, `redis` ou `storage` → checar se o respectivo contêiner em `infra/databases` está ativo e conectado à rede `shared-network` (`docker network inspect shared-network`).
 
----
+### Estado do Terraform travado
 
-### 6.3. Incidente 2 — Falha em Uploads de Vídeos Grandes (até 10 GB)
+**Sintoma:** `Error acquiring the state lock` num deploy ou `terraform apply`.
 
-- **Sintoma:** erro `413 Payload Too Large`, falha de CORS no navegador, `ETag` ausente no `CompleteMultipartUpload` ou `403 Forbidden` em URL pré-assinada.
-- **Diagnóstico:**
-  ```bash
-  # Testar saúde do Silo pelo túnel público
-  curl -i https://docflow-s3.gabrieldevops.dev.br/minio/health/live
+1. **Antes de destravar**, confirme na aba **Actions** e com o time que nenhum `apply`
+   está rodando nesse workspace.
+2. Só então libere o lock pelo painel do HCP Terraform ou pela CLI:
 
-  # Conferir logs do Silo e relógio da VM (drift > 15 min quebra assinatura S3)
-  ssh ubuntu@100.102.165.104 "date -u; timedatectl status | grep synchronized; docker logs --tail=80 silo"
-  ```
-- **Causas comuns & Mitigação:**
-  - **`413 Payload Too Large`:** alguma parte excedeu o limite de **100 MB** do Cloudflare Tunnel Free (ou uma requisição comum à API excedeu `MAX_REQUEST_BODY_BYTES`, padrão 16 MiB). Confirme que uploads de mídia usam multipart em partes de **50 MB** direto no Silo (`DOC-09`).
-  - **Erro de CORS / `ETag` ausente:** verifique `MINIO_API_CORS_ALLOW_ORIGIN` no contêiner `silo` e a política CORS do bucket `media-raw` expondo `ETag` e `x-amz-request-id`.
-  - **`403` / `RequestTimeTooSkewed`:** sincronize NTP na VM (`sudo timedatectl set-ntp true`) e confirme `silo_public_endpoint` no Infisical (`/databases`).
-  - **URL pré-assinada expirada (15 min):** oriente o usuário a clicar em **Retomar upload** (o frontend solicita novas URLs apenas para as partes faltantes).
+   ```bash
+   cd infra/<domínio>
+   terraform force-unlock <LOCK_ID>
+   ```
 
----
+### Incidente de segurança ou vazamento
 
-### 6.4. Incidente 3 — Disco do Servidor Acima de 80% (`99 GB` em `/dev/sda1`)
+Acesso indevido, suspeita de quebra do isolamento entre instituições, segredo vazado
+ou exposição de mídias, transcrições ou documentos:
 
-- **Sintoma:** alerta de disco > 80%, erros `No space left on device` no Silo, FFmpeg ou PostgreSQL.
-- **Diagnóstico:**
-  ```bash
-  ssh ubuntu@100.102.165.104
-  df -h /
-  docker system df
-  du -sh /var/lib/docker/volumes/* 2>/dev/null | sort -hr | head -n 10
-  ```
-- **Ações de Mitigação Segura:**
-  1. **Limpar uploads multipart incompletos (> 24h) no Silo:**
-     ```bash
-     docker run --rm --network shared-network pgsty/mc:latest sh -c '
-       CLI_BIN="mc"; command -v mc >/dev/null 2>&1 || CLI_BIN="mcli"
-       $CLI_BIN alias set prod http://silo:9000 "<silo_root_user>" "<silo_root_password>" &&
-       $CLI_BIN ls --incomplete --recursive prod/media-raw &&
-       $CLI_BIN rm --incomplete --recursive --force --older-than 24h prod/media-raw
-     '
-     ```
-  2. **Verificar se as tarefas agendadas do Celery Beat (`WK-11`)** (`cleanup_abandoned_uploads`, `cleanup_temp_files`, `purge_expired_media`) estão sendo executadas normalmente.
-  3. **Limpar arquivos temporários órfãos de FFmpeg nos workers** (somente se não houver job ativo em `worker-cpu`):
-     ```bash
-     docker exec docflow-worker-cpu ls -lh /tmp
-     ```
-  4. **Remover imagens Docker antigas e cache de build não usados** *(NUNCA rode `docker volume prune` em produção!)*:
-     ```bash
-     docker image prune -a --filter "until=168h"
-     ```
-  5. **Prevenção estrutural:** se o volume `silo-data` continuar crescendo legitimamente, anexe um disco virtual adicional (`/dev/sdb`) à VM QEMU conforme [`infra/docs/servidor.md`](../infra/docs/servidor.md) e revise a política de retenção (`RN-14`).
+1. **Contenha em até 15 minutos:** revogue e troque as credenciais afetadas (veja
+   [Rotação de segredos](#rotação-de-segredos)); se preciso, tire a rota do túnel ou
+   pare o contêiner comprometido.
+2. **Preserve as evidências — não apague logs:** exporte a auditoria do período e os
+   logs do Loki, e levante quais instituições, dados e janela de tempo foram afetados.
+3. **Comunique:** avise as instituições afetadas em até 24 horas e apoie a comunicação
+   à ANPD e aos titulares em até 3 dias úteis. Os prazos e o registro obrigatório estão
+   em [Governança de dados e LGPD](lgpd-governanca-dados.md#incidentes-de-segurança).
+4. Registre o incidente e faça um *post-mortem* sem culpados, com ações no backlog.
 
----
+## Referências
 
-### 6.5. Incidente 4 — Fila Celery Crescendo ou Jobs Travados (`PENDING` / `PROCESSING`)
-
-- **Sintoma:** transcrições, compressões, exportações DOCX/PDF ou validações ficam paradas na fila por vários minutos ou falham repetidamente.
-- **Diagnóstico:**
-  ```bash
-  ssh ubuntu@100.102.165.104
-
-  # 1. Checar tamanho das filas no Redis
-  docker exec redis redis-cli -a "<redis_password>" LLEN io
-  docker exec redis redis-cli -a "<redis_password>" LLEN cpu
-  docker exec redis redis-cli -a "<redis_password>" LLEN ai
-
-  # 2. Inspecionar uso de memória do Redis (limite: 512 MB)
-  docker exec redis redis-cli -a "<redis_password>" INFO memory | grep -E "used_memory_human|maxmemory_human"
-
-  # 3. Verificar workers conectados e tarefas ativas
-  docker exec docflow-worker-io celery -A docflow.worker inspect ping
-  docker exec docflow-worker-io celery -A docflow.worker inspect active
-
-  # 4. Consultar logs do worker da fila afetada
-  docker logs --tail=100 docflow-worker-cpu
-  docker logs --tail=100 docflow-worker-ai
-  ```
-- **Causas comuns & Mitigação:**
-  - **Worker parado ou zumbi:** reinicie apenas o worker afetado (`docker restart docflow-worker-cpu`). Como `acks_late=True` e `task_reject_on_worker_lost=True` estão ativos (`WK-01`), tarefas interrompidas voltam automaticamente para a fila após reinício (respeitando `visibility_timeout=14400s`).
-  - **Worker CPU travado em vídeo corrompido ou conversão LibreOffice:** verifique processos `ffmpeg`/`soffice` órfãos dentro de `docflow-worker-cpu`, cancele o job problemático pela API e reinicie o worker.
-  - **Redis próximo do limite de 512 MB:** verifique chaves de resultado antigas (`result_expires=86400s` em `celery.py`) e ajuste `redis_memory_limit` no Infisical (`/databases`) se necessário.
-
----
-
-### 6.6. Incidente 5 — Erro ou Rate Limit em Provedor de IA (Deepgram / Gemini)
-
-- **Sintoma:** jobs na fila `ai` falhando com `429 Too Many Requests` (`TranscriptionRateLimitError`), `401/403` (chave inválida/sem créditos) ou `5xx` persistente do provedor externo.
-- **Diagnóstico:**
-  - Conferir logs do `docflow-worker-ai` no Grafana Loki (`{container="docflow-worker-ai"}`) filtrando por `request_id` / `job_id`.
-  - Verificar status oficial: [status.deepgram.com](https://status.deepgram.com) e [status.cloud.google.com](https://status.cloud.google.com).
-  - Confirmar saldo/cota e validade da chave no console do provedor.
-- **Mitigação (Troca Rápida para Provedor Reserva — `DOC-06`):**
-  1. Caso seja falha de chave/crédito: regularize o faturamento ou rotacione a chave conforme [Seção 4.2](#42-passo-a-passo-rotação-de-chaves-de-ia-smtp-ou-jwt_secret_key).
-  2. Caso o provedor principal esteja fora do ar por tempo prolongado:
-     - Atualize no **Infisical (`/apps`, `prod`)**:
-       - Para LLM: `llm_provider = "openai"` (garantindo `openai_api_key` válida e DPA vigente).
-       - Para Transcrição: `transcription_provider = "<adaptador_reserva_habilitado>"` (garantindo chave e DPA vigentes).
-     - Recrie `docflow-worker-ai` via Terraform (`terraform apply -replace=module.apps_env.module.server.docker_container.worker_ai`).
-     - Reprocesse os jobs que falharam durante a indisponibilidade.
-
----
-
-### 6.7. Incidente 6 — OOM Kill ou Lentidão Severa na VM (`7.8 GiB RAM`, `Swap: 0B`)
-
-- **Sintoma:** alerta `docflow-api-high-p95-latency`, contêineres reiniciando subitamente com exit code `137` (`OOMKilled`), SSH lento ou API com latência extrema.
-- **Diagnóstico:**
-  ```bash
-  ssh ubuntu@100.102.165.104
-  free -h
-  docker stats --no-stream
-  dmesg -T | grep -i -E "oom|killed process" | tail -n 20
-  docker inspect --format '{{.Name}} OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}}' $(docker ps -aq)
-  ```
-- **Mitigação & Prevenção:**
-  - Confirmar se `docflow-worker-cpu` respeita o teto de `2048 MB` RAM e concorrência `1` (`infra/apps/modules/server/main.tf`).
-  - Pausar temporariamente `docflow-worker-cpu` durante pico crítico para estabilizar a API (`docker pause docflow-worker-cpu`).
-  - Se ainda não ativado na VM, criar o swapfile de 4 GB recomendado em [`infra/docs/servidor.md`](../infra/docs/servidor.md):
-    ```bash
-    sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
-    echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
-    ```
-
----
-
-### 6.8. Incidente 7 — Estado Bloqueado no HCP Terraform (`Error acquiring the state lock`)
-
-- **Sintoma:** pipeline de deploy ou `terraform apply` falha informando *state lock* no workspace (`databases`, `apps`, `tools` ou `observability`).
-- **Diagnóstico & Mitigação:**
-  1. **Antes de desbloquear**, confirme na aba **Actions** do GitHub e com o time que **nenhum** `terraform apply` está realmente em execução no workspace (para evitar corrupção de estado).
-  2. Somente após confirmar que o processo anterior morreu/foi cancelado, libere o lock pelo painel do **HCP Terraform Cloud** ou via CLI:
-     ```bash
-     cd infra/<dominio>
-     terraform force-unlock <LOCK_ID>
-     ```
-
----
-
-### 6.9. Incidente 8 — Incidente de Segurança ou Vazamento de Dados Pessoais (LGPD)
-
-Em caso de acesso não autorizado, suspeita de quebra de isolamento multi-tenant, vazamento de segredos ou exposição indevida de mídias/transcrições/documentos:
-
-1. **Contenção imediata (≤ 15 min):**
-   - Revogue credenciais comprometidas no **Infisical** e rotacione imediatamente (`jwt_secret_key`, chaves S3/IA/banco conforme [Seção 4](#4-rotação-de-segredos)).
-   - Se necessário, isole o serviço afetado (ex.: desative temporariamente a rota no Cloudflare Tunnel ou pare o contêiner comprometido).
-2. **Preservação de evidências (NÃO apague logs):**
-   - Exporte os registros relevantes de `AuditLog` no PostgreSQL (append-only) e os logs do **Grafana Loki** do período afetado.
-   - Identifique escopo exato: quais `institution_id`s, categorias de dados pessoais e janela temporal foram impactados.
-3. **Notificações obrigatórias (Art. 48 da LGPD e Resolução CD/ANPD nº 15/2024 — [`docs/lgpd-governanca-dados.md`](./lgpd-governanca-dados.md), Seção 9):**
-   - Comunicar a(s) **Instituição(ões) Controladora(s)** afetada(s) em até **24 horas** após confirmação do incidente.
-   - Apoiar a comunicação formal à **ANPD** e aos titulares no prazo legal de **3 dias úteis** (com prazo complementar de até **20 dias úteis** para detalhamento adicional).
-   - Registrar o incidente internamente (retenção obrigatória mínima de **5 anos**) e conduzir *post-mortem* sem culpa com ações preventivas no backlog.
-
----
-
-## 7. Referências Cruzadas
-
-- [Guia de Desenvolvimento Local (`docs/guia-desenvolvimento-local.md`)](./guia-desenvolvimento-local.md)
-- [Infraestrutura como Código (`infra/README.md`)](../infra/README.md) e [Regras de Infra (`infra/AGENTS.md`)](../infra/AGENTS.md)
-- [Especificações do Servidor On-Premise (`infra/docs/servidor.md`)](../infra/docs/servidor.md)
-- [Inventário de Variáveis e Segredos no Infisical (`infra/docs/variaveis-e-segredos.md`)](../infra/docs/variaveis-e-segredos.md)
-- [Catálogo de Módulos e Cloudflare Tunnel (`infra/docs/catalogo-modulos.md`)](../infra/docs/catalogo-modulos.md)
-- [Estratégia de Upload Multipart 10 GB (`apps/server/docs/upload-multipart.md`)](../apps/server/docs/upload-multipart.md)
-- [Provedores de IA e Plano de Troca (`apps/server/docs/provedores-ia.md`)](../apps/server/docs/provedores-ia.md)
-- [Governança de Dados e LGPD (`docs/lgpd-governanca-dados.md`)](./lgpd-governanca-dados.md)
+- Issues: DOC-09, DOC-15, INF-06, INF-10, INF-15, INF-21, WK-01, WK-11
