@@ -2,8 +2,11 @@ data "docker_network" "shared" {
   name = "shared-network"
 }
 
+# Imagem com o Community Branch Plugin (mc1arke): habilita análise de branches e de
+# Pull Requests no SonarQube Community. A versão do plugin acompanha a do SonarQube,
+# por isso a tag é fixa — ao atualizar, use a tag do plugin para a nova versão.
 resource "docker_image" "sonarqube" {
-  name         = "sonarqube:${var.sonarqube_image_tag}"
+  name         = "${var.sonarqube_image_name}:${var.sonarqube_image_tag}"
   keep_locally = true
 }
 
@@ -28,6 +31,8 @@ resource "docker_container" "sonarqube" {
   # Usa o banco H2 embutido (sem SONAR_JDBC_*) com volumes persistentes,
   # limita o heap das 3 JVMs (ES + Web + CE) para caber no limite de memória do container
   # e desabilita bootstrap checks do Elasticsearch para subir em VMs menores.
+  # Não defina SONAR_WEB/CE_JAVAADDITIONALOPTS aqui: a imagem usa essas variáveis
+  # para carregar o javaagent do Community Branch Plugin.
   env = [
     "SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true",
     "SONAR_SEARCH_JAVAOPTS=-Xms256m -Xmx512m",
