@@ -34,16 +34,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # O cache do setup-python consulta o Poetry: ele precisa estar instalado antes.
+      - name: Install Poetry
+        run: pipx install poetry
+        working-directory: .
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: poetry
           cache-dependency-path: apps/server/poetry.lock
-
-      - name: Install Poetry
-        run: pipx install poetry
-        working-directory: .
 
       - name: Install dependencies
         run: poetry install --no-interaction
