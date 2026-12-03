@@ -23,7 +23,11 @@ import {
   renderDocumentFromFields,
   serializeFieldValueForApi,
 } from "./document-generation"
-import { describeDocumentApiError } from "./documents-api"
+import {
+  NOTIFICATION_FAILED_WARNING,
+  describeDocumentApiError,
+  isSavedButNotificationFailed,
+} from "./documents-api"
 
 type WizardStep = 1 | 2 | 3 | 4
 
@@ -64,7 +68,7 @@ export interface DocumentWizardApiHandlers {
     documentId: string,
     expectedVersionNumber: number,
   ) => Promise<void>
-  onCompletedNavigation: (status: DocumentStatus) => void
+  onCompletedNavigation: (status: DocumentStatus, warning?: string) => void
   pollIntervalMs?: number
 }
 
@@ -400,7 +404,26 @@ export function DocumentFormPage({
         }
         apiHandlers.onCompletedNavigation(status)
       } catch (submitError) {
+        if (
+          status === "Em validação" &&
+          isSavedButNotificationFailed(submitError)
+        ) {
+          // O envio foi gravado; só a notificação falhou.
+          apiHandlers.onCompletedNavigation(status, NOTIFICATION_FAILED_WARNING)
+          return
+        }
         setError(describeDocumentApiError(submitError))
+        // Ressincroniza a versão: sem isso, toda nova tentativa recebe 409.
+        try {
+          applyLoadedApiDocument(
+            await apiHandlers.loadGeneratedDocument(
+              generatedDocumentId,
+              selectedTemplate,
+            ),
+          )
+        } catch {
+          // Mantém o erro original visível.
+        }
       } finally {
         setSubmittingAction(null)
       }

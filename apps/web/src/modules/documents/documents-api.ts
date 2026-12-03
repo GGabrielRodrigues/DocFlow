@@ -237,6 +237,17 @@ export function fetchApiDocumentExportStatus(
   return docflowTypedApi.documents.getExportStatus(documentId, jobId)
 }
 
+/**
+ * 503 em uma mudança de estado: o servidor salvou a alteração, mas não conseguiu
+ * enviar a notificação por e-mail. A operação deve ser tratada como concluída.
+ */
+export function isSavedButNotificationFailed(error: unknown): boolean {
+  return error instanceof ApiProblemError && error.status === 503
+}
+
+export const NOTIFICATION_FAILED_WARNING =
+  "A notificação por e-mail não pôde ser enviada; avise os validadores."
+
 export function describeDocumentApiError(error: unknown): string {
   if (error instanceof ApiProblemError) {
     const base = error.detail ?? error.message

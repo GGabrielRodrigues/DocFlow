@@ -4,7 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@/lib/query"
 import type { Template, TranscriptItem, User } from "@/lib/types"
 import { ApiDocumentWizardPage } from "@/modules/documents/ApiDocumentWizardPage"
-import { DocumentFormPage } from "@/modules/documents/DocumentFormPage"
+import { ApiProblemError } from "@/lib/http-client"
+import {
+  DocumentFormPage,
+  type DocumentWizardApiHandlers,
+} from "@/modules/documents/DocumentFormPage"
 
 const demoUser: User = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -587,5 +591,126 @@ describe("FE-12: Assistente de geração de documento integrado à API real", ()
       req.url.endsWith(`/api/v1/documents/${docId}/submit-validation`),
     )
     expect(submitReq?.body).toEqual({ expected_version_number: 3 })
+  })
+})
+
+describe("Envio para validação: falhas depois de gravar", () => {
+  const docId = "99999999-9999-4999-8999-999999999999"
+
+  function renderWizard(
+    submitForValidation: DocumentWizardApiHandlers["submitForValidation"],
+  ) {
+    const onCompletedNavigation = vi.fn()
+    const loadGeneratedDocument = vi
+      .fn()
+      .mockResolvedValueOnce({
+        documentId: docId,
+        versionNumber: 2,
+        title: "Ata gerada",
+        fields: [],
+      })
+      .mockResolvedValue({
+        documentId: docId,
+        versionNumber: 3,
+        title: "Ata gerada",
+        fields: [],
+      })
+    const handlers: DocumentWizardApiHandlers = {
+      startGeneration: vi.fn().mockResolvedValue({
+        id: "job-1",
+        state: "COMPLETED",
+        resource_id: docId,
+      }),
+      pollJob: vi.fn(),
+      cancelJob: vi.fn(),
+      loadGeneratedDocument,
+      completeField: vi.fn(),
+      updateTitle: vi.fn(),
+      submitForValidation,
+      onCompletedNavigation,
+    }
+    render(
+      <DocumentFormPage
+        templates={demoTemplates}
+        transcripts={demoTranscripts}
+        user={demoUser}
+        save={vi.fn()}
+        apiHandlers={handlers}
+      />,
+    )
+    return { onCompletedNavigation, loadGeneratedDocument }
+  }
+
+  async function generateAndSubmit() {
+    const user = userEvent.setup()
+    await user.click(
+      screen.getByRole("button", { name: /continuar para transcrições/i }),
+    )
+    await user.click(
+      screen.getByRole("button", {
+        name: /continuar para informações extras/i,
+      }),
+    )
+    await user.click(
+      screen.getByRole("button", { name: /gerar documento com ia/i }),
+    )
+    await user.click(
+      await screen.findByRole("button", { name: /enviar para validação/i }),
+    )
+    return user
+  }
+
+  it("trata 503 (gravado, mas sem notificação) como envio concluído com aviso", async () => {
+    const submit = vi.fn().mockRejectedValue(
+      new ApiProblemError({
+        type: "about:blank",
+        title: "Service Unavailable",
+        status: 503,
+        detail:
+          "A alteração do documento foi salva, mas não foi possível enviar a notificação",
+      }),
+    )
+    const { onCompletedNavigation } = renderWizard(submit)
+
+    await generateAndSubmit()
+
+    await waitFor(() =>
+      expect(onCompletedNavigation).toHaveBeenCalledWith(
+        "Em validação",
+        expect.stringMatching(/notificação por e-mail/i),
+      ),
+    )
+  })
+
+  it("recarrega a versão depois de um erro para a nova tentativa não repetir o 409", async () => {
+    const submit = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiProblemError({
+          type: "about:blank",
+          title: "Conflict",
+          status: 409,
+          detail: "O documento foi alterado; atualize-o antes de salvar",
+        }),
+      )
+      .mockResolvedValue(undefined)
+    const { onCompletedNavigation, loadGeneratedDocument } =
+      renderWizard(submit)
+
+    const user = await generateAndSubmit()
+    expect(
+      await screen.findByText(/o documento foi alterado/i),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(loadGeneratedDocument).toHaveBeenCalledTimes(2))
+
+    await user.click(
+      screen.getByRole("button", { name: /enviar para validação/i }),
+    )
+
+    await waitFor(() =>
+      expect(onCompletedNavigation).toHaveBeenCalledWith("Em validação"),
+    )
+    expect(submit).toHaveBeenNthCalledWith(1, docId, 2)
+    expect(submit).toHaveBeenNthCalledWith(2, docId, 3)
   })
 })
