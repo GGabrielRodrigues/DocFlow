@@ -17,3 +17,13 @@ output "sonarqube_port" {
   description = "Porta externa do SonarQube"
   value       = module.sonarqube.sonarqube_port
 }
+
+output "mkdocs_container_name" {
+  description = "Nome do contêiner do hub de documentação"
+  value       = module.mkdocs.container_name
+}
+
+output "mkdocs_port" {
+  description = "Porta externa do hub de documentação"
+  value       = module.mkdocs.mkdocs_port
+}

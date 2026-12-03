@@ -59,3 +59,15 @@ variable "sonarqube_memory_mb" {
   description = "Memory limit (MB) for the SonarQube container"
   default     = 2560
 }
+
+variable "mkdocs_image_tag" {
+  type        = string
+  description = "Tag da imagem Docker do hub de documentação (MkDocs)"
+  default     = "latest"
+}
+
+variable "mkdocs_port" {
+  type        = number
+  description = "Porta externa mapeada para o hub de documentação (MkDocs)"
+  default     = 8090
+}

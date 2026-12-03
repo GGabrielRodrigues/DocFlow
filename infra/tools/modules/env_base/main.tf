@@ -22,3 +22,10 @@ module "sonarqube" {
   sonarqube_image_tag = var.sonarqube_image_tag
   sonarqube_memory_mb = var.sonarqube_memory_mb
 }
+
+module "mkdocs" {
+  source = "../mkdocs"
+
+  image_tag   = var.mkdocs_image_tag
+  mkdocs_port = var.mkdocs_port
+}

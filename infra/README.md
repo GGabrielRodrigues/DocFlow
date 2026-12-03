@@ -135,7 +135,10 @@ infra/
 │   ├── modules/
 │   │   ├── pgadmin/                # Gestão web do PostgreSQL
 │   │   ├── portainer/              # Gestão visual dos contêineres Docker
+│   │   ├── sonarqube/              # Análise estática de código
+│   │   ├── mkdocs/                 # Hub de documentação (contêiner docflow-docs)
 │   │   └── env_base/               # Orquestrador de ferramentas
+│   ├── mkdocs/                     # mkdocs.yml, hooks.py e Dockerfile do hub de documentação
 │   ├── main.tf                     # Root Module: lê Infisical (/tools e /databases) e instancia env_base
 │   ├── provider.tf                 # Backend HCP Terraform (workspace: tools) + providers docker/infisical
 │   ├── variables.tf

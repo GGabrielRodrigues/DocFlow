@@ -1,0 +1,93 @@
+# Hub de documentação do DocFlow.
+# O conteúdo vem do README.md da raiz e dos docs/ de cada módulo: o hooks.py copia
+# tudo para site-src/ (mantendo os caminhos do repositório) e gera a navegação.
+#
+# Pré-visualização local (na raiz do repositório):
+#   pip install -r infra/tools/mkdocs/requirements.txt
+#   mkdocs serve -f infra/tools/mkdocs/mkdocs.yml
+site_name: DocFlow — Documentação
+site_description: Hub de documentação do DocFlow (requisitos, arquitetura, API e infraestrutura)
+repo_url: https://github.com/GGabrielRodrigues/DocFlow
+repo_name: GGabrielRodrigues/DocFlow
+edit_uri: ""
+
+docs_dir: site-src
+site_dir: site
+use_directory_urls: true
+
+hooks:
+  - hooks.py
+
+# O site-src é gerado; os arquivos de origem é que devem disparar o rebuild no `serve`.
+watch:
+  - ../../../README.md
+  - ../../../docs
+  - ../../../apps/server/docs
+  - ../../../apps/web/docs
+  - ../../../contracts/docs
+  - ../../../infra/docs
+
+theme:
+  name: material
+  language: pt-BR
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: blue
+      toggle:
+        icon: material/weather-night
+        name: Tema escuro
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: blue
+      toggle:
+        icon: material/weather-sunny
+        name: Tema claro
+
+plugins:
+  - search:
+      lang: pt
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      # Mesmos slugs do GitHub (mantém acentos), para os links #âncora dos docs funcionarem.
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+# Links para fora do site já são reescritos para o GitHub pelo hooks.py.
+validation:
+  omitted_files: info
+  absolute_links: info
+  unrecognized_links: info
+  anchors: info

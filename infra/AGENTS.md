@@ -13,7 +13,7 @@ Este documento define as regras arquiteturais e convenções obrigatórias para 
   2. **`apps`**: aplicações desenvolvidas por nós, mapeadas diretamente aos **2 `Dockerfile`s** do projeto:
      - `modules/web` (imagem de `apps/web/Dockerfile`)
      - `modules/server` (imagem única de `apps/server/Dockerfile`, instanciando o contêiner `docflow-api` e os contêineres `docflow-worker-io`, `docflow-worker-cpu` e `docflow-worker-ai` mudando apenas o `command`).
-  3. **`tools`**: `pgadmin` e `portainer`.
+  3. **`tools`**: `pgadmin`, `portainer`, `sonarqube` e `mkdocs` (hub de documentação; config. do site em `tools/mkdocs/`, imagem publicada por `.github/workflows/deploy-docs.yml`).
   4. **`observability`**: `grafana`, `grafana_loki` (storage S3 no Silo) e `grafana_alloy`.
 - **Provedores Obrigatórios**:
   - `kreuzwerker/docker` (`~> 3.0.1`): gerencia contêineres, imagens, volumes e redes diretamente no daemon Docker do servidor on-premise (`VM1-ubuntu-2204-cloud-init`). Inclui multiplexação SSH (`ControlMaster=auto`) em `ssh_opts`.
@@ -24,7 +24,7 @@ Este documento define as regras arquiteturais e convenções obrigatórias para 
   - Na máquina local do dev: faz fallback automático para o `docker_ssh_host` armazenado no Infisical (`/databases`), conectando via VPN **Tailscale** (`ssh://ubuntu@100.102.165.104:22`).
 - **Exposição Externa (DNS + TLS) vs Acesso Privado**:
   - **Público via Cloudflare Tunnel (`cloudflared`)**: apenas `docflow.gabrieldevops.dev.br` (`docflow-web:80`), `docflow-api.gabrieldevops.dev.br` (`docflow-api:8000`) e `docflow-s3.gabrieldevops.dev.br` (`silo:9000` — somente API S3).
-  - **Privado via Tailscale (`100.102.165.104`)**: Silo Console (`:9001`), Grafana (`:3000`), pgAdmin (`:5050`), Portainer (`:9443`) e SSH (`:22`).
+  - **Privado via Tailscale (`100.102.165.104`)**: Silo Console (`:9001`), Grafana (`:3000`), pgAdmin (`:5050`), Portainer (`:9443`), hub de documentação MkDocs (`:8090`) e SSH (`:22`).
 
 ---
 

@@ -1,0 +1,12 @@
+# Contexto = raiz do repositório: envia só o que o site usa.
+*
+!README.md
+!docs
+!apps/server/docs
+!apps/web/docs
+!contracts/docs
+!infra/docs
+!infra/tools/mkdocs
+infra/tools/mkdocs/site-src/*
+infra/tools/mkdocs/site
+infra/tools/mkdocs/**/__pycache__
