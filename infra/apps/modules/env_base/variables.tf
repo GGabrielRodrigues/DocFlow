@@ -90,3 +90,40 @@ variable "gemini_model" {
   description = "Modelo do Google Gemini usado pelos workers de IA"
   default     = "gemini-3.5-flash-lite"
 }
+
+variable "smtp_host" {
+  type        = string
+  description = "Host do servidor SMTP"
+  default     = "localhost"
+}
+
+variable "smtp_port" {
+  type        = string
+  description = "Porta do servidor SMTP"
+  default     = "1025"
+}
+
+variable "smtp_user" {
+  type        = string
+  description = "Usuário SMTP"
+  default     = ""
+}
+
+variable "smtp_password" {
+  type        = string
+  description = "Senha ou chave SMTP"
+  default     = ""
+  sensitive   = true
+}
+
+variable "smtp_from_email" {
+  type        = string
+  description = "Remetente dos e-mails do DocFlow"
+  default     = "noreply@docflow.local"
+}
+
+variable "smtp_use_tls" {
+  type        = string
+  description = "Usa STARTTLS na conexão SMTP (true/false)"
+  default     = "false"
+}

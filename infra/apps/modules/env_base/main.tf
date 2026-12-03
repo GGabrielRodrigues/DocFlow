@@ -28,4 +28,10 @@ module "server" {
   llm_provider           = var.llm_provider
   gemini_api_key         = var.gemini_api_key # gitleaks:allow
   gemini_model           = var.gemini_model
+  smtp_host              = var.smtp_host
+  smtp_port              = var.smtp_port
+  smtp_user              = var.smtp_user
+  smtp_password          = var.smtp_password # gitleaks:allow
+  smtp_from_email        = var.smtp_from_email
+  smtp_use_tls           = var.smtp_use_tls
 }

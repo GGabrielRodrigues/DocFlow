@@ -13,7 +13,13 @@ locals {
     "DEEPGRAM_API_KEY=${var.deepgram_api_key}",
     "LLM_PROVIDER=${var.llm_provider}",
     "GEMINI_API_KEY=${var.gemini_api_key}",
-    "GEMINI_MODEL=${var.gemini_model}"
+    "GEMINI_MODEL=${var.gemini_model}",
+    "SMTP_HOST=${var.smtp_host}",
+    "SMTP_PORT=${var.smtp_port}",
+    "SMTP_USER=${var.smtp_user}",
+    "SMTP_PASSWORD=${var.smtp_password}",
+    "SMTP_FROM_EMAIL=${var.smtp_from_email}",
+    "SMTP_USE_TLS=${var.smtp_use_tls}"
   ]
 }
 

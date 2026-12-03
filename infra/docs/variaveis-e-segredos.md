@@ -117,6 +117,12 @@ Configurações das nossas duas aplicações (`apps/modules/web` e `apps/modules
 | `assemblyai_api_key` | Chave de API do AssemblyAI (provedor reserva de transcrição) | `apps/modules/server` (`worker-ai`) |
 | `llm_provider` | Adaptador ativo de LLM (`gemini`, `openai` ou `fake`) | `apps/modules/server` (`worker-ai`) |
 | `gemini_api_key` | Chave de API do Google Gemini | `apps/modules/server` (`worker-ai`) |
+| `smtp_host` | *(Opcional)* Host SMTP do provedor de e-mail (ex.: `smtp-relay.brevo.com`). Padrão: `localhost` | `apps/modules/server` |
+| `smtp_port` | *(Opcional)* Porta SMTP (`587` com STARTTLS). Padrão: `1025` | `apps/modules/server` |
+| `smtp_user` | *(Opcional)* Usuário SMTP do provedor | `apps/modules/server` |
+| `smtp_password` | *(Opcional)* Senha/chave SMTP do provedor | `apps/modules/server` |
+| `smtp_from_email` | *(Opcional)* Remetente, de domínio verificado no provedor (ex.: `noreply@gabrieldevops.dev.br`) | `apps/modules/server` |
+| `smtp_use_tls` | *(Opcional)* `true` para STARTTLS na porta 587. Padrão: `false` | `apps/modules/server` |
 | `gemini_model` | *(Opcional)* Modelo do Gemini usado pelos workers. Padrão: `gemini-3.5-flash-lite` | `apps/modules/server` (`worker-ai`) |
 | `openai_api_key` | Chave de API da OpenAI (`gpt-4o-mini`, provedor reserva) | `apps/modules/server` (`worker-ai`) |
 | `smtp_host` / `smtp_port` / `smtp_user` / `smtp_password` | Credenciais de envio de e-mails transacionais (recuperação de senha, notificações) | `apps/modules/server` (`worker-io`, `api`) |
