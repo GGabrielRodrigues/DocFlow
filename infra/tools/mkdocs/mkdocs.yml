@@ -1,15 +1,20 @@
 # Hub de documentação do DocFlow.
-# O conteúdo vem do README.md da raiz e dos docs/ de cada módulo: o hooks.py copia
-# tudo para site-src/ (mantendo os caminhos do repositório) e gera a navegação.
+#
+# - pages/: páginas editoriais do hub (início, visão geral, trilhas, arquitetura).
+# - Os demais documentos vêm dos módulos do monorepo; o hooks.py os copia para
+#   site-src/ mantendo os caminhos do repositório.
+# - O menu abaixo é escrito à mão, organizado por assunto. Documento novo num módulo
+#   gera aviso no build até ser adicionado aqui.
 #
 # Pré-visualização local (na raiz do repositório):
 #   pip install -r infra/tools/mkdocs/requirements.txt
 #   mkdocs serve -f infra/tools/mkdocs/mkdocs.yml
-site_name: DocFlow — Documentação
-site_description: Hub de documentação do DocFlow (requisitos, arquitetura, API e infraestrutura)
+site_name: DocFlow
+site_description: Documentação do DocFlow — produto, desenvolvimento, arquitetura e operação
 repo_url: https://github.com/GGabrielRodrigues/DocFlow
 repo_name: GGabrielRodrigues/DocFlow
-edit_uri: ""
+edit_uri: edit/main/
+copyright: DocFlow — automação de atas e documentos administrativos
 
 docs_dir: site-src
 site_dir: site
@@ -18,43 +23,96 @@ use_directory_urls: true
 hooks:
   - hooks.py
 
+nav:
+  - Início: index.md
+  - Visão geral:
+      - O que é o DocFlow: visao-geral.md
+      - Comece por aqui: comece-por-aqui.md
+      - Requisitos: docs/docflow_requisitos.md
+      - Stack tecnológica: docs/stack.md
+      - Governança de dados e LGPD: docs/lgpd-governanca-dados.md
+  - Desenvolvimento:
+      - Ambiente local: docs/guia-desenvolvimento-local.md
+      - Como contribuir: CONTRIBUTING.md
+      - Contrato da API: contracts/docs/contrato-api.md
+      - Frontend: apps/web/docs/arquitetura-frontend.md
+      - Backend: apps/server/README.md
+  - Arquitetura:
+      - Visão da arquitetura: arquitetura.md
+      - Modelo de domínio: apps/server/docs/modelo-dominio.md
+      - Diagramas entidade-relacionamento: apps/server/docs/diagrama-er.md
+      - Multi-tenancy: apps/server/docs/multi-tenancy.md
+      - Provedores de IA: apps/server/docs/provedores-ia.md
+      - Upload de mídias grandes: apps/server/docs/upload-multipart.md
+  - Modelos de documentos:
+      - Catálogo: docs/modelos-documentos/README.md
+      - Ata de reunião: docs/modelos-documentos/ata-reuniao.md
+      - Ofício: docs/modelos-documentos/oficio.md
+      - Prestação de contas: docs/modelos-documentos/prestacao-contas.md
+      - Avaliação da IA: docs/modelos-documentos/evals/README.md
+  - Operação:
+      - Runbook de produção: docs/runbook-operacao.md
+      - Infraestrutura: infra/README.md
+      - Catálogo de módulos: infra/docs/catalogo-modulos.md
+      - Variáveis e segredos: infra/docs/variaveis-e-segredos.md
+      - Servidor: infra/docs/servidor.md
+
 # O site-src é gerado; os arquivos de origem é que devem disparar o rebuild no `serve`.
 watch:
-  - ../../../README.md
+  - pages
   - ../../../docs
   - ../../../apps/server/docs
+  - ../../../apps/server/README.md
   - ../../../apps/web/docs
   - ../../../contracts/docs
   - ../../../infra/docs
+  - ../../../infra/README.md
+  - ../../../CONTRIBUTING.md
 
 theme:
   name: material
   language: pt-BR
+  font:
+    text: Inter
+    code: JetBrains Mono
+  icon:
+    logo: material/file-document-multiple-outline
+    repo: fontawesome/brands/github
+    edit: material/pencil-outline
+  favicon: assets/favicon.svg
   features:
     - navigation.tabs
+    - navigation.tabs.sticky
     - navigation.sections
     - navigation.indexes
     - navigation.top
     - navigation.footer
+    - navigation.instant
+    - navigation.tracking
     - search.suggest
     - search.highlight
     - content.code.copy
+    - content.action.edit
+    - content.tabs.link
     - toc.follow
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: indigo
-      accent: blue
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-night
         name: Tema escuro
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: indigo
-      accent: blue
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-sunny
         name: Tema claro
+
+extra_css:
+  - assets/extra.css
 
 plugins:
   - search:
@@ -74,9 +132,17 @@ markdown_extensions:
         kwds:
           case: lower
   - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - pymdownx.highlight:
       anchor_linenums: true
   - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
   - pymdownx.tasklist:
       custom_checkbox: true
   - pymdownx.superfences:
@@ -85,9 +151,10 @@ markdown_extensions:
           class: mermaid
           format: !!python/name:pymdownx.superfences.fence_code_format
 
-# Links para fora do site já são reescritos para o GitHub pelo hooks.py.
 validation:
-  omitted_files: info
+  # Documento de módulo fora do menu: avisa, para não sumir do hub sem ninguém notar.
+  omitted_files: warn
   absolute_links: info
+  # Links para fora do site já são reescritos para o GitHub pelo hooks.py.
   unrecognized_links: info
   anchors: info
