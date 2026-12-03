@@ -18,9 +18,10 @@ module "portainer" {
 module "sonarqube" {
   source = "../sonarqube"
 
-  sonarqube_port      = var.sonarqube_port
-  sonarqube_image_tag = var.sonarqube_image_tag
-  sonarqube_memory_mb = var.sonarqube_memory_mb
+  sonarqube_port       = var.sonarqube_port
+  sonarqube_image_name = var.sonarqube_image_name
+  sonarqube_image_tag  = var.sonarqube_image_tag
+  sonarqube_memory_mb  = var.sonarqube_memory_mb
 }
 
 module "mkdocs" {

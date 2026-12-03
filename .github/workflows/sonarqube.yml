@@ -1,9 +1,15 @@
 name: SonarQube Analysis
 
-# Só em push: o SonarQube Community Edition não separa branches/PRs, então cada
-# análise de PR sobrescrevia a do main e o painel mostrava código que não estava lá.
+# Analisa a main/homol (branches) e os Pull Requests. A análise de PR usa o
+# Community Branch Plugin instalado no SonarQube (infra/tools/modules/sonarqube):
+# cada PR tem seu painel e o Quality Gate avalia só o código do PR, sem
+# sobrescrever a análise da main.
 on:
   push:
+    branches:
+      - main
+      - homol
+  pull_request:
     branches:
       - main
       - homol
@@ -19,6 +25,10 @@ concurrency:
 jobs:
   sonarqube:
     name: SonarQube Scan (Self-Hosted)
+    # O runner é self-hosted e o job usa segredos: PRs de forks não rodam aqui.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
     steps:
       - name: Checkout repository
@@ -38,7 +48,8 @@ jobs:
           python -m pip install --quiet poetry
           poetry install --no-interaction
 
-      # Teste falhando não impede a análise: quem barra o PR é o server-quality.yml.
+      # Teste falhando não impede a análise: quem barra o PR por teste é o
+      # server-quality.yml; aqui a cobertura menor aparece no Quality Gate.
       - name: Backend tests with coverage
         working-directory: apps/server
         continue-on-error: true
@@ -72,14 +83,50 @@ jobs:
             sed -i -e "s#^SF:${GITHUB_WORKSPACE}/#SF:#" -e "s#^SF:src/#SF:apps/web/src/#" apps/web/coverage/lcov.info
           fi
 
+      # Branch ou PR: o scanner em container não detecta o contexto do GitHub
+      # Actions sozinho, então os parâmetros vão explícitos.
+      - name: Resolve analysis parameters
+        id: params
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            {
+              echo "args<<EOF"
+              echo "-Dsonar.pullrequest.key=${PR_NUMBER}"
+              echo "-Dsonar.pullrequest.branch=${PR_HEAD_REF}"
+              echo "-Dsonar.pullrequest.base=${PR_BASE_REF}"
+              echo "-Dsonar.scm.revision=${PR_HEAD_SHA}"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "args<<EOF"
+              echo "-Dsonar.branch.name=${BRANCH_NAME}"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      # qualitygate.wait: o scanner espera o resultado do Quality Gate e sai com
+      # erro quando ele falha — antes o job ficava verde mesmo com o gate vermelho.
       - name: Run SonarQube Scanner
         env:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SCANNER_ARGS: ${{ steps.params.outputs.args }}
         run: |
+          # shellcheck disable=SC2086 # um argumento -D por linha
           docker run --rm \
             --network host \
             -e SONAR_HOST_URL="${SONAR_HOST_URL}" \
             -e SONAR_TOKEN="${SONAR_TOKEN}" \
             -v "${GITHUB_WORKSPACE}:/usr/src" \
-            sonarsource/sonar-scanner-cli:latest
+            sonarsource/sonar-scanner-cli:latest \
+            -Dsonar.qualitygate.wait=true \
+            -Dsonar.qualitygate.timeout=600 \
+            ${SCANNER_ARGS}
