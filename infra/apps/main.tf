@@ -24,6 +24,8 @@ module "apps_env" {
   deepgram_api_key       = data.infisical_secrets.apps_secrets.secrets["deepgram_api_key"].value
   llm_provider           = data.infisical_secrets.apps_secrets.secrets["llm_provider"].value
   gemini_api_key         = data.infisical_secrets.apps_secrets.secrets["gemini_api_key"].value
+  # Opcional no Infisical (/apps/gemini_model): trocar de modelo sem novo build quando o Google aposenta um.
+  gemini_model = try(data.infisical_secrets.apps_secrets.secrets["gemini_model"].value, "gemini-3.5-flash")
 
   # Opcional no Infisical (/apps/web_base_url); sem ele, usa o domínio público do front.
   web_base_url = try(data.infisical_secrets.apps_secrets.secrets["web_base_url"].value, "https://docflow.gabrieldevops.dev.br")

@@ -131,7 +131,7 @@ A seleção disponível no código é controlada por variáveis de ambiente no I
 - `LLM_PROVIDER=gemini` *(valores implementados: `gemini`, `fake`; OpenAI permanece como provedor reserva planejado)*
 - `DEEPGRAM_API_KEY`: chave do adaptador Deepgram.
 - `GEMINI_API_KEY`: chave do adaptador Gemini.
-- `GEMINI_MODEL=gemini-2.5-flash`, `LLM_TIMEOUT_SECONDS=120`,
+- `GEMINI_MODEL=gemini-3.5-flash`, `LLM_TIMEOUT_SECONDS=120`,
   `LLM_MAX_RETRIES=2` e `LLM_MAX_OUTPUT_TOKENS=4096` configuram modelo, timeout,
   tentativas para corrigir JSON inválido e limite de custo por saída. Os equivalentes
   com prefixo `DOCFLOW_` também são aceitos.

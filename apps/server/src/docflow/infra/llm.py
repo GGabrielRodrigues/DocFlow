@@ -61,7 +61,7 @@ class GeminiLLMProvider:
         self,
         api_key: str,
         *,
-        model: str = "gemini-2.5-flash",
+        model: str = "gemini-3.5-flash",
         timeout_seconds: float = 120,
         max_retries: int = 2,
         max_output_tokens: int = 4096,

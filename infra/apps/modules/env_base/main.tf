@@ -27,4 +27,5 @@ module "server" {
   deepgram_api_key       = var.deepgram_api_key # gitleaks:allow
   llm_provider           = var.llm_provider
   gemini_api_key         = var.gemini_api_key # gitleaks:allow
+  gemini_model           = var.gemini_model
 }

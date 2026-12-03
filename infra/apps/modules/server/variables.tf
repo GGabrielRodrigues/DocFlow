@@ -114,3 +114,9 @@ variable "web_base_url" {
   type        = string
   description = "Endereço público do front, usado nos links enviados por e-mail (convite e recuperação de senha)"
 }
+
+variable "gemini_model" {
+  type        = string
+  description = "Modelo do Google Gemini usado pelos workers de IA"
+  default     = "gemini-3.5-flash"
+}
