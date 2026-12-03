@@ -120,7 +120,7 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("DOCFLOW_GEMINI_API_KEY", "GEMINI_API_KEY"),
     )
     gemini_model: str = Field(
-        default="gemini-3.5-flash",
+        default="gemini-3.5-flash-lite",
         validation_alias=AliasChoices("DOCFLOW_GEMINI_MODEL", "GEMINI_MODEL"),
     )
     llm_timeout_seconds: float = Field(

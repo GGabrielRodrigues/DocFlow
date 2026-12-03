@@ -88,5 +88,5 @@ variable "web_base_url" {
 variable "gemini_model" {
   type        = string
   description = "Modelo do Google Gemini usado pelos workers de IA"
-  default     = "gemini-3.5-flash"
+  default     = "gemini-3.5-flash-lite"
 }

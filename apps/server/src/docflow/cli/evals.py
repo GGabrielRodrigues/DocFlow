@@ -115,7 +115,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--model",
         type=str,
         default=None,
-        help="Sobrescreve o modelo LLM configurado (ex.: gemini-3.5-flash).",
+        help="Sobrescreve o modelo LLM configurado (ex.: gemini-3.5-flash-lite).",
     )
     run_parser.add_argument(
         "--run-id",
