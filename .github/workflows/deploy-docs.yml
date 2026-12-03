@@ -1,17 +1,20 @@
 name: Build and Deploy Docs (MkDocs)
 
-# Qualquer alteração no README da raiz ou nos docs/ dos módulos republica o hub de
-# documentação (infra/tools/mkdocs) no contêiner docflow-docs.
+# Qualquer alteração nos documentos publicados no hub (docs/ dos módulos, CONTRIBUTING,
+# READMEs do backend e da infra) ou nas páginas do próprio hub (infra/tools/mkdocs)
+# republica a documentação no contêiner docflow-docs.
 on:
   push:
     branches:
       - main
     paths:
-      - "README.md"
+      - "CONTRIBUTING.md"
       - "docs/**"
+      - "apps/server/README.md"
       - "apps/server/docs/**"
       - "apps/web/docs/**"
       - "contracts/docs/**"
+      - "infra/README.md"
       - "infra/docs/**"
       - "infra/tools/mkdocs/**"
       - "infra/tools/modules/mkdocs/**"
@@ -20,11 +23,13 @@ on:
     branches:
       - main
     paths:
-      - "README.md"
+      - "CONTRIBUTING.md"
       - "docs/**"
+      - "apps/server/README.md"
       - "apps/server/docs/**"
       - "apps/web/docs/**"
       - "contracts/docs/**"
+      - "infra/README.md"
       - "infra/docs/**"
       - "infra/tools/mkdocs/**"
       - ".github/workflows/deploy-docs.yml"

@@ -1,0 +1,82 @@
+/* Identidade visual do hub: as mesmas cores da interface do DocFlow (apps/web). */
+:root,
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #0a2441;
+  --md-primary-fg-color--light: #123454;
+  --md-primary-fg-color--dark: #071b32;
+  --md-primary-bg-color: #ffffff;
+  --md-accent-fg-color: #1565a3;
+  --md-typeset-a-color: #13568e;
+  --md-default-bg-color: #ffffff;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #071b32;
+  --md-primary-fg-color--light: #123454;
+  --md-primary-fg-color--dark: #050f1d;
+  --md-accent-fg-color: #6fb3e6;
+  --md-typeset-a-color: #8cc4ee;
+  --md-default-bg-color: #0d1724;
+  --md-code-bg-color: #142133;
+}
+
+/* Abas de seção e cabeçalho com o mesmo tom. */
+.md-tabs {
+  background-color: var(--md-primary-fg-color--light);
+}
+
+/* Texto mais confortável para leitura longa. */
+.md-typeset {
+  font-size: 0.78rem;
+  line-height: 1.7;
+}
+
+.md-typeset h1 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset h2 {
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  margin-top: 2em;
+}
+
+/* Tabelas: ocupam a largura e ganham cabeçalho discreto. */
+.md-typeset table:not([class]) {
+  display: table;
+  width: 100%;
+  font-size: 0.74rem;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.md-typeset table:not([class]) th {
+  background-color: var(--md-default-fg-color--lightest);
+  font-weight: 650;
+}
+
+/* Cartões da página inicial. */
+.md-typeset .grid.cards > ul > li,
+.md-typeset .grid > .card {
+  border-radius: 12px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.md-typeset .grid.cards > ul > li:hover,
+.md-typeset .grid > .card:hover {
+  border-color: var(--md-accent-fg-color);
+  box-shadow: 0 8px 24px rgba(21, 101, 163, 0.12);
+  transform: translateY(-2px);
+}
+
+.md-typeset .grid.cards .lg {
+  color: var(--md-accent-fg-color);
+}
+
+/* Diagramas centralizados e sem barra de rolagem desnecessária. */
+.md-typeset .mermaid {
+  text-align: center;
+  margin: 1.5em 0;
+}
