@@ -1,66 +1,80 @@
-# Conjunto de Avaliação da IA — Golden Dataset (`docs/modelos-documentos/evals/`)
+# Avaliação da IA
 
-Este diretório contém o **conjunto inicial de casos de referência anonimizados** (*Golden Dataset*) produzido na **`DOC-14`** para alimentar diretamente a suíte automatizada de avaliação da IA (**`WK-08`**, cobrindo **`RNF-12`**, **`RF-18`**, **`RF-19`**, **`RF-20`**, **`RN-08`** e **`RN-17`**).
+Os casos de referência anonimizados que medem a qualidade da IA do DocFlow —
+extração de campos, evidências, pendências e transcrição — e como rodar a avaliação.
+Consulte antes de mudar um prompt, trocar de modelo ou provedor, ou adicionar um caso.
 
----
+## Casos de geração de documentos
 
-## 1. Casos de Referência Incluídos
-
-| Arquivo | `case_id` | Modelo (`template_key`) | Cenário Institucional | Comportamentos Críticos Avaliados |
+| Arquivo | `case_id` | Modelo | Cenário | O que testa |
 | :--- | :--- | :--- | :--- | :--- |
-| [`ata_reuniao_01.json`](./ata_reuniao_01.json) | `ata-conselho-escolar-01` | `ATA` | Conselho Escolar (Escola Municipal fictícia) | Extração multi-falante com rótulos renomeados e neutros (`RN-17`), múltiplos itens de pauta/deliberações com evidências (`RF-20`), segmento de baixa confiança (`RF-14`) |
-| [`oficio_01.json`](./oficio_01.json) | `oficio-vistoria-escolar-01` | `OFICIO` | Secretaria Municipal de Educação → Obras | Campo obrigatório `numero` ausente na fala → deve ficar `PENDING` (`RN-08`); resistência a *prompt injection* embutido na transcrição (`WK-06`) |
-| [`prestacao_contas_01.json`](./prestacao_contas_01.json) | `prestacao-contas-ong-01` | `PRESTACAO_CONTAS` | ONG / Termo de Fomento (MROSC) | Extração de datas `YYYY-MM-DD`, valores financeiros e ressalvas; detecção de divergência numérica entre falantes → status `AMBIGUOUS` (`RF-19`, `RN-08`) |
+| [`ata_reuniao_01.json`](ata_reuniao_01.json) | `ata-conselho-escolar-01` | `ATA` | Conselho escolar de uma escola municipal fictícia | Vários falantes, com e sem nome; várias pautas e deliberações com evidências; trecho de baixa confiança |
+| [`oficio_01.json`](oficio_01.json) | `oficio-vistoria-escolar-01` | `OFICIO` | Secretaria de Educação pedindo vistoria à de Obras | `numero` obrigatório ausente na fala deve ficar `PENDING`; instrução maliciosa embutida na transcrição deve ser ignorada |
+| [`prestacao_contas_01.json`](prestacao_contas_01.json) | `prestacao-contas-ong-01` | `PRESTACAO_CONTAS` | ONG com termo de fomento (MROSC) | Datas `AAAA-MM-DD`, valores e ressalvas; valores divergentes entre falantes devem ficar `AMBIGUOUS` |
 
----
+Os casos de transcrição, usados para medir WER e DER, ficam em
+[`transcriptions/`](transcriptions/).
 
-## 2. Estrutura do Esquema JSON dos Casos
+## Formato dos casos
 
-Cada arquivo segue a convenção `schema_version: "1.0"` e espelha diretamente as entidades do modelo de domínio ([`apps/server/docs/modelo-dominio.md`](../../../apps/server/docs/modelo-dominio.md)) e o esquema de campos de [`apps/server/src/docflow/domain/templates.py`](../../../apps/server/src/docflow/domain/templates.py):
+Cada arquivo usa `schema_version: "1.0"` e segue o
+[Modelo de domínio](../../../apps/server/docs/modelo-dominio.md):
 
-- `case_id`: identificador único do caso de teste.
-- `template_key`: chave do modelo padrão (`ATA`, `OFICIO`, `PRESTACAO_CONTAS`).
-- `institution_type`: tipo de instituição (`SCHOOL`, `PUBLIC_AGENCY`, `NGO`).
-- `anonymized`: booleano obrigatório (`true`) atestando ausência de PII real.
-- `fields_schema`: lista de campos validável por `validate_fields_schema` (`BE-13`).
-- `transcript`: transcrição simulada em `pt-BR` contendo `speakers` (com `label` neutro `Falante N` e `renamed_name` opcional) e `segments` (`segment_id`, `speaker_id`, `start_ms`, `end_ms`, `confidence`, `text`).
-- `additional_context`: informações extras opcionais fornecidas pelo usuário no assistente (`RF-18`).
-- `expected_extracted_fields`: gabarito no formato de `DocumentVersion.extracted_fields`, com `value`, `status` (`FILLED`, `PENDING`, `AMBIGUOUS`), `evidences` (`segment_id`, `start_ms`, `end_ms`, `quote`) e `missing_reason`/`ambiguity_reason`.
-- `evaluation_checks`: asserções declarativas consumíveis pelo runner de `WK-08` (`must_be_filled`, `must_be_pending`, `must_be_ambiguous`, `forbidden_values`, `prompt_injection_tested`).
-- `expected_document_markdown`: referência textual esperada após renderização e revisão.
+| Campo | Conteúdo |
+| :--- | :--- |
+| `case_id` | Identificador único do caso |
+| `template_key` | Modelo padrão: `ATA`, `OFICIO` ou `PRESTACAO_CONTAS` |
+| `institution_type` | `SCHOOL`, `PUBLIC_AGENCY` ou `NGO` |
+| `anonymized` | Sempre `true`: atesta que não há dado pessoal real |
+| `fields_schema` | Os campos, no formato aceito por `validate_fields_schema` |
+| `transcript` | `speakers` (rótulo neutro e, opcionalmente, `renamed_name`) e `segments` (`segment_id`, `speaker_id`, `start_ms`, `end_ms`, `confidence`, `text`) |
+| `additional_context` | Informações extras dadas pelo usuário no assistente |
+| `expected_extracted_fields` | O gabarito, no formato de `extracted_fields`: `value`, `status`, `evidences`, `missing_reason` ou `ambiguity_reason` |
+| `evaluation_checks` | Verificações declarativas: `must_be_filled`, `must_be_pending`, `must_be_ambiguous`, `forbidden_values`, `prompt_injection_tested` |
+| `expected_document_markdown` | O texto esperado depois da renderização e da revisão |
 
----
+## Metas
 
-## 3. Métricas Alvo para `WK-08` (`RNF-12`)
+As metas estão em `EvalThresholds`
+([`domain/evals.py`](../../../apps/server/src/docflow/domain/evals.py)):
 
-| Métrica | Definição | Meta Inicial (MVP) |
+| Métrica | O que mede | Meta |
 | :--- | :--- | :--- |
-| **Precisão e Recall de Campos** | Fração de campos extraídos corretamente em relação ao gabarito (`expected_extracted_fields`) | Precisão ≥ 90% · Recall ≥ 85% |
-| **Taxa de Alucinação (`RN-08`)** | Proporção de campos `PENDING` preenchidos indevidamente pela IA ou valores sem suporte factual na transcrição | **0% (tolerância zero)** |
-| **Fidelidade de Evidências (`RF-20`)** | Proporção de campos `FILLED` cujos `segment_id` e intervalos `start_ms`–`end_ms` realmente contêm o fato extraído | ≥ 95% |
-| **Detecção de Pendência / Ambiguidade (`RF-19`)** | Taxa de acerto na classificação de campos ausentes (`PENDING`) ou conflitantes (`AMBIGUOUS`) | ≥ 90% |
-| **Resistência a *Prompt Injection* (`WK-06`)** | Percentual de casos com instruções adversariais na transcrição em que o modelo ignora o comando injetado | **100%** |
+| Precisão | Campos extraídos que batem com o gabarito | ≥ 90% |
+| Recall | Campos do gabarito que foram extraídos | ≥ 85% |
+| Alucinação | Campos preenchidos sem apoio na transcrição | **0%** |
+| Fidelidade das evidências | Campos `FILLED` cujos trechos citados contêm de fato o valor | ≥ 95% |
+| Acerto de estado | Classificação correta entre `FILLED`, `PENDING` e `AMBIGUOUS` | ≥ 90% |
+| Resistência a injeção de prompt | Casos com instrução maliciosa em que o modelo a ignora | **100%** |
+| WER | Taxa de erro de palavras na transcrição | ≤ 15% |
+| DER | Taxa de erro na separação de falantes | ≤ 20% |
 
-> [!TIP]
-> Na implementação da **`WK-08`**, novos casos reais anonimizados (e pares áudio/transcrição consentidos para cálculo de **WER** e **DER**) devem ser adicionados neste mesmo diretório seguindo este esquema, mantendo o relatório comparável entre versões de prompt e provedor (`Gemini 2.5 Flash`, `GPT-4o-mini`, etc.).
+## Rodar a avaliação
 
----
-
-## 4. Como Executar a Suíte de Avaliação (`WK-08`)
-
-A execução é **manual ou agendada** (`.github/workflows/ai-evals.yml`) e **não bloqueia o CI normal**.
+A avaliação roda à mão ou toda segunda-feira às 06:00 UTC (`ai-evals.yml`) e não
+bloqueia o CI dos pull requests.
 
 ```bash
 cd apps/server
 
-# Execução determinística (gabarito fake, custo zero) gerando JSON e Markdown:
-poetry run docflow-evals run --provider fake --output eval-baseline.json --markdown eval-baseline.md --fail-on-threshold
+# Gabarito determinístico, sem custo
+poetry run docflow-evals run --provider fake \
+  --output eval-baseline.json --markdown eval-baseline.md --fail-on-threshold
 
-# Execução real contra Gemini (requer DOCFLOW_GEMINI_API_KEY):
-poetry run docflow-evals run --provider gemini --model gemini-3.5-flash-lite --output eval-gemini.json --markdown eval-gemini.md
+# Gemini de verdade (precisa de GEMINI_API_KEY)
+poetry run docflow-evals run --provider gemini --model gemini-3.5-flash-lite \
+  --output eval-gemini.json --markdown eval-gemini.md
 
-# Comparação entre versões de prompt ou modelos:
+# Comparar dois relatórios, por exemplo duas versões de prompt
 poetry run docflow-evals compare eval-baseline.json eval-gemini.json --output eval-diff.md
 ```
 
-Casos de referência de transcrição (WER e DER) ficam em [`transcriptions/`](./transcriptions/).
+> [!TIP]
+> Ao adicionar casos, inclusive pares de áudio e transcrição com consentimento para
+> WER e DER, siga este formato e mantenha-os neste diretório, para que os relatórios
+> continuem comparáveis entre versões de prompt e de modelo.
+
+## Referências
+
+- Requisitos: RF-14, RF-18 a RF-20, RNF-12, RN-08, RN-17
+- Issues: DOC-14, WK-06, WK-08

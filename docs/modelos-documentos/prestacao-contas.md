@@ -1,8 +1,11 @@
-# Modelo Real Anonimizado — Prestação de Contas (`PRESTACAO_CONTAS`)
+# Prestação de contas
 
-> **Categoria no DocFlow (`system_key`):** `PRESTACAO_CONTAS` · **Requisitos:** `RF-16`, `RF-18`, `RF-19`, `RF-20`, `RN-08` · **Anonimização:** 100% sintética (LGPD).
+O modelo de prestação de contas do DocFlow, para termos de fomento, convênios e repasses como o PDDE: a estrutura, os campos, o template HTML, um exemplo anonimizado e as regras que a IA segue ao preencher.
 
-## 1. Contexto e Base Normativa
+> [!NOTE]
+> Código no sistema (`system_key`): `PRESTACAO_CONTAS`. Todos os nomes, números e instituições do exemplo são fictícios.
+
+## Contexto
 
 O **Relatório de Prestação de Contas** é utilizado por ONGs, Associações de Pais e Mestres (APMs), conselhos escolares e secretarias gestoras para demonstrar a aplicação regular de recursos públicos ou privados em um período delimitado, servindo como base para aprovação pelo Conselho Fiscal e envio ao órgão concedente.
 
@@ -11,9 +14,7 @@ Este modelo consolida elementos recorrentes em prestações de contas reais no B
 - **Programa Dinheiro Direto na Escola (PDDE / Resoluções CD/FNDE):** demonstrativo sintético e relação de pagamentos efetuados por unidades executoras escolares;
 - **Boas práticas de controle interno:** conciliação entre repasses, total de despesas, saldo remanescente e registro explícito de ressalvas ou comprovantes pendentes.
 
----
-
-## 2. Anatomia do Documento Real
+## Anatomia do documento
 
 | Bloco | Obrigatório? | Conteúdo Típico em Documentos Reais | Atenção Especial na Extração por IA |
 | :--- | :---: | :--- | :--- |
@@ -24,13 +25,13 @@ Este modelo consolida elementos recorrentes em prestações de contas reais no B
 | **Relação Analítica de Despesas** | Sim | Lista de itens contendo data, fornecedor/descrição, documento fiscal (NF/recibo) e valor | Se houver conflito entre dois valores citados na reunião, marcar como `AMBIGUOUS` e registrar a divergência |
 | **Execução do Objeto / Metas** | Recomendado | Resumo das atividades/metas cumpridas com os recursos aplicados | Baseado exclusivamente no relato dos participantes |
 | **Observações, Pendências e Ressalvas** | Opcional | Notas fiscais pendentes de assinatura, glosas preventivas, justificativas de saldo | Campo crítico para registrar alertas levantados pelo Conselho Fiscal |
-| **Declaração e Assinaturas** | Sim | Termo de veracidade das informações, assinatura do responsável e parecer do Conselho Fiscal | Assinatura humana pós-aprovação (`RN-06`) |
+| **Declaração e Assinaturas** | Sim | Termo de veracidade das informações, assinatura do responsável e parecer do Conselho Fiscal | Assinatura humana pós-aprovação |
 
----
+## Campos
 
-## 3. Esquema de Campos (`fields_schema` — compatível com `BE-13`)
+### Campos do modelo padrão
 
-### 3.1. Campos Base (Ativos em `SYSTEM_DEFAULT_TEMPLATES["PRESTACAO_CONTAS"]`)
+Os campos definidos em `SYSTEM_DEFAULT_TEMPLATES`, em `domain/templates.py`:
 
 ```json
 [
@@ -38,29 +39,28 @@ Este modelo consolida elementos recorrentes em prestações de contas reais no B
     "key": "periodo_inicio",
     "label": "Início do período",
     "type": "date",
-    "required": true,
-    "validation": { "min_date": "2020-01-01", "max_date": "2035-12-31" }
+    "required": true
   },
   {
     "key": "periodo_fim",
     "label": "Fim do período",
     "type": "date",
-    "required": true,
-    "validation": { "min_date": "2020-01-01", "max_date": "2035-12-31" }
+    "required": true
   },
   {
     "key": "responsavel",
     "label": "Responsável",
     "type": "text",
-    "required": true,
-    "validation": { "min_length": 3 }
+    "required": true
   },
   {
     "key": "despesas",
     "label": "Despesas",
     "type": "list",
     "required": true,
-    "validation": { "min_items": 1 }
+    "validation": {
+      "min_items": 1
+    }
   },
   {
     "key": "observacoes",
@@ -71,7 +71,9 @@ Este modelo consolida elementos recorrentes em prestações de contas reais no B
 ]
 ```
 
-### 3.2. Campos Estendidos Recomendados (Customização Institucional / Evolução)
+Regras de `validation` (`min_length`, `min_date`, `pattern`…) podem ser acrescentadas num modelo da instituição.
+
+### Campos recomendados para evolução
 
 ```json
 [
@@ -84,11 +86,9 @@ Este modelo consolida elementos recorrentes em prestações de contas reais no B
 ]
 ```
 
----
+## Template HTML
 
-## 4. Template Estruturado (HTML / Jinja2)
-
-Compatível com `TemplateBodyFormat.HTML` (`BE-13`) e renderização para DOCX/PDF (`WK-10`):
+Compatível com `TemplateBodyFormat.HTML` e renderização para DOCX/PDF:
 
 ```html
 <article class="docflow-prestacao-contas">
@@ -147,9 +147,7 @@ Compatível com `TemplateBodyFormat.HTML` (`BE-13`) e renderização para DOCX/P
 </article>
 ```
 
----
-
-## 5. Exemplo Real Anonimizado
+## Exemplo anonimizado
 
 ```markdown
 ASSOCIAÇÃO COMUNITÁRIA EXEMPLO BETA
@@ -204,11 +202,13 @@ _____________________________________________
 Eduardo Ramos Oliveira (fictício) — Presidente do Conselho Fiscal
 ```
 
----
+## Regras de extração para a IA
 
-## 6. Regras de Extração para IA (`WK-06` / `RN-08` / `RF-20`)
-
-1. **Rigor numérico absoluto (`RN-08`):** valores financeiros, números de notas fiscais e datas de pagamento **nunca** podem ser inferidos ou arredondados. Se o valor de uma despesa não for dito com clareza, marcar o campo ou item como pendente/ambíguo.
-2. **Sinalização de inconsistências (`RF-19` / `RF-22`):** quando dois falantes mencionarem valores conflitantes para a mesma despesa (ou quando a soma falada não bater com os itens listados), marcar `despesas` como `AMBIGUOUS` (com `ambiguity_reason` explícito citando ambos os trechos) e registrar o alerta para revisão humana.
+1. **Rigor numérico absoluto:** valores financeiros, números de notas fiscais e datas de pagamento **nunca** podem ser inferidos ou arredondados. Se o valor de uma despesa não for dito com clareza, marcar o campo ou item como pendente/ambíguo.
+2. **Sinalização de inconsistências:** quando dois falantes mencionarem valores conflitantes para a mesma despesa (ou quando a soma falada não bater com os itens listados), marcar `despesas` como `AMBIGUOUS` (com `ambiguity_reason` explícito citando ambos os trechos) e registrar o alerta para revisão humana.
 3. **Validação de intervalo de datas:** assegurar que `periodo_inicio <= periodo_fim` em formato ISO `YYYY-MM-DD`, conforme `validate_fields_schema` em `apps/server/src/docflow/domain/templates.py`.
-4. **Preservação de ressalvas:** qualquer menção a recibo faltante, nota sem atesto ou divergência bancária deve ser capturada em `observacoes` com a respectiva evidência na transcrição (`RF-20`).
+4. **Preservação de ressalvas:** qualquer menção a recibo faltante, nota sem atesto ou divergência bancária deve ser capturada em `observacoes` com a respectiva evidência na transcrição.
+
+## Referências
+
+- Requisitos e issues: BE-13, RF-16, RF-18, RF-19, RF-20, RF-22, RN-06, RN-08, WK-06, WK-10
