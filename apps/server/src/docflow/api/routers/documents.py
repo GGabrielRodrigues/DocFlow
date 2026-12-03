@@ -23,6 +23,7 @@ from docflow.application.media_access import can_access_media
 from docflow.application.usage import QuotaService
 from docflow.core.celery import DOCUMENT_EXPORT_TASK
 from docflow.core.config import Settings, get_settings
+from docflow.domain.document_generation import is_field_placeholder_section
 from docflow.domain.document_review import (
     DocumentReviewFinding as DocumentReviewFinding,
 )
@@ -304,9 +305,17 @@ class DocumentListItem(BaseModel):
     updated_at: datetime
 
 
+class DocumentTemplateField(BaseModel):
+    key: str
+    label: str
+    type: Literal["text", "date", "list"]
+    required: bool
+
+
 class DocumentDetail(DocumentListItem):
     institution_id: UUID
     current_version: DocumentVersionResponse
+    template_fields: list[DocumentTemplateField] = Field(default_factory=list)
 
 
 class DocumentListResponse(BaseModel):
@@ -364,6 +373,75 @@ def _validate_sections(value: dict[str, str]) -> dict[str, str]:
 
 def _format_field_value(value: str | list[str]) -> str:
     return "\n".join(value) if isinstance(value, list) else value
+
+
+_LIST_ITEM_BULLET = re.compile(r"^\s*[-•*]\s*")
+_BR_DATE = re.compile(r"(\d{2})/(\d{2})/(\d{4})")
+
+
+def _parse_section_field_value(field: dict[str, Any], content: str) -> str | list[str]:
+    """Converte o texto editado de uma seção no valor tipado do campo do modelo."""
+    trimmed = content.strip()
+    if field.get("type") == "list":
+        return [
+            item
+            for item in (_LIST_ITEM_BULLET.sub("", line).strip() for line in trimmed.splitlines())
+            if item
+        ]
+    if field.get("type") == "date" and (match := _BR_DATE.fullmatch(trimmed)):
+        return f"{match.group(3)}-{match.group(2)}-{match.group(1)}"
+    return trimmed
+
+
+def _sync_fields_from_sections(
+    fields_schema: list[dict[str, Any]],
+    previous_sections: dict[str, str],
+    sections: dict[str, str],
+    extracted_fields: dict[str, Any],
+    user_id: str,
+) -> tuple[dict[str, str], dict[str, Any]]:
+    """Mantém `extracted_fields` coerente com as seções editadas no rascunho.
+
+    Editar a seção de um campo do modelo é completar esse campo: o valor é validado
+    pelas regras do modelo e o campo passa a FILLED. Seções inalteradas ou que ainda
+    trazem o marcador interno de campo pendente não mexem no campo.
+    """
+    synced_sections = dict(sections)
+    synced_fields = dict(extracted_fields)
+    for field in fields_schema:
+        key = field.get("key")
+        if not isinstance(key, str) or key not in synced_sections:
+            continue
+        content = synced_sections[key]
+        previous = previous_sections.get(key)
+        if content == previous or is_field_placeholder_section(content):
+            continue
+        value = _parse_section_field_value(field, content)
+        try:
+            validate_field_value(field, value)
+        except TemplateValidationError as error:
+            label = field.get("label") or key
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"{label}: {error}",
+            ) from error
+        existing = synced_fields.get(key)
+        updated = dict(existing) if isinstance(existing, dict) else {}
+        updated.update(
+            {
+                "value": value,
+                "status": "FILLED",
+                "confidence": 1.0,
+                "source": "USER",
+                "filled_by_id": user_id,
+            }
+        )
+        updated.setdefault("evidences", [])
+        updated.pop("missing_reason", None)
+        updated.pop("ambiguity_reason", None)
+        synced_fields[key] = updated
+        synced_sections[key] = _format_field_value(value)
+    return synced_sections, synced_fields
 
 
 def create_documents_router(
@@ -530,12 +608,36 @@ def create_documents_router(
             updated_at=document.updated_at,
         )
 
+    def template_fields_schema(db: Session, document: DocumentModel) -> list[dict[str, Any]]:
+        if document.template_version_id is None:
+            return []
+        template_version = db.scalar(
+            select(TemplateVersionModel).where(
+                TemplateVersionModel.id == document.template_version_id,
+                (TemplateVersionModel.institution_id == document.institution_id)
+                | (TemplateVersionModel.institution_id.is_(None)),
+            )
+        )
+        if template_version is None:
+            return []
+        return [field for field in template_version.fields_schema or [] if isinstance(field, dict)]
+
     def detail_response(db: Session, document: DocumentModel) -> DocumentDetail:
         current_version = get_version(db, document, document.current_version_number)
         return DocumentDetail(
             **list_item(document).model_dump(),
             institution_id=UUID(document.institution_id),
             current_version=version_response(current_version),
+            template_fields=[
+                DocumentTemplateField(
+                    key=str(field["key"]),
+                    label=str(field.get("label") or field["key"]),
+                    type=field.get("type", "text"),
+                    required=bool(field.get("required", False)),
+                )
+                for field in template_fields_schema(db, document)
+                if field.get("key") and field.get("type") in {"text", "date", "list"}
+            ],
         )
 
     def create_version(
@@ -1596,6 +1698,15 @@ def create_documents_router(
             sections = (
                 payload.sections if payload.sections is not None else current_version.sections
             )
+            extracted_fields = current_version.extracted_fields
+            if payload.sections is not None:
+                sections, extracted_fields = _sync_fields_from_sections(
+                    template_fields_schema(db, document),
+                    current_version.sections,
+                    sections,
+                    current_version.extracted_fields,
+                    current_user.id,
+                )
             if title == current_version.title and sections == current_version.sections:
                 return detail_response(db, document)
             next_number = document.current_version_number + 1
@@ -1606,7 +1717,7 @@ def create_documents_router(
                 version_number=next_number,
                 title=title,
                 sections=sections,
-                extracted_fields=current_version.extracted_fields,
+                extracted_fields=extracted_fields,
                 version_status=next_status,
                 change_type="EDITED",
                 change_note=payload.change_note,

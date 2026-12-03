@@ -121,6 +121,132 @@ def test_html_to_pdf_uses_escaped_context_and_libreoffice(
     ]
 
 
+_ATA_BODY = (
+    "<h1>Ata de reunião</h1><p>Data: {{ data_reuniao }}</p>"
+    "<h2>Participantes</h2><p>{{ participantes | join(', ') }}</p>"
+    "<h2>Pauta</h2><p>{{ pauta }}</p><h2>Deliberações</h2>"
+    "<ul>{% for item in deliberacoes %}<li>{{ item }}</li>{% endfor %}</ul>"
+    "{% if responsaveis %}<h2>Responsáveis</h2><ul>"
+    "{% for item in responsaveis %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}"
+    "{% if encaminhamentos %}<h2>Encaminhamentos</h2><ul>"
+    "{% for item in encaminhamentos %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}"
+)
+_ATA_SCHEMA = [
+    {"key": "data_reuniao", "label": "Data da reunião", "type": "date", "required": True},
+    {"key": "participantes", "label": "Participantes", "type": "list", "required": True},
+    {"key": "pauta", "label": "Pauta", "type": "text", "required": True},
+    {"key": "deliberacoes", "label": "Deliberações", "type": "list", "required": True},
+    {"key": "responsaveis", "label": "Responsáveis", "type": "list", "required": False},
+    {"key": "encaminhamentos", "label": "Encaminhamentos", "type": "list", "required": False},
+]
+
+
+def _capture_first_html(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    captured_html: list[str] = []
+
+    def fake_run(args: list[str], **kwargs: object) -> CompletedProcess[str]:
+        source = Path(args[-1])
+        if source.suffix == ".html":
+            captured_html.append(source.read_text(encoding="utf-8"))
+        conversion_filter = args[args.index("--convert-to") + 1]
+        output_format = conversion_filter.split(":")[0]
+        source.with_suffix(f".{output_format}").write_bytes(b"%PDF-1.7")
+        return CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("docflow.tasks.document_export.subprocess.run", fake_run)
+    return captured_html
+
+
+def test_html_template_iterates_list_items_and_hides_pending_markers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Regressão: listas chegavam ao Jinja como string, e `join`/`for` iteravam
+    # caractere por caractere; campos pendentes exibiam o marcador "[PENDING: ...]".
+    captured_html = _capture_first_html(monkeypatch)
+
+    render_document_export(
+        title="Ata",
+        sections={
+            "data_reuniao": "2026-12-12",
+            "participantes": "Leandro\nGabriel",
+            "pauta": "Entrevista sobre avaliação",
+            "deliberacoes": "[PENDING: Não ocorreram deliberações]",
+            "responsaveis": "[PENDING: Não foram definidos responsáveis]",
+            "encaminhamentos": "Leandro enviará o nome do sistema",
+        },
+        extracted_fields={
+            "data_reuniao": {"value": "2026-12-12", "status": "FILLED"},
+            "participantes": {"value": ["Leandro", "Gabriel"], "status": "FILLED"},
+            "pauta": {"value": "Entrevista sobre avaliação", "status": "FILLED"},
+            "deliberacoes": {"value": None, "status": "PENDING"},
+            "responsaveis": {"value": None, "status": "PENDING"},
+            "encaminhamentos": {
+                "value": ["Leandro enviará o nome do sistema"],
+                "status": "FILLED",
+            },
+        },
+        fields_schema=_ATA_SCHEMA,
+        template_format="HTML",
+        template_content=_ATA_BODY.encode("utf-8"),
+        export_format="PDF",
+    )
+
+    html_source = captured_html[0]
+    assert "<p>Leandro, Gabriel</p>" in html_source
+    assert "<li>Leandro enviará o nome do sistema</li>" in html_source
+    assert "PENDING" not in html_source
+    assert "<h2>Responsáveis</h2>" not in html_source
+    assert "<ul></ul>" in html_source  # deliberações obrigatórias, mas sem itens
+
+
+def test_html_template_uses_edited_list_section_over_generated_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_html = _capture_first_html(monkeypatch)
+
+    render_document_export(
+        title="Ata",
+        sections={
+            "data_reuniao": "2026-12-12",
+            "participantes": "Leandro",
+            "pauta": "Pauta",
+            "deliberacoes": "- Aprovar o orçamento\n- Revisar o calendário",
+        },
+        extracted_fields={"deliberacoes": {"value": None, "status": "PENDING"}},
+        fields_schema=_ATA_SCHEMA,
+        template_format="HTML",
+        template_content=_ATA_BODY.encode("utf-8"),
+        export_format="PDF",
+    )
+
+    assert (
+        "<ul><li>Aprovar o orçamento</li><li>Revisar o calendário</li></ul>" in captured_html[0]
+    )
+
+
+def test_fallback_html_renders_lists_and_skips_pending_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_html = _capture_first_html(monkeypatch)
+
+    render_document_export(
+        title="Ata",
+        sections={
+            "participantes": "Leandro\nGabriel",
+            "deliberacoes": "[PENDING: Não ocorreram deliberações]",
+        },
+        extracted_fields={"participantes": {"value": ["Leandro", "Gabriel"]}},
+        fields_schema=_ATA_SCHEMA,
+        template_format=None,
+        template_content=None,
+        export_format="PDF",
+    )
+
+    assert "<h2>Participantes</h2><ul><li>Leandro</li><li>Gabriel</li></ul>" in captured_html[0]
+    assert "PENDING" not in captured_html[0]
+    assert "Deliberações" not in captured_html[0]
+
+
 def test_fallback_html_renders_docx_without_template(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

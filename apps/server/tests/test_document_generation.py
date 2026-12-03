@@ -350,6 +350,48 @@ def test_document_generation_job_creates_draft_and_completes_pending_fields(
         assert len(versions) == 2
         assert versions[0].extracted_fields["responsavel"]["status"] == "PENDING"
 
+    # O detalhe expõe os campos do modelo, para o editor do rascunho mostrar rótulos e status.
+    detail = client.get(f"/api/v1/documents/{job_payload['resource_id']}").json()
+    assert {field["key"]: field["type"] for field in detail["template_fields"]} == {
+        "data_reuniao": "date",
+        "pauta": "text",
+        "responsavel": "text",
+    }
+    pending_sections = detail["current_version"]["sections"]
+    assert pending_sections["pauta"].startswith("[PENDING:")
+
+    # Editar no rascunho a seção de um campo pendente completa o campo.
+    invalid_date = client.patch(
+        f"/api/v1/documents/{job_payload['resource_id']}",
+        json={
+            "expected_version_number": 2,
+            "sections": {**pending_sections, "data_reuniao": "12 de maio"},
+        },
+    )
+    assert invalid_date.status_code == 422
+    assert "Data da reunião" in invalid_date.json()["detail"]
+
+    edited = client.patch(
+        f"/api/v1/documents/{job_payload['resource_id']}",
+        json={
+            "expected_version_number": 2,
+            "sections": {
+                **pending_sections,
+                "pauta": "Aprovação do orçamento anual",
+                "data_reuniao": "13/05/2026",
+            },
+        },
+    )
+    assert edited.status_code == 200
+    edited_version = edited.json()["current_version"]
+    assert edited_version["extracted_fields"]["pauta"]["status"] == "FILLED"
+    assert edited_version["extracted_fields"]["pauta"]["value"] == "Aprovação do orçamento anual"
+    assert edited_version["extracted_fields"]["pauta"]["source"] == "USER"
+    assert "missing_reason" not in edited_version["extracted_fields"]["pauta"]
+    assert edited_version["extracted_fields"]["data_reuniao"]["value"] == "2026-05-13"
+    assert edited_version["sections"]["data_reuniao"] == "2026-05-13"
+    assert edited_version["extracted_fields"]["responsavel"]["status"] == "FILLED"
+
 
 def test_document_generation_worker_logs_gemini_error(
     monkeypatch: pytest.MonkeyPatch,
