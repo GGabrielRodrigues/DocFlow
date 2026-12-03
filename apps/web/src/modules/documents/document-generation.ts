@@ -285,10 +285,8 @@ export function mapApiExtractedFields(
   templateFields: TemplateField[],
   transcriptTitlesById: Record<string, string>,
 ): ExtractedField[] {
-  const rawRecord = (detail.current_version.extracted_fields ?? {}) as Record<
-    string,
-    unknown
-  >
+  const rawRecord = (detail.current_version.extracted_fields ??
+    {}) as Record<string, unknown>
   const schemaByKey = new Map(templateFields.map((field) => [field.key, field]))
 
   const orderedKeys: string[] = []
@@ -308,7 +306,7 @@ export function mapApiExtractedFields(
     const raw = rawRecord[key]
     const entry: RawApiExtractedField =
       raw && typeof raw === "object" && !Array.isArray(raw)
-        ? (raw as RawApiExtractedField)
+        ? raw as RawApiExtractedField
         : { value: raw, status: raw ? "FILLED" : "PENDING", confidence: 1 }
 
     const status = mapApiFieldStatus(entry.status)

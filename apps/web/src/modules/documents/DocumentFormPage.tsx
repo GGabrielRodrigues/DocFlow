@@ -121,9 +121,8 @@ export function DocumentFormPage({
   )
   const [documentVersionNumber, setDocumentVersionNumber] = useState(1)
   const [savingFieldKey, setSavingFieldKey] = useState<string | null>(null)
-  const [submittingAction, setSubmittingAction] = useState<
-    "draft" | "validation" | null
-  >(null)
+  const [submittingAction, setSubmittingAction] =
+    useState<"draft" | "validation" | null>(null)
   const pollTimerRef = useRef<number | null>(null)
 
   const selectedTemplate =
@@ -440,14 +439,12 @@ export function DocumentFormPage({
       />
 
       <ol className="wizard-steps" aria-label="Etapas do assistente">
-        {(
-          [
-            { id: 1, label: "1. Modelo" },
-            { id: 2, label: "2. Transcrições" },
-            { id: 3, label: "3. Informações extras" },
-            { id: 4, label: "4. Revisão de campos" },
-          ] as const
-        ).map((item) => (
+        {([
+          { id: 1, label: "1. Modelo" },
+          { id: 2, label: "2. Transcrições" },
+          { id: 3, label: "3. Informações extras" },
+          { id: 4, label: "4. Revisão de campos" },
+        ] as const).map((item) => (
           <li
             key={item.id}
             className={`wizard-step ${
