@@ -12,7 +12,8 @@ locals {
     "TRANSCRIPTION_PROVIDER=${var.transcription_provider}",
     "DEEPGRAM_API_KEY=${var.deepgram_api_key}",
     "LLM_PROVIDER=${var.llm_provider}",
-    "GEMINI_API_KEY=${var.gemini_api_key}"
+    "GEMINI_API_KEY=${var.gemini_api_key}",
+    "GEMINI_MODEL=${var.gemini_model}"
   ]
 }
 

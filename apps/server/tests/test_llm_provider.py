@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
@@ -128,17 +127,20 @@ async def test_gemini_repairs_invalid_output_and_accumulates_token_usage(
     assert len(models.calls) == 2
     assert "previous_output" in models.calls[1]["contents"]
     config = models.calls[0]["config"]
-    assert config.response_schema == _gemini_response_schema(Summary)
+    assert config.response_json_schema == _gemini_response_schema(Summary)
+    assert config.response_schema is None
     assert config.response_mime_type == "application/json"
     assert client.closed
 
 
-def test_gemini_schema_removes_unsupported_dynamic_properties() -> None:
+def test_gemini_schema_keeps_dynamic_field_definitions() -> None:
     schema = _gemini_response_schema(DocumentGenerationOutput)
     fields_schema = schema["properties"]["fields"]
 
+    # Sem additionalProperties o modelo não sabe a forma de cada campo e devolve {}.
     assert fields_schema["type"] == "object"
-    assert "additionalProperties" not in json.dumps(schema)
+    assert fields_schema["additionalProperties"] == {"$ref": "#/$defs/GeneratedFieldValue"}
+    assert "GeneratedFieldValue" in schema["$defs"]
 
 
 @pytest.mark.asyncio

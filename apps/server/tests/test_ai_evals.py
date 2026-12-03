@@ -313,3 +313,51 @@ def test_cli_run_and_compare(tmp_path: Path) -> None:
     assert code_cmp == 0
     assert diff_md.is_file()
     assert "cli-v1" in diff_md.read_text(encoding="utf-8")
+
+
+async def test_run_eval_suite_retries_when_provider_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from docflow.application import evals as evals_module
+    from docflow.domain.llm import LLMProviderUnavailableError
+
+    real_generate = evals_module.generate_document
+    failures_left = {"count": 2}
+
+    async def flaky_generate(*args: object, **kwargs: object) -> object:
+        if failures_left["count"] > 0:
+            failures_left["count"] -= 1
+            raise LLMProviderUnavailableError("503 alta demanda")
+        return await real_generate(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(evals_module, "generate_document", flaky_generate)
+
+    report = await run_eval_suite(
+        dataset_dir=get_default_dataset_dir(),
+        run_id="retry",
+        unavailable_retry_delays=(0, 0, 0),
+    )
+
+    assert failures_left["count"] == 0
+    assert report.document_summary.passed_thresholds is True
+
+
+async def test_run_eval_suite_gives_up_after_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    from docflow.application import evals as evals_module
+    from docflow.domain.llm import LLMProviderUnavailableError
+
+    calls = {"count": 0}
+
+    async def always_unavailable(*_: object, **__: object) -> object:
+        calls["count"] += 1
+        raise LLMProviderUnavailableError("503 alta demanda")
+
+    monkeypatch.setattr(evals_module, "generate_document", always_unavailable)
+
+    with pytest.raises(LLMProviderUnavailableError):
+        await run_eval_suite(
+            dataset_dir=get_default_dataset_dir(),
+            run_id="retry-exhausted",
+            unavailable_retry_delays=(0, 0),
+        )
+    assert calls["count"] == 3
