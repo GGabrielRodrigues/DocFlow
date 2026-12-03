@@ -34,12 +34,14 @@ export interface LoadedApiGeneratedDocument {
   fields: ExtractedField[]
 }
 
+export interface StartGenerationInput {
+  templateId: string
+  transcriptIds: string[]
+  extraContext: string
+}
+
 export interface DocumentWizardApiHandlers {
-  startGeneration: (input: {
-    templateId: string
-    transcriptIds: string[]
-    extraContext: string
-  }) => Promise<JobResponse>
+  startGeneration: (input: StartGenerationInput) => Promise<JobResponse>
   pollJob: (jobId: string) => Promise<JobResponse>
   cancelJob: (jobId: string) => Promise<JobResponse>
   loadGeneratedDocument: (
@@ -314,7 +316,9 @@ export function DocumentFormPage({
 
   const handleConfirmOrCompleteField = async (field: ExtractedField) => {
     if (!field.value.trim()) {
-      setError(`Informe um valor para o campo "${field.label}" antes de salvar.`)
+      setError(
+        `Informe um valor para o campo "${field.label}" antes de salvar.`,
+      )
       return
     }
     setError("")
@@ -580,7 +584,7 @@ export function DocumentFormPage({
                     <div>
                       <strong>{tr.title}</strong>
                       <small className="muted">
-                        Idioma: {tr.language} · {tr.speakersCount} falantes ·{" "}
+                        {tr.language} · {tr.speakersCount} falantes ·{" "}
                         {segmentsTotal} trechos
                       </small>
                     </div>
