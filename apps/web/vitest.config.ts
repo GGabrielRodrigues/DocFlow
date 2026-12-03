@@ -14,5 +14,12 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    coverage: {
+      provider: "v8",
+      // lcov é o formato lido pelo SonarQube (sonar.javascript.lcov.reportPaths).
+      reporter: ["text-summary", "lcov"],
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["src/test/**", "src/lib/api-schema.gen.ts"],
+    },
   },
 })
