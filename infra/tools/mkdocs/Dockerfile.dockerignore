@@ -1,10 +1,12 @@
 # Contexto = raiz do repositório: envia só o que o site usa.
 *
-!README.md
+!CONTRIBUTING.md
 !docs
+!apps/server/README.md
 !apps/server/docs
 !apps/web/docs
 !contracts/docs
+!infra/README.md
 !infra/docs
 !infra/tools/mkdocs
 infra/tools/mkdocs/site-src/*
