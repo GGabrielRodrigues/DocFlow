@@ -1,14 +1,8 @@
 name: SonarQube Analysis
 
+# Só em push: o SonarQube Community Edition não separa branches/PRs, então cada
+# análise de PR sobrescrevia a do main e o painel mostrava código que não estava lá.
 on:
-  pull_request:
-    branches:
-      - main
-      - homol
-    types:
-      - opened
-      - synchronize
-      - reopened
   push:
     branches:
       - main
