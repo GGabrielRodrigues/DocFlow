@@ -7,3 +7,13 @@ output "portainer_container_name" {
   description = "Nome do contêiner do Portainer"
   value       = module.portainer.container_name
 }
+
+output "sonarqube_container_name" {
+  description = "Nome do contêiner do SonarQube"
+  value       = module.sonarqube.container_name
+}
+
+output "sonarqube_port" {
+  description = "Porta externa do SonarQube"
+  value       = module.sonarqube.sonarqube_port
+}
