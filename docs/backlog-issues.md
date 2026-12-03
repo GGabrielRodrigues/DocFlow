@@ -600,6 +600,9 @@ Cobre RF-30, RN-14, RN-15, RN-16. Retenção, provedores de IA habilitados, cons
 
 ### FE-17 · Testes end-to-end `[M4][frontend][test][M]`
 Playwright cobrindo o fluxo principal: cadastro → upload → transcrição → geração → validação → exportação (usando provedores fake).
+- [x] Configuração Playwright (`apps/web/playwright.config.ts`) e scripts `test:e2e` / `test:e2e:ui` em `apps/web/package.json`
+- [x] Suíte E2E (`apps/web/e2e/main-flow.spec.ts`) com provedores fake (`apps/web/e2e/fake-api-server.ts`) cobrindo cadastro → upload → transcrição → geração → validação → exportação
+- [x] Workflow de execução E2E dedicado em `.github/workflows/web-e2e.yml`
 
 ### FE-18 · Integração do front com a API real `[M1][frontend][feature][L]`
 Cobre RF-01, RF-02, RF-04, RF-05, RF-06, RNF-05. Depende de FE-03, BE-04, BE-05, BE-08.
