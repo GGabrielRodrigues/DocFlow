@@ -14,3 +14,11 @@ module "portainer" {
   portainer_db_connection_url = var.portainer_db_connection_url
   portainer_license_key       = var.portainer_license_key
 }
+
+module "sonarqube" {
+  source = "../sonarqube"
+
+  sonarqube_port      = var.sonarqube_port
+  sonarqube_image_tag = var.sonarqube_image_tag
+  sonarqube_memory_mb = var.sonarqube_memory_mb
+}
