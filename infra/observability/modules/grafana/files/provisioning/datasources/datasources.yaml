@@ -5,6 +5,8 @@ prune: true
 deleteDatasources:
   - name: Loki
     orgId: 1
+  - name: Prometheus
+    orgId: 1
 
 datasources:
   - name: Loki
@@ -16,3 +18,14 @@ datasources:
     editable: false
     jsonData:
       maxLines: 1000
+
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: ${PROMETHEUS_URL}
+    isDefault: false
+    editable: false
+    jsonData:
+      httpMethod: POST
+      timeInterval: 15s

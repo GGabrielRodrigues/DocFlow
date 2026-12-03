@@ -28,6 +28,12 @@ variable "loki_url" {
   default     = "http://grafana-loki:3100"
 }
 
+variable "prometheus_url" {
+  type        = string
+  description = "URL for Prometheus datasource used in Grafana provisioning"
+  default     = "http://prometheus:9090"
+}
+
 variable "domain_dashboards" {
   type = map(object({
     title           = string
@@ -50,7 +56,7 @@ variable "domain_dashboards" {
     }
     observability = {
       title           = "Observability"
-      container_regex = "grafana|grafana-loki|grafana-alloy"
+      container_regex = "grafana|grafana-loki|grafana-alloy|prometheus"
     }
   }
 }
