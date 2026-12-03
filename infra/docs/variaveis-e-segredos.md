@@ -116,7 +116,8 @@ Configurações das nossas duas aplicações (`apps/modules/web` e `apps/modules
 | `deepgram_api_key` | Chave de API do Deepgram (Nova-3) para transcrição com diarização em `pt-BR` | `apps/modules/server` (`worker-ai`) |
 | `assemblyai_api_key` | Chave de API do AssemblyAI (provedor reserva de transcrição) | `apps/modules/server` (`worker-ai`) |
 | `llm_provider` | Adaptador ativo de LLM (`gemini`, `openai` ou `fake`) | `apps/modules/server` (`worker-ai`) |
-| `gemini_api_key` | Chave de API do Google Gemini (`gemini-2.5-flash`) | `apps/modules/server` (`worker-ai`) |
+| `gemini_api_key` | Chave de API do Google Gemini | `apps/modules/server` (`worker-ai`) |
+| `gemini_model` | *(Opcional)* Modelo do Gemini usado pelos workers. Padrão: `gemini-3.5-flash-lite` | `apps/modules/server` (`worker-ai`) |
 | `openai_api_key` | Chave de API da OpenAI (`gpt-4o-mini`, provedor reserva) | `apps/modules/server` (`worker-ai`) |
 | `smtp_host` / `smtp_port` / `smtp_user` / `smtp_password` | Credenciais de envio de e-mails transacionais (recuperação de senha, notificações) | `apps/modules/server` (`worker-io`, `api`) |
 | `worker_io_concurrency` | Concorrência do worker da fila `io` | `apps/modules/server` (`worker-io`) |

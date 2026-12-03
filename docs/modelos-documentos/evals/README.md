@@ -57,7 +57,7 @@ cd apps/server
 poetry run docflow-evals run --provider fake --output eval-baseline.json --markdown eval-baseline.md --fail-on-threshold
 
 # Execução real contra Gemini (requer DOCFLOW_GEMINI_API_KEY):
-poetry run docflow-evals run --provider gemini --model gemini-2.5-flash --output eval-gemini.json --markdown eval-gemini.md
+poetry run docflow-evals run --provider gemini --model gemini-3.5-flash-lite --output eval-gemini.json --markdown eval-gemini.md
 
 # Comparação entre versões de prompt ou modelos:
 poetry run docflow-evals compare eval-baseline.json eval-gemini.json --output eval-diff.md

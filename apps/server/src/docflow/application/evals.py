@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +28,7 @@ from docflow.domain.evals import (
     summarize_document_evals,
     summarize_transcription_evals,
 )
+from docflow.domain.llm import LLMProviderUnavailableError
 from docflow.domain.ports.llm import LLMProvider
 from docflow.domain.ports.transcription import TranscriptionProvider
 from docflow.domain.templates import validate_fields_schema
@@ -232,6 +235,27 @@ def _prepare_wk06_inputs(
     return template_payload, transcripts_payload, segment_uuid_to_id, transcript_segments_text
 
 
+# Esperas entre tentativas quando o provedor está indisponível (ex.: 503 por alta
+# demanda no Gemini). Em produção quem retenta é o Celery; nas evals, sem isso, o
+# primeiro 503 derrubava a suíte inteira.
+UNAVAILABLE_RETRY_DELAYS_SECONDS: tuple[float, ...] = (10.0, 30.0, 60.0)
+
+
+async def _generate_with_retry(
+    provider: LLMProvider,
+    *,
+    category: str,
+    requests: Any,
+    retry_delays: Sequence[float],
+) -> Any:
+    for delay in retry_delays:
+        try:
+            return await generate_document(provider, category=category, requests=requests)
+        except LLMProviderUnavailableError:
+            await asyncio.sleep(delay)
+    return await generate_document(provider, category=category, requests=requests)
+
+
 async def run_eval_suite(
     *,
     dataset_dir: Path,
@@ -239,6 +263,7 @@ async def run_eval_suite(
     transcription_provider: TranscriptionProvider | None = None,
     thresholds: EvalThresholds | None = None,
     run_id: str | None = None,
+    unavailable_retry_delays: Sequence[float] = UNAVAILABLE_RETRY_DELAYS_SECONDS,
 ) -> EvalReport:
     """Executa a suíte completa de avaliação (documentos + transcrições) e devolve EvalReport."""
     active_thresholds = thresholds or EvalThresholds()
@@ -266,10 +291,11 @@ async def run_eval_suite(
         else:
             active_provider = llm_provider
 
-        gen_result = await generate_document(
+        gen_result = await _generate_with_retry(
             active_provider,
             category=case.template_key,
             requests=requests,
+            retry_delays=unavailable_retry_delays,
         )
         provider_name = gen_result.provider
         model_name = gen_result.model

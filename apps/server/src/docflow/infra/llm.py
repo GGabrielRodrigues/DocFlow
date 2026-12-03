@@ -61,7 +61,7 @@ class GeminiLLMProvider:
         self,
         api_key: str,
         *,
-        model: str = "gemini-2.5-flash",
+        model: str = "gemini-3.5-flash-lite",
         timeout_seconds: float = 120,
         max_retries: int = 2,
         max_output_tokens: int = 4096,
@@ -106,7 +106,7 @@ class GeminiLLMProvider:
                                 config=GenerateContentConfig(
                                     system_instruction=system_prompt,
                                     response_mime_type="application/json",
-                                    response_schema=_gemini_response_schema(response_model),
+                                    response_json_schema=_gemini_response_schema(response_model),
                                     temperature=temperature,
                                     max_output_tokens=self.max_output_tokens,
                                 ),
@@ -153,21 +153,10 @@ class GeminiLLMProvider:
 
 
 def _gemini_response_schema(response_model: type[BaseModel]) -> dict[str, Any]:
-    def remove_additional_properties(schema: dict[str, Any]) -> dict[str, Any]:
-        def sanitize_value(value: Any) -> Any:
-            if isinstance(value, dict):
-                return remove_additional_properties(value)
-            if isinstance(value, list):
-                return [sanitize_value(item) for item in value]
-            return value
-
-        return {
-            key: sanitize_value(value)
-            for key, value in schema.items()
-            if key != "additionalProperties"
-        }
-
-    return remove_additional_properties(response_model.model_json_schema())
+    # JSON Schema completo, via response_json_schema. O response_schema (subconjunto
+    # OpenAPI) não aceita additionalProperties: sem ele, `fields: dict[str, ...]` virava
+    # um objeto sem propriedades e o gemini-3.5-flash devolvia {"fields": {}}.
+    return response_model.model_json_schema()
 
 
 def create_llm_provider(settings: Settings) -> LLMProvider:
