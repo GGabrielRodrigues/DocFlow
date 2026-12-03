@@ -16,7 +16,9 @@ function slugifyFileName(title: string): string {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    // O replace anterior já junta sequências em um hífen só: basta tirar um em cada ponta
+    // (o padrão com "+" tinha backtracking super-linear, regra S8786 do Sonar).
+    .replace(/^-|-$/g, "")
   return base || "documento"
 }
 
