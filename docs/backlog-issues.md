@@ -594,6 +594,9 @@ Cobre RF-27, RF-28, RF-29. Dashboard real, busca/filtros globais e tela de audit
 
 ### FE-16 · Configurações da instituição, cotas e privacidade `[M4][frontend][feature][M]`
 Cobre RF-30, RN-14, RN-15, RN-16. Retenção, provedores de IA habilitados, consumo e solicitações de titulares.
+- [x] Consumo e cotas da instituição configuráveis pelo administrador (`RN-16`) e consentimento de processamento por IA em nuvem (`RN-15`)
+- [x] Configuração do prazo de retenção de mídias e transcrições (`7–3650` dias, `RN-14`) via `PATCH /api/v1/institution`
+- [x] Painel de solicitações de titulares LGPD (`EXPORT` com download JSON e `DELETE` com confirmação explícita e comprovante de anonimização) via `POST /api/v1/lgpd/data-subject-requests` (`RF-30`)
 
 ### FE-17 · Testes end-to-end `[M4][frontend][test][M]`
 Playwright cobrindo o fluxo principal: cadastro → upload → transcrição → geração → validação → exportação (usando provedores fake).

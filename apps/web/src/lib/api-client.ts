@@ -9,6 +9,8 @@ import type {
   CreateTemplateRequest,
   CreateUserRequest,
   DashboardSummaryResponse,
+  DataSubjectRequestCreate,
+  DataSubjectRequestResponse,
   DocumentApprovalPolicyResponse,
   DocumentApprovalPolicyUpdate,
   DocumentCreateRequest,
@@ -663,5 +665,11 @@ export const docflowTypedApi = {
           pathParams: { document_id: documentId, job_id: jobId },
         },
       ),
+  },
+  lgpd: {
+    createDataSubjectRequest: (
+      body: DataSubjectRequestCreate,
+    ): Promise<DataSubjectRequestResponse> =>
+      openapiRequest("/api/v1/lgpd/data-subject-requests", "post", { body }),
   },
 }
