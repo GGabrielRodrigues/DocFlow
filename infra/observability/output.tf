@@ -6,6 +6,7 @@ output "grafana_container_name" {
 output "grafana_port" {
   description = "External port of the Grafana service"
   value       = module.observability_env.grafana_port
+  sensitive   = true
 }
 
 output "alloy_container_name" {

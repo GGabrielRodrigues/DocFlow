@@ -26,10 +26,11 @@ storage_config:
     active_index_directory: /loki/tsdb-index
     cache_location: /loki/tsdb-cache
   aws:
-    endpoint: ${s3_endpoint}
-    bucketnames: ${s3_bucket}
-    access_key_id: ${s3_access_key}
-    secret_access_key: ${s3_secret_key}
+    endpoint: ${jsonencode(s3_endpoint)}
+    region: us-east-1
+    bucketnames: ${jsonencode(s3_bucket)}
+    access_key_id: ${jsonencode(s3_access_key)}
+    secret_access_key: ${jsonencode(s3_secret_key)}
     s3forcepathstyle: true
     insecure: true
 

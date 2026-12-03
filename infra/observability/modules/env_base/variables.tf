@@ -94,7 +94,7 @@ variable "project_name" {
 variable "prometheus_port" {
   type        = number
   description = "External port mapped to Prometheus UI/API"
-  default     = 9090
+  default     = 9091
 }
 
 variable "prometheus_image_tag" {
