@@ -14,7 +14,9 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:e2e": "npx -y @playwright/test@1.52.0 test",
+    "test:e2e:ui": "npx -y @playwright/test@1.52.0 test --ui"
   },
   "dependencies": {
     "react": "^19.0.0",

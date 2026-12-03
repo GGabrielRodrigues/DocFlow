@@ -2,6 +2,7 @@ import { docflowTypedApi } from "@/lib/api-client"
 import type {
   DocumentDetail,
   DocumentDiffResponse,
+  DocumentExportResponse,
   DocumentListItem,
   DocumentPatchRequest,
   DocumentReviewResponse,
@@ -17,6 +18,8 @@ import type { DocumentItem, DocumentStatus } from "@/lib/types"
 export const documentQueryKeys = {
   all: (userId: string) => ["api", "documents", userId] as const,
   list: (userId: string) => ["api", "documents", userId, "list"] as const,
+  pendingValidation: (userId: string) =>
+    ["api", "documents", userId, "pending-validation"] as const,
   detail: (userId: string, documentId: string) =>
     ["api", "documents", userId, "detail", documentId] as const,
   versions: (userId: string, documentId: string) =>
@@ -180,6 +183,58 @@ export function restoreApiDocumentVersion(
     expected_version_number: expectedVersionNumber,
     change_note: trimmed ? trimmed : null,
   })
+}
+
+export async function fetchApiPendingValidationDocuments(
+  institutionId: string,
+): Promise<DocumentItem[]> {
+  const response = await docflowTypedApi.documents.listPendingValidation({
+    page: 1,
+    page_size: 100,
+  })
+  return response.items.map((item) =>
+    mapApiDocumentListItem(item, institutionId),
+  )
+}
+
+export function approveApiDocument(
+  documentId: string,
+  expectedVersionNumber: number,
+): Promise<DocumentDetail> {
+  return docflowTypedApi.documents.approveDocument(documentId, {
+    expected_version_number: expectedVersionNumber,
+  })
+}
+
+export function returnApiDocument(
+  documentId: string,
+  expectedVersionNumber: number,
+  justification: string,
+): Promise<DocumentDetail> {
+  return docflowTypedApi.documents.returnDocument(documentId, {
+    expected_version_number: expectedVersionNumber,
+    justification: justification.trim(),
+  })
+}
+
+export type DocumentExportFormat = "DOCX" | "PDF"
+
+export function requestApiDocumentExport(
+  documentId: string,
+  expectedVersionNumber: number,
+  format: DocumentExportFormat,
+): Promise<DocumentExportResponse> {
+  return docflowTypedApi.documents.requestExport(documentId, {
+    expected_version_number: expectedVersionNumber,
+    format,
+  })
+}
+
+export function fetchApiDocumentExportStatus(
+  documentId: string,
+  jobId: string,
+): Promise<DocumentExportResponse> {
+  return docflowTypedApi.documents.getExportStatus(documentId, jobId)
 }
 
 export function describeDocumentApiError(error: unknown): string {

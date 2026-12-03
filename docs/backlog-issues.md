@@ -84,8 +84,8 @@ Anonimizados, para uso como modelos padrão e conjunto de avaliação da IA.
 - [x] Conjunto inicial de avaliação da IA (*Golden Dataset* anonimizado para `WK-08`) com transcrições simuladas, evidências, pendências (`RN-08`), ambiguidade (`RF-19`) e teste contra *prompt injection* em `docs/modelos-documentos/evals/`
 
 ### DOC-15 · Guia de desenvolvimento local e runbook de operação `[M4][docs][M]`
-- [ ] Setup local em um comando
-- [ ] Runbook: deploy, rollback, rotação de segredos, restore de backup, incidentes comuns
+- [x] Setup local em um comando (`make setup`, `scripts/setup-local.sh` e `scripts/setup-local.ps1`) e guia completo documentado em `docs/guia-desenvolvimento-local.md`
+- [x] Runbook de operação em produção (deploy, rollback, rotação de segredos, backup/restore e playbooks de incidentes comuns) documentado em `docs/runbook-operacao.md`
 
 
 ### DOC-16 · Alinhar o contrato da API com a implementação `[M3][docs][chore][S]`
@@ -582,9 +582,9 @@ Cobre RF-21, RF-22, RF-26. Depende de BE-15, BE-17.
 
 ### FE-14 · Fluxo de validação e exportação `[M3][frontend][feature][M]`
 Cobre RF-23, RF-24, RF-25. Depende de BE-16, BE-18.
-- [ ] Enviar para validação, aprovar, devolver com justificativa (validação por usuário ativo; autoaprovação segue a política institucional)
-- [ ] Mensagens claras de bloqueio (campos obrigatórios pendentes)
-- [ ] Exportar DOCX/PDF
+- [x] Enviar para validação, aprovar, devolver com justificativa (validação por usuário ativo; autoaprovação segue a política institucional)
+- [x] Mensagens claras de bloqueio (campos obrigatórios pendentes)
+- [x] Exportar DOCX/PDF
 
 ### FE-15 · Dashboard, busca e auditoria `[M3][frontend][feature][M]`
 Cobre RF-27, RF-28, RF-29. Dashboard real, busca/filtros globais e tela de auditoria do administrador.
@@ -594,9 +594,15 @@ Cobre RF-27, RF-28, RF-29. Dashboard real, busca/filtros globais e tela de audit
 
 ### FE-16 · Configurações da instituição, cotas e privacidade `[M4][frontend][feature][M]`
 Cobre RF-30, RN-14, RN-15, RN-16. Retenção, provedores de IA habilitados, consumo e solicitações de titulares.
+- [x] Consumo e cotas da instituição configuráveis pelo administrador (`RN-16`) e consentimento de processamento por IA em nuvem (`RN-15`)
+- [x] Configuração do prazo de retenção de mídias e transcrições (`7–3650` dias, `RN-14`) via `PATCH /api/v1/institution`
+- [x] Painel de solicitações de titulares LGPD (`EXPORT` com download JSON e `DELETE` com confirmação explícita e comprovante de anonimização) via `POST /api/v1/lgpd/data-subject-requests` (`RF-30`)
 
 ### FE-17 · Testes end-to-end `[M4][frontend][test][M]`
 Playwright cobrindo o fluxo principal: cadastro → upload → transcrição → geração → validação → exportação (usando provedores fake).
+- [x] Configuração Playwright (`apps/web/playwright.config.ts`) e scripts `test:e2e` / `test:e2e:ui` em `apps/web/package.json`
+- [x] Suíte E2E (`apps/web/e2e/main-flow.spec.ts`) com provedores fake (`apps/web/e2e/fake-api-server.ts`) cobrindo cadastro → upload → transcrição → geração → validação → exportação
+- [x] Workflow de execução E2E dedicado em `.github/workflows/web-e2e.yml`
 
 ### FE-18 · Integração do front com a API real `[M1][frontend][feature][L]`
 Cobre RF-01, RF-02, RF-04, RF-05, RF-06, RNF-05. Depende de FE-03, BE-04, BE-05, BE-08.

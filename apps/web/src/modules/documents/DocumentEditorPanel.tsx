@@ -11,6 +11,7 @@ export interface EditableDocumentData {
   versionNumber: number
   sections: Record<string, string>
   updatedAt: string
+  pendingRequiredFields?: string[]
 }
 
 export interface DocumentVersionEntry {
@@ -85,6 +86,8 @@ export interface DocumentEditorPanelProps {
     toVersion: number,
   ) => Promise<DocumentDiffData>
   onRestoreVersion: (sourceVersion: number) => Promise<void>
+  onSubmitForValidation?: () => Promise<void>
+  onExport?: (format: "DOCX" | "PDF") => Promise<void>
 }
 
 type EditorTab = "editor" | "review" | "versions"
@@ -162,6 +165,8 @@ export function DocumentEditorPanel({
   onApplySuggestion,
   onCompareVersions,
   onRestoreVersion,
+  onSubmitForValidation,
+  onExport,
 }: DocumentEditorPanelProps) {
   const isEditable = doc.status === "Rascunho" || doc.status === "Devolvido"
   const [activeTab, setActiveTab] = useState<EditorTab>("editor")
@@ -170,6 +175,10 @@ export function DocumentEditorPanel({
   const [changeNote, setChangeNote] = useState("")
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
+  const [submittingValidation, setSubmittingValidation] = useState(false)
+  const [exportingFormat, setExportingFormat] = useState<"DOCX" | "PDF" | null>(
+    null,
+  )
 
   // Regeneração de seção
   const [regeneratingKey, setRegeneratingKey] = useState<string | null>(null)
@@ -336,6 +345,47 @@ export function DocumentEditorPanel({
     }
   }
 
+  const handleSubmitValidation = async () => {
+    if (!onSubmitForValidation) return
+    const pendingFields = doc.pendingRequiredFields ?? []
+    if (pendingFields.length > 0) {
+      setError(
+        `Complete os campos obrigatórios pendentes antes de enviar para validação: ${pendingFields.join(", ")}.`,
+      )
+      return
+    }
+    setError("")
+    setSubmittingValidation(true)
+    try {
+      await onSubmitForValidation()
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível enviar o documento para validação.",
+      )
+    } finally {
+      setSubmittingValidation(false)
+    }
+  }
+
+  const handleExport = async (format: "DOCX" | "PDF") => {
+    if (!onExport) return
+    setError("")
+    setExportingFormat(format)
+    try {
+      await onExport(format)
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `Não foi possível exportar o documento em ${format}.`,
+      )
+    } finally {
+      setExportingFormat(null)
+    }
+  }
+
   return (
     <section className="panel form-panel" aria-label="Editor de documento">
       <div className="document-editor__topbar">
@@ -351,6 +401,43 @@ export function DocumentEditorPanel({
               Atualizado em {formatDate(doc.updatedAt)}
             </small>
           </div>
+          {(onExport || (isEditable && onSubmitForValidation)) && (
+            <div className="document-editor__actions">
+              {isEditable && onSubmitForValidation && (
+                <Button
+                  icon="arrow"
+                  disabled={submittingValidation}
+                  onClick={handleSubmitValidation}
+                >
+                  {submittingValidation
+                    ? "Enviando..."
+                    : "Enviar para validação"}
+                </Button>
+              )}
+              {onExport && (
+                <>
+                  <Button
+                    variant="secondary"
+                    disabled={exportingFormat !== null}
+                    onClick={() => handleExport("DOCX")}
+                  >
+                    {exportingFormat === "DOCX"
+                      ? "Exportando DOCX..."
+                      : "Exportar DOCX"}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={exportingFormat !== null}
+                    onClick={() => handleExport("PDF")}
+                  >
+                    {exportingFormat === "PDF"
+                      ? "Exportando PDF..."
+                      : "Exportar PDF"}
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
         </div>
         <div
           className="filter-tabs"

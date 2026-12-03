@@ -17,7 +17,9 @@ import {
   type SaveDocumentEditsInput,
 } from "./DocumentEditorPanel"
 import { DocumentsPage } from "./DocumentsPage"
+import { exportDocumentViaApi, findPendingFieldLabels } from "./document-export"
 import {
+  type DocumentExportFormat,
   describeDocumentApiError,
   diffApiDocumentVersions,
   documentQueryKeys,
@@ -28,6 +30,7 @@ import {
   regenerateApiDocumentSection,
   restoreApiDocumentVersion,
   reviewApiDocument,
+  submitApiDocumentForValidation,
   updateApiDocument,
 } from "./documents-api"
 
@@ -41,6 +44,9 @@ function mapDetailToEditable(detail: DocumentDetail): EditableDocumentData {
     versionNumber: detail.current_version_number,
     sections: detail.current_version.sections ?? {},
     updatedAt: detail.updated_at,
+    pendingRequiredFields: findPendingFieldLabels(
+      detail.current_version.extracted_fields as Record<string, unknown>,
+    ),
   }
 }
 
@@ -265,6 +271,35 @@ export function ApiDocumentsPage({
             onNotify(
               `Versão v${sourceVersion} restaurada como v${updated.current_version_number}.`,
             )
+          } catch (error) {
+            throw new Error(describeDocumentApiError(error))
+          }
+        }}
+        onSubmitForValidation={async () => {
+          try {
+            const updated = await submitApiDocumentForValidation(
+              selectedDetail.id,
+              selectedDetail.versionNumber,
+            )
+            setSelectedDetail(mapDetailToEditable(updated))
+            void queryClient.invalidateQueries({ queryKey: listQueryKey })
+            void queryClient.invalidateQueries({
+              queryKey: documentQueryKeys.pendingValidation(currentUser.id),
+            })
+            onNotify("Documento enviado para validação.")
+          } catch (error) {
+            throw new Error(describeDocumentApiError(error))
+          }
+        }}
+        onExport={async (format: DocumentExportFormat) => {
+          try {
+            const result = await exportDocumentViaApi(
+              selectedDetail.id,
+              selectedDetail.title,
+              selectedDetail.versionNumber,
+              format,
+            )
+            onNotify(`Exportação concluída: ${result.fileName}`)
           } catch (error) {
             throw new Error(describeDocumentApiError(error))
           }

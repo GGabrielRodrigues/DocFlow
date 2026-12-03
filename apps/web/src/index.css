@@ -1196,6 +1196,24 @@ tr:last-child td { border-bottom: 0; }
   font-size: 13px;
 }
 
+.document-editor__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.validation-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.validation-card:last-child {
+  border-bottom: 0;
+}
+
 @media (max-width: 900px) {
   .document-diff-grid {
     grid-template-columns: 1fr;

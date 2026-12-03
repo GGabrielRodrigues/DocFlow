@@ -45,6 +45,7 @@ import { UsersPage } from "@/modules/admin/UsersPage"
 import { AuthFlow, type LoginAttemptOutcome } from "@/modules/auth/AuthFlow"
 import { ApiDocumentWizardPage } from "@/modules/documents/ApiDocumentWizardPage"
 import { ApiDocumentsPage } from "@/modules/documents/ApiDocumentsPage"
+import { ApiValidationsPage } from "@/modules/documents/ApiValidationsPage"
 import { DocumentFormPage } from "@/modules/documents/DocumentFormPage"
 import { DocumentsPage } from "@/modules/documents/DocumentsPage"
 import { ValidationsPage } from "@/modules/documents/ValidationsPage"
@@ -156,9 +157,8 @@ interface RequestCompressionInput {
 }
 
 /**
- * Com a API real (padrão), autenticação, sessão e mídias vêm do backend (FE-18).
- * Os demais módulos (documentos, transcrições, usuários...) ainda usam o
- * `mock-api` em memória até serem integrados nas suas issues.
+ * Com a API real (padrão), todos os módulos da aplicação consomem o backend.
+ * O modo `mock` em memória fica restrito a testes e demonstração local.
  */
 const API_MODE = !isMockDataSource()
 const EMPTY_MEDIA: MediaItem[] = []
@@ -936,10 +936,8 @@ export function AppShell() {
           <Icon name="shield" size={18} />
           {API_MODE ? (
             <span>
-              <strong>Integração em andamento</strong>
-              <small>
-                Conta e mídias usam a API; demais módulos ainda em memória.
-              </small>
+              <strong>Ambiente integrado</strong>
+              <small>Dados protegidos e sincronizados com o servidor.</small>
             </span>
           ) : (
             <span>
@@ -1109,14 +1107,24 @@ export function AppShell() {
             <Route
               path="/validations"
               element={
-                <ValidationsPage
-                  documents={scopedDocuments}
-                  users={knownUsers}
-                  isAdmin={isAdmin}
-                  update={(id, status) =>
-                    updateValidationMutation.mutate({ id, status })
-                  }
-                />
+                API_MODE ? (
+                  <ApiValidationsPage
+                    currentUser={currentUser}
+                    users={knownUsers}
+                    isAdmin={isAdmin}
+                    onNotify={notify}
+                  />
+                ) : (
+                  <ValidationsPage
+                    documents={scopedDocuments}
+                    users={knownUsers}
+                    isAdmin={isAdmin}
+                    currentUser={currentUser}
+                    update={(id, status) =>
+                      updateValidationMutation.mutate({ id, status })
+                    }
+                  />
+                )
               }
             />
             <Route
