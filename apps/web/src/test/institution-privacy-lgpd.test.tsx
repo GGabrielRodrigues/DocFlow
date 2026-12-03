@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@/lib/query"
@@ -179,14 +179,12 @@ describe("FE-16: Configurações de retenção e privacidade (LGPD) integradas �
 
     // Validação de limite mínimo (< 7)
     const retentionField = screen.getByLabelText(/prazo de retenção \(dias\)/i)
-    await user.clear(retentionField)
-    await user.type(retentionField, "3")
+    fireEvent.change(retentionField, { target: { value: "3" } })
     await user.click(screen.getByRole("button", { name: /salvar retenção/i }))
     expect(screen.getByRole("alert")).toHaveTextContent(/entre 7 e 3650 dias/i)
 
     // Atualiza retenção para 180 dias
-    await user.clear(retentionField)
-    await user.type(retentionField, "180")
+    fireEvent.change(retentionField, { target: { value: "180" } })
     await user.click(screen.getByRole("button", { name: /salvar retenção/i }))
     await screen.findByText(/prazo atual: 180 dias/i)
 
