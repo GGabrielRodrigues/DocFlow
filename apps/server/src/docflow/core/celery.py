@@ -45,14 +45,19 @@ CELERY_TASK_ROUTES: dict[str, dict[str, str]] = {
 
 JOB_RUN_TASK = "docflow.tasks.jobs.run"
 VIDEO_COMPRESSION_TASK = "docflow.tasks.cpu.compress_video"
+DOCUMENT_EXPORT_TASK = "docflow.tasks.cpu.export_document"
 # Margem do Celery sobre o tempo limite do FFmpeg (envio ao storage e ffprobe da saída).
 COMPRESSION_TIME_LIMIT_MARGIN_SECONDS = 1800
+# Margem do Celery sobre o tempo limite do LibreOffice (conversão + envio ao storage).
+DOCUMENT_EXPORT_TIME_LIMIT_MARGIN_SECONDS = 60
 
 
 def job_task_name(job_type: str) -> str:
-    """Task que executa um job: a compressão vai para a fila `cpu`; o resto, para `ai`."""
+    """Task que executa um job: compressão e exportação vão para a fila `cpu`; o resto, para `ai`."""
     if job_type == "VIDEO_COMPRESSION":
         return VIDEO_COMPRESSION_TASK
+    if job_type == "DOCUMENT_EXPORT":
+        return DOCUMENT_EXPORT_TASK
     return JOB_RUN_TASK
 
 
@@ -92,6 +97,8 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
         docflow_ffmpeg_timeout_seconds=cfg.ffmpeg_timeout_seconds,
         docflow_compression_timeout_seconds=cfg.compression_timeout_seconds,
         docflow_compression_threads=cfg.compression_threads,
+        docflow_libreoffice_binary=cfg.libreoffice_binary,
+        docflow_libreoffice_timeout_seconds=cfg.libreoffice_timeout_seconds,
         docflow_transcription_provider=cfg.transcription_provider,
         docflow_deepgram_api_key=cfg.deepgram_api_key,
         docflow_deepgram_api_url=cfg.deepgram_api_url,
@@ -141,6 +148,7 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
 def register_tasks(app: Celery) -> None:
     """Registra as tarefas padrão do sistema no Celery App."""
     from docflow.tasks.compression import compress_video_impl
+    from docflow.tasks.document_export import export_document_impl
     from docflow.tasks.jobs import run_job_impl
     from docflow.tasks.media import validate_media_impl
     from docflow.tasks.retention import purge_expired_media_impl
@@ -169,6 +177,19 @@ def register_tasks(app: Celery) -> None:
         soft_time_limit=compression_soft_limit,
         time_limit=compression_soft_limit + 60,
     )
+    export_soft_limit = (
+        float(app.conf.get("docflow_libreoffice_timeout_seconds", 300))
+        + DOCUMENT_EXPORT_TIME_LIMIT_MARGIN_SECONDS
+    )
+    app.task(
+        export_document_impl,
+        name=DOCUMENT_EXPORT_TASK,
+        base=DocFlowTask,
+        bind=True,
+        shared=False,
+        soft_time_limit=export_soft_limit,
+        time_limit=export_soft_limit + 60,
+    )
     app.task(
         validate_media_impl,
         name="docflow.tasks.io.validate_media",
@@ -193,6 +214,7 @@ __all__ = [
     "DEFAULT_EXCHANGE",
     "PURGE_EXPIRED_MEDIA_TASK",
     "DocFlowTask",
+    "DOCUMENT_EXPORT_TASK",
     "JOB_RUN_TASK",
     "VIDEO_COMPRESSION_TASK",
     "celery_app",

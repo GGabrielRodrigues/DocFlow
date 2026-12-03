@@ -21,6 +21,7 @@ from docflow.api.routers.jobs import JobResponse, job_response
 from docflow.application.email_service import EmailNotificationService
 from docflow.application.media_access import can_access_media
 from docflow.application.usage import QuotaService
+from docflow.core.celery import DOCUMENT_EXPORT_TASK
 from docflow.core.config import Settings, get_settings
 from docflow.domain.documents import (
     DocumentNotEditableError,
@@ -1492,7 +1493,7 @@ def create_documents_router(
                 ) from error
             db.refresh(job)
 
-            task_result = celery_app.tasks["docflow.tasks.jobs.run"].apply_async(
+            task_result = celery_app.tasks[DOCUMENT_EXPORT_TASK].apply_async(
                 args=[job.id, job.institution_id],
                 queue="cpu",
             )

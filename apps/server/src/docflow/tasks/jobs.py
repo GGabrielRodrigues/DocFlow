@@ -1016,6 +1016,8 @@ def _run_document_export_job(
             template_format=template_format,
             template_content=template_content,
             export_format=export_format,
+            libreoffice_binary=settings.libreoffice_binary,
+            timeout_seconds=settings.libreoffice_timeout_seconds,
         )
         if progress_result := _update_progress(
             self, session_factory, job_id, institution_id, 85
@@ -1152,6 +1154,10 @@ def run_job_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]
         storage_bucket_documents=str(app_config.docflow_storage_bucket_documents),
         ffmpeg_binary=str(app_config.docflow_ffmpeg_binary),
         ffmpeg_timeout_seconds=float(app_config.docflow_ffmpeg_timeout_seconds),
+        libreoffice_binary=str(getattr(app_config, "docflow_libreoffice_binary", "soffice")),
+        libreoffice_timeout_seconds=int(
+            getattr(app_config, "docflow_libreoffice_timeout_seconds", 300)
+        ),
         transcription_provider=str(app_config.docflow_transcription_provider),
         deepgram_api_key=str(app_config.docflow_deepgram_api_key),
         deepgram_api_url=str(app_config.docflow_deepgram_api_url),

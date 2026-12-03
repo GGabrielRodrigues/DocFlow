@@ -488,6 +488,9 @@ Cobre RF-08, RN-18.
 
 ### WK-10 · Worker de exportação (DOCX/PDF) `[M3][workers][feature][M]`
 Cobre RF-23. Preenche o modelo DOCX, converte para PDF e salva no storage.
+- [x] Task dedicada `docflow.tasks.cpu.export_document` na fila `cpu` com `soft_time_limit`/`time_limit` e roteamento automático (inclusive em reprocessamentos via `job_task_name`)
+- [x] Renderização de modelos DOCX (parágrafos, *runs* divididos, tabelas, cabeçalho e rodapé), HTML/Jinja2 com escape automático e fallback HTML, além de conversão via LibreOffice headless (`libreoffice_binary` e `libreoffice_timeout_seconds` configuráveis em `Settings`)
+- [x] Upload para o bucket `documents` com cancelamento seguro, auditoria `document.exported`, retentativas em falhas transitórias e suíte de testes unitários/worker em `tests/test_document_export.py`
 
 ### WK-11 · Tarefas agendadas `[M4][workers][feature][M]`
 - [ ] Celery Beat: retenção/expiração (BE-21: agendar `docflow.tasks.io.purge_expired_media`), limpeza de uploads abandonados e de arquivos temporários, consolidação de uso (BE-20)

@@ -85,6 +85,18 @@ class Settings(BaseSettings):
     # threads do encoder (0 deixa o FFmpeg decidir).
     compression_timeout_seconds: float = Field(default=14_400, gt=0)
     compression_threads: int = Field(default=2, ge=0)
+    # Exportação de documentos DOCX/PDF (WK-10), na fila `cpu`: binário e timeout do LibreOffice.
+    libreoffice_binary: str = Field(
+        default="soffice",
+        validation_alias=AliasChoices("DOCFLOW_LIBREOFFICE_BINARY", "LIBREOFFICE_BINARY"),
+    )
+    libreoffice_timeout_seconds: int = Field(
+        default=300,
+        gt=0,
+        validation_alias=AliasChoices(
+            "DOCFLOW_LIBREOFFICE_TIMEOUT_SECONDS", "LIBREOFFICE_TIMEOUT_SECONDS"
+        ),
+    )
     transcription_provider: str = Field(
         default="deepgram",
         validation_alias=AliasChoices(

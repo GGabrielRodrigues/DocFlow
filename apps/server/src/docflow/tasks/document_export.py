@@ -10,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 from zipfile import BadZipFile
 
+from celery import Task
 from docx import Document
 from docx.opc.exceptions import PackageNotFoundError
 from jinja2 import Environment, StrictUndefined
@@ -235,3 +236,10 @@ def render_document_export(
             timeout_seconds=timeout_seconds,
         )
         return pdf_path.read_bytes()
+
+
+def export_document_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]:
+    """Task dedicada na fila `cpu` para exportação DOCX/PDF (WK-10)."""
+    from docflow.tasks.jobs import run_job_impl
+
+    return run_job_impl(self, job_id, institution_id)

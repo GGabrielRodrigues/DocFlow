@@ -1,12 +1,22 @@
 from __future__ import annotations
 
+import subprocess
 from io import BytesIO
 from pathlib import Path
 from subprocess import CompletedProcess
+from uuid import uuid4
 
 import pytest
 from docx import Document
 
+from docflow.core.celery import (
+    DOCUMENT_EXPORT_TASK,
+    create_celery_app,
+    job_task_name,
+)
+from docflow.core.config import Settings
+from docflow.domain.jobs import JobType
+from docflow.tasks import jobs as jobs_task
 from docflow.tasks.document_export import (
     DocumentExportRenderError,
     render_document_export,
@@ -32,6 +42,40 @@ def test_docx_template_replaces_supported_fields() -> None:
     document = Document(BytesIO(rendered))
     assert document.paragraphs[0].text == "Título: Ata de reunião"
     assert document.paragraphs[1].text == "Participantes: Joana\nCaio"
+
+
+def test_docx_template_replaces_tables_headers_footers_and_split_runs() -> None:
+    template = Document()
+    p = template.add_paragraph()
+    p.add_run("{{ ")
+    p.add_run("title")
+    p.add_run(" }}")
+
+    table = template.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = "Pauta"
+    table.cell(0, 1).text = "{{ pauta }}"
+
+    section = template.sections[0]
+    section.header.paragraphs[0].text = "Cabeçalho: {{ title }}"
+    section.footer.paragraphs[0].text = "Responsável: {{ responsavel }}"
+
+    template_content = BytesIO()
+    template.save(template_content)
+
+    rendered = render_document_export(
+        title="Ata do Conselho",
+        sections={"pauta": "Calendário escolar"},
+        extracted_fields={"responsavel": {"value": "Diretora Ana"}},
+        template_format="DOCX",
+        template_content=template_content.getvalue(),
+        export_format="DOCX",
+    )
+
+    document = Document(BytesIO(rendered))
+    assert document.paragraphs[0].text == "Ata do Conselho"
+    assert document.tables[0].cell(0, 1).text == "Calendário escolar"
+    assert document.sections[0].header.paragraphs[0].text == "Cabeçalho: Ata do Conselho"
+    assert document.sections[0].footer.paragraphs[0].text == "Responsável: Diretora Ana"
 
 
 def test_html_to_pdf_uses_escaped_context_and_libreoffice(
@@ -65,6 +109,33 @@ def test_html_to_pdf_uses_escaped_context_and_libreoffice(
     assert "<p>Joana</p>" in converted_sources[0]
 
 
+def test_fallback_html_renders_docx_without_template(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_html: list[str] = []
+
+    def fake_run(args: list[str], **kwargs: object) -> CompletedProcess[str]:
+        source = Path(args[-1])
+        captured_html.append(source.read_text(encoding="utf-8"))
+        source.with_suffix(".docx").write_bytes(b"PK-fallback-docx")
+        return CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("docflow.tasks.document_export.subprocess.run", fake_run)
+
+    rendered = render_document_export(
+        title="Ofício 01",
+        sections={"assunto": "Vistoria"},
+        extracted_fields={"destinatario": {"value": "Secretaria de Obras"}},
+        template_format=None,
+        template_content=None,
+        export_format="DOCX",
+    )
+
+    assert rendered == b"PK-fallback-docx"
+    assert "<h1>Ofício 01</h1>" in captured_html[0]
+    assert "Secretaria de Obras" in captured_html[0]
+
+
 def test_missing_docx_field_fails_instead_of_exporting_an_incomplete_document() -> None:
     template = Document()
     template.add_paragraph("Responsável: {{ responsavel }}")
@@ -80,3 +151,123 @@ def test_missing_docx_field_fails_instead_of_exporting_an_incomplete_document() 
             template_content=template_content.getvalue(),
             export_format="DOCX",
         )
+
+
+def test_render_document_export_error_handling(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(DocumentExportRenderError, match="não suportado"):
+        render_document_export(
+            title="Ata",
+            sections={},
+            extracted_fields={},
+            template_format=None,
+            template_content=None,
+            export_format="TXT",
+        )
+
+    with pytest.raises(ValueError, match="positivo"):
+        render_document_export(
+            title="Ata",
+            sections={},
+            extracted_fields={},
+            template_format=None,
+            template_content=None,
+            export_format="PDF",
+            timeout_seconds=0,
+        )
+
+    with pytest.raises(DocumentExportRenderError, match="não pôde ser lido"):
+        render_document_export(
+            title="Ata",
+            sections={},
+            extracted_fields={},
+            template_format="DOCX",
+            template_content=b"not-a-zip",
+            export_format="DOCX",
+        )
+
+    with pytest.raises(DocumentExportRenderError, match="HTML"):
+        render_document_export(
+            title="Ata",
+            sections={},
+            extracted_fields={},
+            template_format="HTML",
+            template_content=b"<h1>{{ campo_ausente }}</h1>",
+            export_format="DOCX",
+        )
+
+    def raise_not_found(*args: object, **kwargs: object) -> CompletedProcess[str]:
+        raise FileNotFoundError("soffice")
+
+    monkeypatch.setattr("docflow.tasks.document_export.subprocess.run", raise_not_found)
+    with pytest.raises(DocumentExportRenderError, match="LibreOffice não está instalado"):
+        render_document_export(
+            title="Ata",
+            sections={"pauta": "Item 1"},
+            extracted_fields={},
+            template_format=None,
+            template_content=None,
+            export_format="DOCX",
+        )
+
+    def raise_timeout(*args: object, **kwargs: object) -> CompletedProcess[str]:
+        raise subprocess.TimeoutExpired(cmd=["soffice"], timeout=10)
+
+    monkeypatch.setattr("docflow.tasks.document_export.subprocess.run", raise_timeout)
+    with pytest.raises(DocumentExportRenderError, match="tempo limite"):
+        render_document_export(
+            title="Ata",
+            sections={"pauta": "Item 1"},
+            extracted_fields={},
+            template_format=None,
+            template_content=None,
+            export_format="DOCX",
+            timeout_seconds=10,
+        )
+
+
+def test_document_export_celery_task_routing_and_limits() -> None:
+    settings = Settings(
+        libreoffice_binary="/usr/bin/soffice",
+        libreoffice_timeout_seconds=180,
+    )
+    app = create_celery_app(settings)
+
+    assert job_task_name(JobType.DOCUMENT_EXPORT.value) == DOCUMENT_EXPORT_TASK
+    assert DOCUMENT_EXPORT_TASK == "docflow.tasks.cpu.export_document"
+    assert DOCUMENT_EXPORT_TASK in app.tasks
+    assert app.conf.docflow_libreoffice_binary == "/usr/bin/soffice"
+    assert app.conf.docflow_libreoffice_timeout_seconds == 180
+
+    task = app.tasks[DOCUMENT_EXPORT_TASK]
+    assert task.soft_time_limit == 240.0
+    assert task.time_limit == 300.0
+
+
+def test_export_document_cpu_task_delegates_to_run_job_impl(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(
+        libreoffice_binary="/custom/soffice",
+        libreoffice_timeout_seconds=123,
+        celery_task_always_eager=True,
+    )
+    job_id = str(uuid4())
+    inst_id = str(uuid4())
+    captured: dict[str, object] = {}
+
+    def fake_run_job(task: object, received_job_id: str, received_inst_id: str) -> dict[str, object]:
+        captured["task"] = task
+        captured["job_id"] = received_job_id
+        captured["institution_id"] = received_inst_id
+        return {"job_id": received_job_id, "status": "completed", "progress": 100}
+
+    monkeypatch.setattr(jobs_task, "run_job_impl", fake_run_job)
+
+    app = create_celery_app(settings)
+    result = app.tasks[DOCUMENT_EXPORT_TASK].apply(args=[job_id, inst_id]).get()
+
+    assert result == {"job_id": job_id, "status": "completed", "progress": 100}
+    assert captured["job_id"] == job_id
+    assert captured["institution_id"] == inst_id
+    assert app.conf.docflow_libreoffice_binary == "/custom/soffice"
+    assert app.conf.docflow_libreoffice_timeout_seconds == 123
