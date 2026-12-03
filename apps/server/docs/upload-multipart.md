@@ -1,100 +1,100 @@
-# Estratégia de Upload de 10 GB via Multipart no Silo/S3 (`apps/server/docs/upload-multipart.md`)
+# Upload de mídias grandes
 
-Este documento define a arquitetura e as regras técnicas para o envio de arquivos de vídeo e áudio de até **10 GB** e duração máxima de **2h30** (`RF-05`, `RF-06`, `RN-05`, `RNF-03`), operando em conjunto com o **Silo (fork do MinIO)** e o **Cloudflare Tunnel**.
+Como o DocFlow recebe vídeos e áudios de até 10 GB sem que eles passem pela API: o
+navegador envia o arquivo em partes, direto para o Silo. Leia antes de mexer no módulo
+de mídia, nos limites de envio ou na configuração do armazenamento.
 
----
+## Por que enviar em partes, direto ao armazenamento
 
-## 1. Por que Upload Multipart Direto para o Silo?
+- **A API não carrega o arquivo.** Ela troca só metadados em JSON e assina URLs
+  temporárias; os bytes vão do navegador para o Silo.
+- **O Cloudflare Tunnel limita cada requisição a 100 MB.** Acima disso, a borda
+  responde `413 Payload Too Large`. Partes de 50 MB passam com folga.
+- **Uma queda de conexão não perde o que já foi enviado.** Só as partes que faltam
+  precisam ser reenviadas.
 
-Enviar um arquivo de até **10 GB** exige três cuidados fundamentais na nossa arquitetura:
+## Limites e parâmetros
 
-1. **Proteger a Memória e CPU da API (`apps/server`):**
-   - O arquivo de mídia **nunca passa por dentro do servidor FastAPI**. A API trafega apenas metadados leves (JSON) e assina URLs temporárias (*Presigned URLs*). Os bytes do vídeo vão direto do navegador do usuário para o **Silo (`https://s3.<dominio>`)**.
-2. **Respeitar o Limite de 100 MB por Requisição do Cloudflare Tunnel:**
-   - No plano gratuito da Cloudflare, qualquer requisição HTTP única acima de **100 MB** é bloqueada na borda com erro `413 Payload Too Large`.
-   - Ao fatiar o arquivo no navegador em **partes de 50 MB**, cada parte é enviada em uma requisição `PUT` independente de 50 MB, passando com folga pelo Cloudflare Tunnel.
-3. **Suportar Retomada em Caso de Queda de Rede:**
-   - Se a conexão do usuário cair na parte 150 de 200, apenas a parte em andamento precisa ser reenviada; as 149 partes anteriores já estão salvas no Silo.
-
----
-
-## 2. Parâmetros Técnicos Adotados
-
-| Parâmetro | Valor Definido | Justificativa |
+| Parâmetro | Valor | Observação |
 | :--- | :--- | :--- |
-| **Tamanho máximo do arquivo** | **10 GB** (`10 * 1024 * 1024 * 1024` bytes) | Requisito `RF-05` / `RN-05`. |
-| **Duração máxima da mídia** | **2h30 (150 minutos / 9.000 segundos)** | Requisito `RN-05`. |
-| **Formatos permitidos** | Vídeo: `mp4`, `mkv`, `mov`, `webm`<br>Áudio: `mp3`, `wav`, `m4a`, `flac`, `ogg` | Requisito `RF-06`. |
-| **Tamanho de cada parte (*Chunk Size*)** | **50 MB** (`52.428.800` bytes) | Metade do limite de 100 MB por requisição do Cloudflare Tunnel Free; gera no máximo **205 partes** para um vídeo de 10 GB (bem abaixo do limite de 10.000 partes da especificação S3). |
-| **Paralelismo no navegador** | **3 partes simultâneas** | Maximiza o uso da banda de upload do usuário sem travar a aba do navegador nem saturar conexões domésticas. |
-| **Retentativas por parte** | Até **3 tentativas automáticas** com *backoff* exponencial (`1s`, `3s`, `9s`) + retomada manual | Garante resiliência contra oscilações rápidas de Wi-Fi/internet. |
-| **Expiração de uploads abandonados** | **24 horas** | Regra de ciclo de vida (*Lifecycle Rule* `AbortIncompleteMultipartUpload`) no bucket `media-raw` do Silo + job diário do Celery Beat para limpar registros órfãos no banco. |
+| Tamanho máximo | 10 GiB | Conferido no navegador e na API |
+| Duração máxima | 2h30 (9.000 s) | Conferida no navegador, na API e pelo worker |
+| Formatos | Vídeo: `mp4`, `mkv`, `mov`, `webm` · Áudio: `mp3`, `wav`, `m4a`, `flac`, `ogg` | Extensão e tipo MIME |
+| Tamanho da parte | 50 MiB | No máximo 205 partes para 10 GB — bem abaixo do limite de 10.000 do S3 |
+| Partes em paralelo | 3 | Usa a banda sem travar a aba |
+| Novas tentativas por parte | 3, com espera de 1 s, 3 s e 9 s | Depois disso, o usuário pode retomar manualmente |
+| Validade das URLs assinadas | 15 minutos | Novas URLs são pedidas conforme o envio avança |
+| Validade da sessão de envio | 24 horas | Envios abandonados são descartados depois disso |
 
----
+Os limites estão em [`domain/media.py`](../src/docflow/domain/media.py) (backend) e em
+[`multipart-upload.ts`](../../web/src/modules/media/multipart-upload.ts) (frontend).
 
-## 3. Fluxo Completo Passo a Passo
+## Fluxo completo
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant Web as Navegador (apps/web)
-  participant API as FastAPI (apps/server)
-  participant Silo as Silo S3 (https://s3.<dominio>)
-  participant Worker as Celery Worker (fila: io)
+  participant W as Navegador
+  participant A as API
+  participant S as Silo
+  participant K as Worker (fila io)
 
-  Note over Web: 1. Validação local no navegador:<br/>Tamanho ≤ 10 GB, extensão/MIME válido<br/>e duração ≤ 2h30 (via HTMLMediaElement)
-  Web->>API: POST /api/v1/media/uploads/init<br/>{filename, content_type, size_bytes, duration_seconds}
-  Note over API: 2. Valida limites (≤ 10 GB, ≤ 2h30, cota)<br/>Cria registro Media (status: UPLOADING)<br/>Inicia Multipart Upload no Silo
-  API->>Silo: CreateMultipartUpload (bucket: media-raw)
-  Silo-->>API: Retorna upload_id
-  API-->>Web: {media_id, upload_id, part_size: 52428800, total_parts}
+  W->>W: Confere tamanho, formato e duração
+  W->>A: POST /media/uploads/init
+  A->>A: Revalida limites e cota, cria a mídia (UPLOADING)
+  A->>S: Inicia o upload multipart em media-raw
+  A-->>W: media_id, tamanho da parte e total de partes
 
-  loop Em lotes (ou sob demanda), 3 partes de 50 MB em paralelo
-    Web->>API: POST /api/v1/media/{media_id}/uploads/presign-parts<br/>{part_numbers: [1, 2, 3, ...]}
-    API-->>Web: URLs pré-assinadas temporárias (expiram em 15 min)
-    Web->>Silo: PUT <presigned_url_part_N> (50 MB direto via Cloudflare Tunnel)
-    Silo-->>Web: 200 OK + Header ETag: "<hash>"
-    Note over Web: Salva {part_number, etag} no estado local<br/>e atualiza barra de progresso / velocidade
+  loop Até enviar todas as partes, 3 por vez
+    W->>A: POST /media/{id}/uploads/presign-parts
+    A-->>W: URLs assinadas
+    W->>S: PUT de cada parte
+    S-->>W: ETag da parte
   end
 
-  Web->>API: POST /api/v1/media/{media_id}/uploads/complete<br/>{parts: [{part_number: 1, etag: "..."}, ...]}
-  API->>Silo: CompleteMultipartUpload
-  Silo-->>API: Objeto final montado em media-raw/<institution_id>/<media_id>/...
-  API->>Worker: Enfileira job de validação/metadados (ffprobe)
-  API-->>Web: 200 OK (Media status: PROCESSING)
-  Worker->>Silo: ffprobe lê a URL pré-assinada do objeto sem carregar o arquivo na memória
-  Worker->>API: Persiste duração, codecs, resolução e presença de áudio
-  Worker->>API: Media fica READY ou FAILED com motivo claro; arquivo rejeitado é removido
+  W->>A: POST /media/{id}/uploads/complete (partes e ETags)
+  A->>S: Conclui o upload
+  A->>K: Job de validação da mídia
+  A-->>W: Mídia em PROCESSING
+  K->>S: ffprobe lê o arquivo pela URL assinada
+  K->>A: Mídia fica READY ou FAILED, com o motivo
 ```
 
----
+Todos os endpoints ficam sob `/api/v1`.
 
-## 4. Regras de Segurança, CORS e Validação Dupla
+## Validação antes e depois do envio
 
-### 4.1. Validação Dupla (Antes e Depois do Upload)
-1. **Antes de iniciar (`init`):**
-   - O **Frontend (`apps/web`)** inspeciona `file.size` (`≤ 10 GB`), extensão/MIME type e carrega os metadados locais do arquivo em um elemento de mídia temporário (`URL.createObjectURL(file)`) para ler a duração (`≤ 2h30`). Se violar, bloqueia imediatamente na tela com mensagem clara (`RN-05`).
-   - A **API (`apps/server`)** revalida `size_bytes ≤ 10 GiB`, `duration_seconds ≤ 9000` e tipo permitido antes de chamar o Silo.
-2. **Após concluir (`complete`):**
-   - Como dados vindos do cliente nunca são 100% confiáveis, o worker (`WK-02`) executa o `ffprobe` pela URL pré-assinada do arquivo no Silo para confirmar integridade, presença de faixa de áudio e duração real `≤ 2h30`, persistindo também codecs e resolução. Arquivos corrompidos, sem áudio ou acima do limite recebem status `FAILED`, motivo consultável no detalhe da mídia e remoção do objeto.
+**Antes de começar**, o navegador confere tamanho, extensão e tipo, e lê a duração
+abrindo o arquivo num elemento de mídia temporário. Se algo violar os limites, o envio
+nem começa. A API refaz as mesmas verificações antes de falar com o Silo, já que dados
+vindos do navegador não são confiáveis.
 
-### 4.2. Configuração Obrigatória de CORS no Silo (`INF-06`)
-Para que o navegador consiga enviar as partes de 50 MB diretamente para `https://s3.<dominio>` e ler o cabeçalho `ETag` devolvido pelo Silo em cada parte (necessário para o `CompleteMultipartUpload`), o bucket `media-raw` deve ter a seguinte política de CORS:
+**Depois de concluir**, um worker roda o `ffprobe` direto sobre o arquivo no Silo,
+sem baixá-lo para a memória. Ele confirma a integridade, a presença de áudio e a
+duração real, e registra codecs e resolução. Arquivos corrompidos, sem áudio ou longos
+demais ficam como *Falhou*, com o motivo visível no detalhe da mídia, e o objeto é
+removido.
 
-```json
-{
-  "CORSRules": [
-    {
-      "AllowedOrigins": ["https://app.<dominio>", "http://localhost:8443"],
-      "AllowedMethods": ["PUT", "GET", "HEAD"],
-      "AllowedHeaders": ["*"],
-      "ExposeHeaders": ["ETag", "x-amz-request-id"],
-      "MaxAgeSeconds": 3600
-    }
-  ]
-}
-```
+## Cancelamento e envios abandonados
 
-### 4.3. Cancelamento e Limpeza (`abort`)
-- Se o usuário clicar em **"Cancelar upload"**, o frontend chama `POST /api/v1/media/{media_id}/uploads/abort`, que executa `AbortMultipartUpload` no Silo (liberando imediatamente o espaço em disco das partes já enviadas) e marca o registro como cancelado.
-- Caso o usuário feche o navegador e não retome o envio em **24 horas**, a regra de ciclo de vida do Silo e a tarefa agendada do Celery (`WK-11`) descartam automaticamente as partes incompletas.
+- **Cancelar** chama `POST /media/{id}/uploads/abort`, que aborta o upload no Silo —
+  liberando o espaço das partes já enviadas — e marca a mídia como cancelada.
+- **Envios abandonados** expiram em 24 horas. Uma tarefa agendada do Celery Beat
+  aborta os uploads expirados no Silo e limpa as sessões órfãs no banco.
+
+## CORS no Silo
+
+O navegador envia as partes direto ao Silo e precisa ler o cabeçalho `ETag` de cada
+resposta para concluir o upload. Por isso a API S3 do Silo aceita requisições de outra
+origem.
+
+> [!WARNING]
+> Hoje o Silo libera **qualquer origem** (`MINIO_API_CORS_ALLOW_ORIGIN=*`, em
+> [`infra/databases/modules/silo`](../../../infra/databases/modules/silo/main.tf)). O
+> acesso continua protegido pelas URLs assinadas, mas restringir às origens da
+> aplicação (o domínio da web e `http://localhost:8443`) reduz a superfície de ataque.
+
+## Referências
+
+- Requisitos e regras: RF-05, RF-06, RN-05, RNF-03
+- Issues: WK-02, WK-11, BE-28, INF-06
