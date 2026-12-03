@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
+from google.genai.errors import APIError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -16,6 +20,7 @@ from docflow.domain.document_generation import (
     GeneratedFieldValue,
 )
 from docflow.domain.jobs import JobState, JobType
+from docflow.domain.llm import LLMProviderUnavailableError
 from docflow.infra.database.models import (
     AuditLogModel,
     DocumentModel,
@@ -32,6 +37,7 @@ from docflow.infra.database.models import (
 from docflow.infra.database.session import create_session_factory
 from docflow.infra.llm import FakeLLMProvider
 from docflow.main import create_app
+from docflow.tasks.jobs import MAX_DOCUMENT_GENERATION_RETRIES
 
 
 def _environment(
@@ -343,3 +349,53 @@ def test_document_generation_job_creates_draft_and_completes_pending_fields(
         )
         assert len(versions) == 2
         assert versions[0].extracted_fields["responsavel"]["status"] == "PENDING"
+
+
+def test_document_generation_worker_logs_gemini_error(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import docflow.tasks.jobs as jobs_task
+
+    def fail_generation(coroutine) -> None:
+        coroutine.close()
+        try:
+            raise APIError(
+                400,
+                {"error": {"message": "Schema inválido", "status": "INVALID_ARGUMENT"}},
+            )
+        except APIError as error:
+            raise LLMProviderUnavailableError(
+                "O Gemini não conseguiu concluir a solicitação"
+            ) from error
+
+    monkeypatch.setattr(
+        jobs_task,
+        "_load_document_generation_input",
+        lambda *args: SimpleNamespace(category="ATA", generation_requests=None),
+    )
+    monkeypatch.setattr(jobs_task, "_update_progress", lambda *args: None)
+    monkeypatch.setattr(jobs_task, "create_llm_provider", lambda _: object())
+    monkeypatch.setattr(jobs_task, "_run_async", fail_generation)
+    monkeypatch.setattr(jobs_task, "_is_job_canceled", lambda *args: False)
+    monkeypatch.setattr(
+        jobs_task,
+        "_fail_document_generation",
+        lambda *args: {"status": "failed"},
+    )
+    task = SimpleNamespace(request=SimpleNamespace(retries=MAX_DOCUMENT_GENERATION_RETRIES))
+
+    with caplog.at_level(logging.ERROR, logger="docflow.jobs"):
+        result = jobs_task._run_document_generation_job(
+            task,
+            Settings(),
+            lambda: None,
+            "job-id",
+            "institution-id",
+            {},
+        )
+
+    assert result["status"] == "failed"
+    assert "job_id=job-id" in caplog.text
+    assert "400 INVALID_ARGUMENT" in caplog.text
+    assert "Schema inválido" in caplog.text

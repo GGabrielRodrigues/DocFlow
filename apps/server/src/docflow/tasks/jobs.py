@@ -849,6 +849,11 @@ def _run_document_generation_job(
     except Exception as exc:
         if _is_job_canceled(session_factory, job_id, institution_id):
             return {"job_id": job_id, "status": "canceled"}
+        logger.exception(
+            "Falha ao gerar documento (job_id=%s, tentativa=%s)",
+            job_id,
+            retry_number + 1,
+        )
         if retry_number >= MAX_DOCUMENT_GENERATION_RETRIES:
             return _fail_document_generation(
                 session_factory,
