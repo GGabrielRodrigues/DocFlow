@@ -1,43 +1,96 @@
-# Arquitetura do Frontend (`apps/web/docs/arquitetura-frontend.md`)
+# Arquitetura do frontend
 
-Este documento descreve a organização interna, padrões de estado, roteamento e diretrizes de integração do frontend do **DocFlow** (`apps/web`).
+Como a aplicação web do DocFlow (`apps/web`) está organizada: as bibliotecas que usa,
+a divisão do código em módulos, a conversa com a API e as regras de segurança. Leia
+antes de criar uma tela nova ou mudar a integração com o backend.
 
----
+## Stack
 
-## 1. Stack Principal
+| Peça | Escolha |
+| :--- | :--- |
+| Interface | React 19 com TypeScript |
+| Build e servidor de desenvolvimento | Vite, na porta `8443` |
+| Estilo | Tailwind CSS v4, com tokens globais em `src/index.css` |
+| Testes | Vitest e Testing Library; Playwright nos testes de ponta a ponta |
+| Lint e formatação | oxlint e oxfmt |
 
-- **React 19 + TypeScript 5.7**
-- **Vite 8** (bundler e dev server na porta padrão `8443`)
-- **Tailwind CSS v4** (`@tailwindcss/vite`)
-- **React Router** (roteamento protegido por perfil `ADMIN` / `EMPLOYEE`)
-- **TanStack Query** (cache e sincronização com a API REST em `apps/server`)
-- **Cliente HTTP tipado** gerado a partir de [`contracts/openapi.json`](../../../contracts/README.md)
+As únicas dependências de execução são `react` e `react-dom`. Roteamento, cache de
+dados e cliente HTTP são implementações pequenas do próprio projeto, em `src/lib`:
 
----
+| Arquivo | Papel |
+| :--- | :--- |
+| `router.tsx` | Roteamento da SPA e proteção de rotas por perfil |
+| `query.tsx` | Cache de requisições com `useQuery` e `useMutation`, no estilo do TanStack Query |
+| `http-client.ts` | Requisições à API e erros no formato Problem Details (RFC 9457) |
+| `api-schema.gen.ts` | Tipos e chamadas da API, gerados do contrato OpenAPI |
+| `api-session.ts` | Tokens de acesso e renovação da sessão |
+| `env.ts` | Leitura e validação das variáveis `VITE_*` |
 
-## 2. Organização Modular por Funcionalidade (`src/`)
+## Organização do código
 
-Na evolução do protótipo (`FE-01`), o código em `apps/web/src/` organiza-se por módulos de domínio de interface:
+O código fica em `src/`, dividido por área da interface:
 
 ```text
-apps/web/src/
-├── app/                # Shell da aplicação, provedores globais e configuração de rotas
+src/
+├── app/            Shell da aplicação: layout, navegação e montagem das páginas
 ├── modules/
-│   ├── auth/           # Login, cadastro de instituição + 1º admin e recuperação de senha
-│   ├── media/          # Upload multipart de até 10 GB (partes de 50 MB), biblioteca e compressão
-│   ├── transcripts/    # Player de vídeo/áudio sincronizado com editor de trechos e falantes
-│   ├── templates/      # Catálogo e editor de modelos de documentos institucionais
-│   ├── documents/      # Assistente de geração por IA, preenchimento de pendentes, revisão e aprovação
-│   └── admin/          # Dashboard, gestão de usuários, configurações/cotas e trilha de auditoria
-├── components/         # Design System compartilhado (botões, modais, tabelas, toasts, formulários)
-└── lib/                # Cliente HTTP tipado (OpenAPI), tratamento de erros RFC 9457 e utilitários
+│   ├── auth/         Login, cadastro de instituição e recuperação de senha
+│   ├── media/        Envio de mídias, biblioteca e compressão de vídeo
+│   ├── transcripts/  Player sincronizado com o editor de trechos e falantes
+│   ├── templates/    Catálogo e editor de modelos de documento
+│   ├── documents/    Geração por IA, revisão de campos, validação e exportação
+│   └── admin/        Painel, usuários, instituição, auditoria e privacidade
+├── components/     Componentes compartilhados (botões, campos, ícones)
+└── lib/            Infraestrutura da aplicação (tabela acima)
 ```
 
----
+Cada módulo concentra suas telas e o acesso à API daquela área — `media-api.ts`,
+`documents-api.ts` e assim por diante.
 
-## 3. Regras de Segurança e Integração no Frontend
+## Dados reais ou simulados
 
-1. **Zero Segredos no Cliente:** Variáveis `VITE_*` contêm apenas configurações públicas (como `VITE_API_BASE_URL`). Chaves de IA ou credenciais de storage jamais existem no frontend.
-2. **Sem Senhas no `localStorage`:** Ao integrar com `apps/server`, nenhuma senha ou dado sensível é salvo em armazenamento local do navegador.
-3. **Upload Multipart Direto para o Silo (`s3.<dominio>`):** O módulo `media` fatia o arquivo em blocos de **50 MB** e faz `PUT` diretamente nas URLs pré-assinadas do Silo com até **3 envios paralelos** e suporte a retomada.
-4. **Acessibilidade e Usabilidade (`RNF-10`, `RNF-11`):** Interface 100% em `pt-BR`, responsiva e aderente à WCAG 2.1 AA (navegação por teclado, contraste e atributos ARIA).
+A aplicação roda contra a API de verdade ou contra dados simulados no navegador, o que
+permite demonstrar e testar as telas sem backend. Em desenvolvimento, a variável
+`VITE_DATA_SOURCE` escolhe o modo (`api` ou `mock`); sem ela, usa a API. Os testes usam
+os dados simulados por padrão, e o build de produção sempre usa a API, mesmo que a
+variável esteja definida.
+
+Por isso várias telas têm duas versões: a que fala com a API (`ApiDocumentsPage.tsx`)
+e a de demonstração (`DocumentsPage.tsx`), que compartilham os componentes de
+apresentação.
+
+## Integração com a API
+
+- **Cliente tipado.** `npm run generate:api` lê o
+  [`contracts/openapi.json`](../../../contracts/openapi.json) e gera
+  `src/lib/api-schema.gen.ts`. O CI roda `npm run generate:api:check` e falha se o
+  arquivo gerado estiver desatualizado — uma mudança na API aparece como erro de tipo
+  no frontend, não como bug em produção.
+- **Jobs demorados** (transcrição, geração, exportação) são acompanhados por polling.
+  O módulo de mídia também sabe usar Server-Sent Events, desligado por padrão.
+- **Envio de mídias** vai direto do navegador para o armazenamento: o arquivo é
+  dividido em partes de 50 MB, enviadas com até 3 em paralelo para URLs assinadas pela
+  API, com retomada se a conexão cair. Os detalhes estão em
+  [Upload de mídias grandes](../../server/docs/upload-multipart.md).
+
+## Segurança
+
+- **Nenhum segredo no navegador.** Variáveis `VITE_*` vão para o código publicado e só
+  podem conter configuração pública, como `VITE_API_BASE_URL`. Chaves de IA e
+  credenciais de armazenamento existem apenas no backend.
+- **Sessão.** O token de acesso fica só em memória. O token de renovação fica em
+  memória e no `sessionStorage`, para sobreviver a um F5 — fechar a aba encerra a
+  sessão. Nada vai para o `localStorage`.
+- **Senhas** nunca são guardadas no estado da aplicação nem no navegador.
+
+## Acessibilidade
+
+A interface é toda em português e segue a WCAG 2.1 nível AA: navegação por teclado,
+contraste adequado e atributos ARIA nos componentes interativos. Os testes de
+componentes consultam a tela por papel e rótulo acessível (`getByRole`,
+`getByLabelText`), o que ajuda a manter esses atributos corretos.
+
+## Referências
+
+- Requisitos: RNF-10, RNF-11
+- Issues: FE-01, FE-03, FE-18

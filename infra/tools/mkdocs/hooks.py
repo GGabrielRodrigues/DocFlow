@@ -48,7 +48,12 @@ EXCLUDED = (
 )
 
 EDITORIAL_DIR = "pages"
-_MARKDOWN_LINK = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)(\s+\"[^\"]*\")?\)")
+# Blocos de código e código inline vêm primeiro na alternância: são preservados como
+# estão, para não reescrever exemplos de link dentro de código.
+_CODE_OR_LINK = re.compile(
+    r"(?P<code>```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)"
+    r"|(?<!!)\[(?P<text>[^\]]*)\]\((?P<target>[^)\s]+)(?P<title>\s+\"[^\"]*\")?\)"
+)
 
 
 def _config_dir(config: Any) -> Path:
@@ -127,7 +132,10 @@ def on_page_markdown(markdown: str, page: Any, config: Any, files: Any) -> str:
     page.edit_url = f"{repo_url}/edit/main/{_repo_path(src_uri, editorial)}"
 
     def rewrite(match: re.Match[str]) -> str:
-        text, target, title = match.group(1), match.group(2), match.group(3) or ""
+        if match.group("code"):
+            return match.group(0)
+        text, target = match.group("text"), match.group("target")
+        title = match.group("title") or ""
         if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.IGNORECASE) or target.startswith(
             ("#", "/")
         ):
@@ -149,4 +157,4 @@ def on_page_markdown(markdown: str, page: Any, config: Any, files: Any) -> str:
             return f"[{text}]({relative}{suffix}{title})"
         return f"[{text}]({repo_url}/blob/main/{resolved}{suffix}{title})"
 
-    return _MARKDOWN_LINK.sub(rewrite, markdown)
+    return _CODE_OR_LINK.sub(rewrite, markdown)
