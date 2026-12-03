@@ -20,12 +20,14 @@ import { DocumentsPage } from "./DocumentsPage"
 import { exportDocumentViaApi, findPendingFieldLabels } from "./document-export"
 import {
   type DocumentExportFormat,
+  NOTIFICATION_FAILED_WARNING,
   describeDocumentApiError,
   diffApiDocumentVersions,
   documentQueryKeys,
   fetchApiDocument,
   fetchApiDocumentVersions,
   fetchApiDocuments,
+  isSavedButNotificationFailed,
   mapApiDocumentStatus,
   regenerateApiDocumentSection,
   restoreApiDocumentVersion,
@@ -288,6 +290,19 @@ export function ApiDocumentsPage({
             })
             onNotify("Documento enviado para validação.")
           } catch (error) {
+            // Ressincroniza a versão: sem isso, toda nova tentativa recebe 409.
+            await refreshDocumentAndVersions(selectedDetail.id).catch(
+              () => undefined,
+            )
+            if (isSavedButNotificationFailed(error)) {
+              void queryClient.invalidateQueries({
+                queryKey: documentQueryKeys.pendingValidation(currentUser.id),
+              })
+              onNotify(
+                `Documento enviado para validação. ${NOTIFICATION_FAILED_WARNING}`,
+              )
+              return
+            }
             throw new Error(describeDocumentApiError(error))
           }
         }}

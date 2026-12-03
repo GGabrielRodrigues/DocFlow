@@ -162,12 +162,12 @@ export function ApiDocumentWizardPage({
     submitForValidation: async (documentId, expectedVersionNumber) => {
       await submitApiDocumentForValidation(documentId, expectedVersionNumber)
     },
-    onCompletedNavigation: (status: DocumentStatus) => {
-      onNotify(
+    onCompletedNavigation: (status: DocumentStatus, warning?: string) => {
+      const message =
         status === "Em validação"
           ? "Documento enviado para validação."
-          : "Rascunho salvo com sucesso.",
-      )
+          : "Rascunho salvo com sucesso."
+      onNotify(warning ? `${message} ${warning}` : message)
       onNavigate("documents")
     },
     pollIntervalMs,

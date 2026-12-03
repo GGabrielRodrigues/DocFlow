@@ -18,6 +18,7 @@ from docflow.api.routers.documents import (
 from docflow.application.email_service import EmailNotificationService
 from docflow.core.config import Settings
 from docflow.domain.documents import DocumentStatus
+from docflow.domain.ports.email import EmailConnectionError, EmailDeliveryError
 from docflow.infra.database.models import (
     AuditLogModel,
     DocumentModel,
@@ -760,8 +761,17 @@ def test_approval_is_blocked_while_required_fields_are_pending(
     assert client.get(f"/api/v1/documents/{document_id}").json()["status"] == "IN_VALIDATION"
 
 
+@pytest.mark.parametrize(
+    "email_error",
+    [
+        EmailDeliveryError("Falha simulada no envio de e-mail."),
+        # Produção sem SMTP configurado: antes escapava do tratamento e virava 500.
+        EmailConnectionError("Falha de conexão SMTP (localhost:1025)"),
+    ],
+)
 def test_submission_surfaces_email_failure_without_rolling_back_status(
     tmp_path: Path,
+    email_error: Exception,
 ) -> None:
     client, _, factory, institution_id, _ = _client(tmp_path)
     reviewer = UserModel(
@@ -776,7 +786,7 @@ def test_submission_surfaces_email_failure_without_rolling_back_status(
     with factory() as db:
         db.add(reviewer)
         db.commit()
-    failing_sender = FakeEmailSender(should_fail=True)
+    failing_sender = FakeEmailSender(should_fail=True, failure_error=email_error)
     client.app.dependency_overrides[get_document_email_service] = lambda: EmailNotificationService(
         failing_sender
     )

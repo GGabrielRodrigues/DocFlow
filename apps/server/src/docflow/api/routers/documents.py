@@ -45,7 +45,7 @@ from docflow.domain.llm import (
     LLMProviderResponseError,
     LLMProviderUnavailableError,
 )
-from docflow.domain.ports.email import EmailDeliveryError
+from docflow.domain.ports.email import EmailError
 from docflow.domain.ports.llm import LLMProvider
 from docflow.domain.templates import TemplateValidationError, validate_field_value
 from docflow.domain.usage import UsageMetric
@@ -637,7 +637,7 @@ def create_documents_router(
                 document_url=(f"{settings.web_base_url.rstrip('/')}/documents/{document.id}"),
                 justification=justification,
             )
-        except EmailDeliveryError as error:
+        except EmailError as error:
             raise notify_email_delivery_failure() from error
 
     @router.post(
@@ -1031,7 +1031,7 @@ def create_documents_router(
                         validation_url=validation_url,
                         document_id=document.id,
                     )
-            except EmailDeliveryError as error:
+            except EmailError as error:
                 raise notify_email_delivery_failure() from error
             return detail_response(db, document)
 
