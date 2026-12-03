@@ -2,6 +2,7 @@ import type {
   AIProcessingConsentResponse,
   AIProcessingConsentUpdate,
   AuditLogItemResponse,
+  CompleteDocumentFieldRequest,
   CompleteUploadRequest,
   CompressionRequest,
   CreateJobRequest,
@@ -10,6 +11,12 @@ import type {
   DashboardSummaryResponse,
   DocumentApprovalPolicyResponse,
   DocumentApprovalPolicyUpdate,
+  DocumentCreateRequest,
+  DocumentDetail,
+  DocumentGenerationRequest,
+  DocumentListResponse,
+  DocumentPatchRequest,
+  DocumentStateChangeRequest,
   ForgotPasswordRequest,
   InstitutionDetailResponse,
   InstitutionProfileUpdate,
@@ -205,6 +212,10 @@ export type SearchQuery = NonNullable<
 
 export type UserListQuery = NonNullable<
   operations["list_users_api_v1_users_get"]["parameters"]["query"]
+>
+
+export type DocumentListQuery = NonNullable<
+  operations["list_documents_api_v1_documents_get"]["parameters"]["query"]
 >
 
 /**
@@ -507,6 +518,51 @@ export const docflowTypedApi = {
     ): Promise<UserResponse> =>
       openapiRequest("/api/v1/users/{user_id}", "patch", {
         pathParams: { user_id: userId },
+        body,
+      }),
+  },
+  documents: {
+    listDocuments: (query?: DocumentListQuery): Promise<DocumentListResponse> =>
+      openapiRequest("/api/v1/documents", "get", { query }),
+    createDocument: (body: DocumentCreateRequest): Promise<DocumentDetail> =>
+      openapiRequest("/api/v1/documents", "post", { body }),
+    generateDocument: (
+      body: DocumentGenerationRequest,
+      idempotencyKey?: string,
+    ): Promise<JobResponse> =>
+      openapiRequest("/api/v1/documents/generate", "post", {
+        body,
+        headers: idempotencyKey
+          ? { "Idempotency-Key": idempotencyKey }
+          : undefined,
+      }),
+    getDocument: (documentId: string): Promise<DocumentDetail> =>
+      openapiRequest("/api/v1/documents/{document_id}", "get", {
+        pathParams: { document_id: documentId },
+      }),
+    updateDocument: (
+      documentId: string,
+      body: DocumentPatchRequest,
+    ): Promise<DocumentDetail> =>
+      openapiRequest("/api/v1/documents/{document_id}", "patch", {
+        pathParams: { document_id: documentId },
+        body,
+      }),
+    completeField: (
+      documentId: string,
+      fieldKey: string,
+      body: CompleteDocumentFieldRequest,
+    ): Promise<DocumentDetail> =>
+      openapiRequest("/api/v1/documents/{document_id}/fields/{field_key}", "patch", {
+        pathParams: { document_id: documentId, field_key: fieldKey },
+        body,
+      }),
+    submitForValidation: (
+      documentId: string,
+      body: DocumentStateChangeRequest,
+    ): Promise<DocumentDetail> =>
+      openapiRequest("/api/v1/documents/{document_id}/submit-validation", "post", {
+        pathParams: { document_id: documentId },
         body,
       }),
   },

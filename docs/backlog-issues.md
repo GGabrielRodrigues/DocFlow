@@ -571,9 +571,9 @@ Cobre RF-15, RF-16. Depende de BE-13.
 
 ### FE-12 · Assistente de geração de documento `[M3][frontend][feature][L]`
 Cobre RF-18, RF-19, RF-20. Depende de BE-14.
-- [ ] Passos: escolher modelo → escolher transcrição(ões) → informações extras → gerar
-- [ ] Tela de revisão de campos com valor, evidência clicável (leva ao trecho da transcrição) e confiança
-- [ ] Destaque dos campos pendentes/ambíguos e formulário para completar
+- [x] Passos: escolher modelo → escolher transcrição(ões) → informações extras → gerar
+- [x] Tela de revisão de campos com valor, evidência clicável (leva ao trecho da transcrição) e confiança
+- [x] Destaque dos campos pendentes/ambíguos e formulário para completar
 
 ### FE-13 · Editor de documento, versões e revisão automática `[M3][frontend][feature][L]`
 Cobre RF-21, RF-22, RF-26. Depende de BE-15, BE-17.

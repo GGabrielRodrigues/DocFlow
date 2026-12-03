@@ -43,6 +43,7 @@ import { ApiInstitutionPage, ApiUsersPage } from "@/modules/admin/ApiAdminPages"
 import { InstitutionPage } from "@/modules/admin/InstitutionPage"
 import { UsersPage } from "@/modules/admin/UsersPage"
 import { AuthFlow, type LoginAttemptOutcome } from "@/modules/auth/AuthFlow"
+import { ApiDocumentWizardPage } from "@/modules/documents/ApiDocumentWizardPage"
 import { DocumentFormPage } from "@/modules/documents/DocumentFormPage"
 import { DocumentsPage } from "@/modules/documents/DocumentsPage"
 import { ValidationsPage } from "@/modules/documents/ValidationsPage"
@@ -1050,13 +1051,32 @@ export function AppShell() {
             <Route
               path="/documents/new"
               element={
-                <DocumentFormPage
-                  templates={scopedTemplates.filter(
-                    (tpl) => (tpl.status ?? "Ativo") === "Ativo",
-                  )}
-                  user={currentUser}
-                  save={(doc) => createDocumentMutation.mutate(doc)}
-                />
+                API_MODE ? (
+                  <ApiDocumentWizardPage
+                    templates={scopedTemplates.filter(
+                      (tpl) => (tpl.status ?? "Ativo") === "Ativo",
+                    )}
+                    user={currentUser}
+                    onNavigate={navigateToPage}
+                    onOpenTranscript={(transcriptId) => {
+                      setTranscriptsNavigationIntent({
+                        openTranscriptId: transcriptId,
+                      })
+                      navigate("/transcripts")
+                    }}
+                    onNotify={notify}
+                  />
+                ) : (
+                  <DocumentFormPage
+                    templates={scopedTemplates.filter(
+                      (tpl) => (tpl.status ?? "Ativo") === "Ativo",
+                    )}
+                    transcripts={scopedTranscripts}
+                    user={currentUser}
+                    save={(doc) => createDocumentMutation.mutate(doc)}
+                    onNavigate={navigateToPage}
+                  />
+                )
               }
             />
             <Route

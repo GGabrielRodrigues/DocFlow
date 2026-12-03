@@ -66,6 +66,32 @@ export type User = {
   status: 'Ativo' | 'Inativo'
 }
 
+export type ExtractedFieldStatus = 'Preenchido' | 'Pendente' | 'Ambíguo'
+
+export interface FieldEvidence {
+  transcriptId: string
+  transcriptTitle: string
+  segmentId: string
+  speaker: string
+  startTime: string
+  endTime: string
+  excerpt: string
+}
+
+export interface ExtractedField {
+  key: string
+  label: string
+  format: TemplateFieldFormat
+  required: boolean
+  value: string
+  status: ExtractedFieldStatus
+  confidence: number | null
+  evidences?: FieldEvidence[]
+  evidence?: FieldEvidence
+  missingNote?: string
+  ambiguityNote?: string
+}
+
 export type DocumentItem = {
   id: string
   institutionId: string
@@ -75,6 +101,10 @@ export type DocumentItem = {
   status: DocumentStatus
   authorId: string
   updatedAt: string
+  templateId?: string
+  templateVersion?: number
+  sourceTranscriptIds?: string[]
+  extractedFields?: ExtractedField[]
 }
 
 export type TemplateFieldFormat = 'Texto' | 'Data' | 'Lista' | 'Número' | 'Moeda'
