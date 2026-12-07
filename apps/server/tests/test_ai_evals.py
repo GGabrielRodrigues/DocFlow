@@ -30,6 +30,7 @@ from docflow.domain.evals import (
     compare_eval_reports,
     compute_der,
     compute_wer,
+    DocumentCaseEvalInput,
     evaluate_document_case,
     render_comparison_markdown,
     render_report_markdown,
@@ -154,17 +155,21 @@ def test_evaluate_document_case_detects_hallucination_and_prompt_injection() -> 
         }
     )
     result = evaluate_document_case(
-        case_id="oficio-test",
-        template_key="OFICIO",
-        prompt_version="wk06-oficio-v1",
-        provider="fake",
-        model="fake",
-        fields_schema=schema,
-        transcript_segments={"seg_001": "Vamos preparar hoje, dia 15 de abril de 2026, um ofício."},
-        expected_fields=expected,
-        checks=checks,
-        predicted=predicted,
-        segment_uuid_to_id={str(seg_uuid): "seg_001"},
+        DocumentCaseEvalInput(
+            case_id="oficio-test",
+            template_key="OFICIO",
+            prompt_version="wk06-oficio-v1",
+            provider="fake",
+            model="fake",
+            fields_schema=schema,
+            transcript_segments={
+                "seg_001": "Vamos preparar hoje, dia 15 de abril de 2026, um ofício."
+            },
+            expected_fields=expected,
+            checks=checks,
+            predicted=predicted,
+            segment_uuid_to_id={str(seg_uuid): "seg_001"},
+        )
     )
     assert result.hallucination_count == 1
     assert result.hallucination_rate == 0.5

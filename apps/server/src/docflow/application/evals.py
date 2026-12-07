@@ -24,6 +24,7 @@ from docflow.domain.evals import (
     TranscriptionCaseEvalResult,
     compute_der,
     compute_wer,
+    DocumentCaseEvalInput,
     evaluate_document_case,
     summarize_document_evals,
     summarize_transcription_evals,
@@ -302,20 +303,22 @@ async def run_eval_suite(
 
         doc_results.append(
             evaluate_document_case(
-                case_id=case.case_id,
-                template_key=case.template_key,
-                prompt_version=prompt_version,
-                provider=gen_result.provider,
-                model=gen_result.model,
-                fields_schema=case.fields_schema,
-                transcript_segments=seg_texts,
-                expected_fields=case.expected_extracted_fields,
-                checks=case.evaluation_checks,
-                predicted=gen_result.value,
-                segment_uuid_to_id=seg_uuid_to_id,
-                input_tokens=gen_result.input_tokens,
-                output_tokens=gen_result.output_tokens,
-                attempts=gen_result.attempts,
+                DocumentCaseEvalInput(
+                    case_id=case.case_id,
+                    template_key=case.template_key,
+                    prompt_version=prompt_version,
+                    provider=gen_result.provider,
+                    model=gen_result.model,
+                    fields_schema=case.fields_schema,
+                    transcript_segments=seg_texts,
+                    expected_fields=case.expected_extracted_fields,
+                    checks=case.evaluation_checks,
+                    predicted=gen_result.value,
+                    segment_uuid_to_id=seg_uuid_to_id,
+                    input_tokens=gen_result.input_tokens,
+                    output_tokens=gen_result.output_tokens,
+                    attempts=gen_result.attempts,
+                )
             )
         )
 

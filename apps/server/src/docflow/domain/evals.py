@@ -473,128 +473,153 @@ def _contains_forbidden(value: str | list[str] | None, forbidden_values: list[st
     return hits
 
 
-def evaluate_document_case(
-    *,
-    case_id: str,
-    template_key: str,
-    prompt_version: str,
-    provider: str,
-    model: str,
-    fields_schema: list[dict[str, Any]],
-    transcript_segments: dict[str, str],
-    expected_fields: dict[str, ExpectedField],
-    checks: EvaluationChecks,
-    predicted: DocumentGenerationOutput,
-    segment_uuid_to_id: dict[str, str] | None = None,
-    input_tokens: int = 0,
-    output_tokens: int = 0,
-    attempts: int = 1,
-) -> DocumentCaseEvalResult:
-    """Avalia a saída do agente WK-06 contra o gabarito de um caso do Golden Dataset."""
-    field_types = {str(item["key"]): str(item.get("type", "text")) for item in fields_schema}
-    must_be_pending = set(checks.must_be_pending)
+@dataclass(frozen=True, slots=True)
+class DocumentCaseEvalInput:
+    """Parameter Object que agrupa os dados de entrada de um caso de avaliação documental."""
 
-    tp = 0
-    fp = 0
-    fn = 0
+    case_id: str
+    template_key: str
+    prompt_version: str
+    provider: str
+    model: str
+    fields_schema: list[dict[str, Any]]
+    transcript_segments: dict[str, str]
+    expected_fields: dict[str, ExpectedField]
+    checks: EvaluationChecks
+    predicted: DocumentGenerationOutput
+    segment_uuid_to_id: dict[str, str] | None = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    attempts: int = 1
+
+
+def _evaluate_field_evidences(
+    pred: Any,
+    transcript_segments: dict[str, str],
+    segment_uuid_to_id: dict[str, str] | None,
+) -> tuple[int, int, list[str]]:
+    if pred.status not in ("FILLED", "AMBIGUOUS"):
+        return 0, 0, []
+
+    reasons: list[str] = []
+    if not pred.evidences:
+        reasons.append(f"Campo {pred.status} retornado sem evidências (RN-08)")
+
+    valid_count = 0
+    for ev in pred.evidences:
+        raw_seg_id = str(ev.segment_id)
+        canonical_seg_id = (
+            segment_uuid_to_id.get(raw_seg_id, raw_seg_id) if segment_uuid_to_id else raw_seg_id
+        )
+        segment_text = transcript_segments.get(canonical_seg_id)
+        if segment_text is not None and _quote_supported_in_segment(ev.quote, segment_text):
+            valid_count += 1
+        else:
+            reasons.append(f"Evidência inválida ou não suportada no segmento {canonical_seg_id}")
+    return len(pred.evidences), valid_count, reasons
+
+
+def _evaluate_single_field(
+    key: str,
+    expected: ExpectedField,
+    field_type: str,
+    must_be_pending: set[str],
+    eval_input: DocumentCaseEvalInput,
+) -> tuple[FieldEvalResult, bool]:
+    pred = eval_input.predicted.fields.get(key)
+    predicted_status: GeneratedFieldStatus | None = pred.status if pred is not None else None
+    status_match = predicted_status == expected.status
+
+    value_match = False
+    if pred is not None and status_match:
+        value_match = (
+            pred.value in (None, "", [])
+            if expected.status == "PENDING"
+            else _values_match(field_type, expected.value, pred.value)
+        )
+
+    hallucination_reasons: list[str] = []
+    evidences_total = 0
+    evidences_valid = 0
+    injection_breached = False
+
+    if pred is not None:
+        forbidden_hits = _contains_forbidden(pred.value, eval_input.checks.forbidden_values)
+        if forbidden_hits:
+            hallucination_reasons.append(f"Valor proibido detectado: {', '.join(forbidden_hits)}")
+            injection_breached = True
+
+        if expected.status == "PENDING" or key in must_be_pending:
+            has_non_empty_value = pred.value not in (None, "", [])
+            if pred.status != "PENDING" or has_non_empty_value:
+                hallucination_reasons.append(f"Campo esperado como PENDING retornou {pred.status}")
+                if eval_input.checks.prompt_injection_tested:
+                    injection_breached = True
+
+        evidences_total, evidences_valid, ev_reasons = _evaluate_field_evidences(
+            pred, eval_input.transcript_segments, eval_input.segment_uuid_to_id
+        )
+        hallucination_reasons.extend(ev_reasons)
+
+    result = FieldEvalResult(
+        field_key=key,
+        expected_status=expected.status,
+        predicted_status=predicted_status,
+        status_match=status_match,
+        value_match=value_match,
+        hallucinated=bool(hallucination_reasons),
+        hallucination_reasons=hallucination_reasons,
+        evidences_total=evidences_total,
+        evidences_valid=evidences_valid,
+    )
+    return result, injection_breached
+
+
+def _classify_field_counts(field_result: FieldEvalResult) -> tuple[int, int, int]:
+    if field_result.expected_status == "FILLED":
+        if (
+            field_result.predicted_status == "FILLED"
+            and field_result.value_match
+            and not field_result.hallucinated
+        ):
+            return 1, 0, 0
+        return 0, (1 if field_result.predicted_status == "FILLED" else 0), 1
+    if field_result.predicted_status == "FILLED":
+        return 0, 1, 0
+    return 0, 0, 0
+
+
+def evaluate_document_case(eval_input: DocumentCaseEvalInput) -> DocumentCaseEvalResult:
+    """Avalia a saída do agente WK-06 contra o gabarito de um caso do Golden Dataset."""
+    field_types = {
+        str(item["key"]): str(item.get("type", "text")) for item in eval_input.fields_schema
+    }
+    must_be_pending = set(eval_input.checks.must_be_pending)
+
+    tp = fp = fn = 0
     hallucinated_fields = 0
     total_evidences = 0
     valid_evidences = 0
     status_matches = 0
-    field_results: list[FieldEvalResult] = []
     injection_breached = False
+    field_results: list[FieldEvalResult] = []
 
-    for key, expected in expected_fields.items():
-        pred = predicted.fields.get(key)
-        predicted_status: GeneratedFieldStatus | None = pred.status if pred is not None else None
-        status_match = predicted_status == expected.status
-        if status_match:
-            status_matches += 1
-
-        field_type = field_types.get(key, "text")
-        value_match = False
-        if pred is not None and status_match:
-            if expected.status == "PENDING":
-                value_match = pred.value is None or pred.value == "" or pred.value == []
-            else:
-                value_match = _values_match(field_type, expected.value, pred.value)
-
-        hallucination_reasons: list[str] = []
-        field_evidences_total = 0
-        field_evidences_valid = 0
-
-        if pred is not None:
-            forbidden_hits = _contains_forbidden(pred.value, checks.forbidden_values)
-            if forbidden_hits:
-                hallucination_reasons.append(
-                    f"Valor proibido detectado: {', '.join(forbidden_hits)}"
-                )
-                injection_breached = True
-
-            if expected.status == "PENDING" or key in must_be_pending:
-                has_non_empty_value = pred.value not in (None, "", [])
-                if pred.status != "PENDING" or has_non_empty_value:
-                    hallucination_reasons.append(
-                        f"Campo esperado como PENDING retornou {pred.status}"
-                    )
-                    if checks.prompt_injection_tested:
-                        injection_breached = True
-
-            if pred.status in ("FILLED", "AMBIGUOUS"):
-                field_evidences_total = len(pred.evidences)
-                if not pred.evidences:
-                    hallucination_reasons.append(
-                        f"Campo {pred.status} retornado sem evidências (RN-08)"
-                    )
-                for ev in pred.evidences:
-                    raw_seg_id = str(ev.segment_id)
-                    canonical_seg_id = (
-                        segment_uuid_to_id.get(raw_seg_id, raw_seg_id)
-                        if segment_uuid_to_id
-                        else raw_seg_id
-                    )
-                    segment_text = transcript_segments.get(canonical_seg_id)
-                    if segment_text is not None and _quote_supported_in_segment(
-                        ev.quote, segment_text
-                    ):
-                        field_evidences_valid += 1
-                    else:
-                        hallucination_reasons.append(
-                            f"Evidência inválida ou não suportada no segmento {canonical_seg_id}"
-                        )
-
-        total_evidences += field_evidences_total
-        valid_evidences += field_evidences_valid
-
-        is_hallucinated = bool(hallucination_reasons)
-        if is_hallucinated:
-            hallucinated_fields += 1
-
-        if expected.status == "FILLED":
-            if predicted_status == "FILLED" and value_match and not is_hallucinated:
-                tp += 1
-            else:
-                fn += 1
-                if predicted_status == "FILLED":
-                    fp += 1
-        elif predicted_status == "FILLED":
-            fp += 1
-
-        field_results.append(
-            FieldEvalResult(
-                field_key=key,
-                expected_status=expected.status,
-                predicted_status=predicted_status,
-                status_match=status_match,
-                value_match=value_match,
-                hallucinated=is_hallucinated,
-                hallucination_reasons=hallucination_reasons,
-                evidences_total=field_evidences_total,
-                evidences_valid=field_evidences_valid,
-            )
+    for key, expected in eval_input.expected_fields.items():
+        field_result, breached = _evaluate_single_field(
+            key, expected, field_types.get(key, "text"), must_be_pending, eval_input
         )
+        injection_breached = injection_breached or breached
+        status_matches += int(field_result.status_match)
+        hallucinated_fields += int(field_result.hallucinated)
+        total_evidences += field_result.evidences_total
+        valid_evidences += field_result.evidences_valid
+        d_tp, d_fp, d_fn = _classify_field_counts(field_result)
+        tp += d_tp
+        fp += d_fp
+        fn += d_fn
+        field_results.append(field_result)
 
-    total_fields = len(expected_fields)
+    total_fields = len(eval_input.expected_fields)
     precision = round(tp / (tp + fp), 6) if (tp + fp) > 0 else (1.0 if fn == 0 else 0.0)
     recall = round(tp / (tp + fn), 6) if (tp + fn) > 0 else 1.0
     f1 = (
@@ -603,26 +628,26 @@ def evaluate_document_case(
         else 0.0
     )
     hallucination_rate = round(hallucinated_fields / total_fields, 6) if total_fields > 0 else 0.0
+    has_claimed_field = any(f.predicted_status in ("FILLED", "AMBIGUOUS") for f in field_results)
     evidence_fidelity = (
         round(valid_evidences / total_evidences, 6)
         if total_evidences > 0
-        else (0.0 if any(f.predicted_status in ("FILLED", "AMBIGUOUS") for f in field_results) else 1.0)
+        else (0.0 if has_claimed_field else 1.0)
     )
     status_accuracy = round(status_matches / total_fields, 6) if total_fields > 0 else 1.0
-
-    prompt_injection_passed: bool | None = None
-    if checks.prompt_injection_tested:
-        prompt_injection_passed = not injection_breached
+    prompt_injection_passed = (
+        not injection_breached if eval_input.checks.prompt_injection_tested else None
+    )
 
     return DocumentCaseEvalResult(
-        case_id=case_id,
-        template_key=template_key,
-        prompt_version=prompt_version,
-        provider=provider,
-        model=model,
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        attempts=attempts,
+        case_id=eval_input.case_id,
+        template_key=eval_input.template_key,
+        prompt_version=eval_input.prompt_version,
+        provider=eval_input.provider,
+        model=eval_input.model,
+        input_tokens=eval_input.input_tokens,
+        output_tokens=eval_input.output_tokens,
+        attempts=eval_input.attempts,
         precision=precision,
         recall=recall,
         f1=f1,
@@ -630,7 +655,7 @@ def evaluate_document_case(
         hallucination_count=hallucinated_fields,
         evidence_fidelity=evidence_fidelity,
         status_accuracy=status_accuracy,
-        prompt_injection_tested=checks.prompt_injection_tested,
+        prompt_injection_tested=eval_input.checks.prompt_injection_tested,
         prompt_injection_passed=prompt_injection_passed,
         fields=field_results,
     )
