@@ -947,24 +947,19 @@ def _parse_export_request(payload: dict[str, Any], expected_bucket: str) -> _Exp
     filename = payload.get("filename")
     template_version_id = payload.get("template_version_id")
 
-    valid_format = export_format in {"DOCX", "PDF"}
-    valid_version = (
-        not isinstance(version_number, bool)
-        and isinstance(version_number, int)
-        and version_number >= 1
-    )
-    valid_storage = (
-        isinstance(storage_bucket, str)
-        and storage_bucket == expected_bucket
-        and isinstance(storage_key, str)
-    )
-    valid_filename = (
-        isinstance(filename, str)
-        and re.fullmatch(r"[A-Za-z0-9._-]{1,120}", filename) is not None
-    )
-    valid_template = template_version_id is None or isinstance(template_version_id, str)
-
-    if not (valid_format and valid_version and valid_storage and valid_filename and valid_template):
+    if not isinstance(export_format, str) or export_format not in {"DOCX", "PDF"}:
+        raise DocumentExportInputError("Os dados do job de exportação são inválidos")
+    if isinstance(version_number, bool) or not isinstance(version_number, int) or version_number < 1:
+        raise DocumentExportInputError("Os dados do job de exportação são inválidos")
+    if (
+        not isinstance(storage_bucket, str)
+        or storage_bucket != expected_bucket
+        or not isinstance(storage_key, str)
+    ):
+        raise DocumentExportInputError("Os dados do job de exportação são inválidos")
+    if not isinstance(filename, str) or re.fullmatch(r"[A-Za-z0-9._-]{1,120}", filename) is None:
+        raise DocumentExportInputError("Os dados do job de exportação são inválidos")
+    if template_version_id is not None and not isinstance(template_version_id, str):
         raise DocumentExportInputError("Os dados do job de exportação são inválidos")
 
     return _ExportRequest(
@@ -1134,17 +1129,22 @@ def _complete_export_job(
         return None, job
 
 
-def _build_storage(settings: Settings, error_cls: type[Exception], message: str) -> S3ObjectStorage:
+def _ensure_storage_configured(
+    settings: Settings, error_cls: type[Exception], message: str
+) -> None:
     if (
         not settings.storage_endpoint
         or not settings.storage_access_key
         or not settings.storage_secret_key
     ):
         raise error_cls(message)
+
+
+def _build_storage(settings: Settings) -> S3ObjectStorage:
     return S3ObjectStorage(
-        endpoint=settings.storage_endpoint,
-        access_key=settings.storage_access_key,
-        secret_key=settings.storage_secret_key,
+        endpoint=str(settings.storage_endpoint),
+        access_key=str(settings.storage_access_key),
+        secret_key=str(settings.storage_secret_key),
         region=settings.storage_region,
     )
 
@@ -1166,11 +1166,12 @@ def _run_document_export_job(
         if early_response is not None or context is None:
             return early_response or {"job_id": job_id, "status": "not_found"}
 
-        storage = _build_storage(
+        _ensure_storage_configured(
             settings, DocumentExportInputError, "Storage S3 não configurado para exportação"
         )
         if progress_result := _update_progress(self, session_factory, job_id, institution_id, 10):
             return {"job_id": job_id, "status": progress_result}
+        storage = _build_storage(settings)
 
         rendered_content = render_document_export(
             title=context.title,
@@ -1346,13 +1347,15 @@ def _run_transcription_job(
 ) -> dict[str, Any]:
     retry_number = int(getattr(self.request, "retries", 0))
     try:
-        storage = _build_storage(
+        _ensure_storage_configured(
             settings, TranscriptionInputError, "Storage S3 não configurado para transcrição"
         )
         bucket, key = _load_transcription_media(session_factory, institution_id, media_id)
 
         if progress_result := _update_progress(self, session_factory, job_id, institution_id, 5):
             return {"job_id": job_id, "status": progress_result}
+
+        storage = _build_storage(settings)
 
         media_url = storage.presign_object(
             bucket=bucket,
