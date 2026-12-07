@@ -19,7 +19,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from docflow.domain.lgpd import (
-    ANONYMIZED_PASSWORD_PREFIX,
+    ANONYMIZED_HASH_PREFIX,
     ANONYMIZED_USER_NAME,
     DataSubjectRequestError,
     anonymized_email,
@@ -240,7 +240,7 @@ class DataSubjectService:
         now = self.clock()
         user.name = ANONYMIZED_USER_NAME
         user.email = anonymized_email(user.id)
-        user.password_hash = f"{ANONYMIZED_PASSWORD_PREFIX}{secrets.token_hex(16)}"
+        user.password_hash = f"{ANONYMIZED_HASH_PREFIX}{secrets.token_hex(16)}"
         user.status = "INACTIVE"
         user.anonymized_at = now
         shares = self.db.execute(delete(MediaShareModel).where(MediaShareModel.user_id == user.id))

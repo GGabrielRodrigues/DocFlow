@@ -20,8 +20,8 @@ MAX_RETENTION_DAYS = 3650
 # legível sem identificar o titular (RN-04, Art. 16 da LGPD).
 ANONYMIZED_USER_NAME = "Titular anonimizado"
 ANONYMIZED_EMAIL_DOMAIN = "anonimizado.invalid"
-# Prefixo de hash que nenhum algoritmo reconhece: a verificação de senha sempre falha.
-ANONYMIZED_PASSWORD_PREFIX = "anonimizado$"
+# Prefixo de hash que nenhum algoritmo reconhece: a verificação de credencial sempre falha.
+ANONYMIZED_HASH_PREFIX = "anonimizado$"
 
 
 class RetentionPolicyError(ValueError):
