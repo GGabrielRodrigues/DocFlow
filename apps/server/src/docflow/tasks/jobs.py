@@ -880,6 +880,275 @@ def _run_document_generation_job(
         raise self.retry(exc=exc, countdown=countdown) from exc
 
 
+@dataclass(frozen=True, slots=True)
+class _ExportRequest:
+    export_format: str
+    version_number: int
+    storage_bucket: str
+    storage_key: str
+    filename: str
+    template_version_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _ExportContext:
+    document_id: str
+    title: str
+    sections: Any
+    extracted_fields: Any
+    fields_schema: list[dict[str, Any]]
+    template_format: str | None
+    template_content: bytes | None
+
+
+def _fail_job_response(
+    settings: Settings,
+    session_factory: Any,
+    job_id: str,
+    institution_id: str,
+    exc: Exception,
+    attempts: int,
+) -> dict[str, Any]:
+    failed_job = _mark_failed(session_factory, job_id, institution_id, exc, attempts)
+    if failed_job is None:
+        return {"job_id": job_id, "status": "not_found"}
+    if failed_job.state == JobState.CANCELED.value:
+        return {"job_id": job_id, "status": "canceled"}
+    _notify_job_result(settings, session_factory, failed_job, is_success=False)
+    return {"job_id": job_id, "status": "failed", "error": str(exc)}
+
+
+def _requeue_job_for_retry(
+    session_factory: Any,
+    job_id: str,
+    institution_id: str,
+    exc: Exception,
+    attempts: int,
+) -> dict[str, Any] | None:
+    with session_factory() as db:
+        _set_tenant_context(db, institution_id)
+        job = db.get(JobModel, job_id)
+        if job is None or job.institution_id != institution_id:
+            return {"job_id": job_id, "status": "not_found"}
+        if job.state == JobState.CANCELED.value:
+            return {"job_id": job_id, "status": "canceled"}
+        job.state = JobState.QUEUED.value
+        job.attempts = max(job.attempts, attempts)
+        job.error = str(exc)[:2000]
+        db.commit()
+    return None
+
+
+def _parse_export_request(payload: dict[str, Any], expected_bucket: str) -> _ExportRequest:
+    export_format = payload.get("format")
+    version_number = payload.get("version_number")
+    storage_bucket = payload.get("storage_bucket")
+    storage_key = payload.get("storage_key")
+    filename = payload.get("filename")
+    template_version_id = payload.get("template_version_id")
+
+    valid_format = export_format in {"DOCX", "PDF"}
+    valid_version = (
+        not isinstance(version_number, bool)
+        and isinstance(version_number, int)
+        and version_number >= 1
+    )
+    valid_storage = (
+        isinstance(storage_bucket, str)
+        and storage_bucket == expected_bucket
+        and isinstance(storage_key, str)
+    )
+    valid_filename = (
+        isinstance(filename, str)
+        and re.fullmatch(r"[A-Za-z0-9._-]{1,120}", filename) is not None
+    )
+    valid_template = template_version_id is None or isinstance(template_version_id, str)
+
+    if not (valid_format and valid_version and valid_storage and valid_filename and valid_template):
+        raise DocumentExportInputError("Os dados do job de exportação são inválidos")
+
+    return _ExportRequest(
+        export_format=export_format,
+        version_number=version_number,
+        storage_bucket=storage_bucket,
+        storage_key=storage_key,
+        filename=filename,
+        template_version_id=template_version_id,
+    )
+
+
+def _load_export_template(
+    db: Any,
+    institution_id: str,
+    template_version_id: str | None,
+) -> tuple[str | None, bytes | None, list[dict[str, Any]]]:
+    if template_version_id is None:
+        return None, None, []
+    template_version = db.scalar(
+        select(TemplateVersionModel).where(
+            TemplateVersionModel.id == template_version_id,
+            (TemplateVersionModel.institution_id == institution_id)
+            | (TemplateVersionModel.institution_id.is_(None)),
+        )
+    )
+    if template_version is None:
+        raise DocumentExportInputError("A versão do modelo não existe")
+    template = db.scalar(
+        select(TemplateModel).where(
+            TemplateModel.id == template_version.template_id,
+            (TemplateModel.institution_id == institution_id)
+            | (TemplateModel.institution_id.is_(None)),
+        )
+    )
+    if template is None:
+        raise DocumentExportInputError("O modelo do documento não existe")
+    return (
+        template_version.body_format,
+        template_version.body_content,
+        list(template_version.fields_schema or []),
+    )
+
+
+def _load_export_context(
+    session_factory: Any,
+    job_id: str,
+    institution_id: str,
+    request: _ExportRequest,
+) -> tuple[dict[str, Any] | None, _ExportContext | None]:
+    with session_factory() as db:
+        _set_tenant_context(db, institution_id)
+        job = db.scalar(
+            select(JobModel).where(
+                JobModel.id == job_id,
+                JobModel.institution_id == institution_id,
+                JobModel.type == JobType.DOCUMENT_EXPORT.value,
+                JobModel.resource_type == "DOCUMENT",
+            )
+        )
+        if job is None:
+            raise DocumentExportInputError("Job de exportação não encontrado")
+        if job.state == JobState.CANCELED.value:
+            return {"job_id": job_id, "status": "canceled"}, None
+        if job.state == JobState.COMPLETED.value:
+            return {"job_id": job_id, "status": "completed", "progress": 100}, None
+
+        document = db.scalar(
+            select(DocumentModel).where(
+                DocumentModel.id == job.resource_id,
+                DocumentModel.institution_id == institution_id,
+            )
+        )
+        user = db.get(UserModel, job.requested_by_id)
+        if document is None or user is None or user.institution_id != institution_id:
+            raise DocumentExportInputError("Documento ou solicitante da exportação não encontrado")
+        if (
+            document.author_id != user.id
+            and user.role.strip().upper() != "ADMIN"
+            and document.status != DocumentStatus.IN_VALIDATION.value
+        ):
+            raise DocumentExportInputError(
+                "O solicitante não tem mais acesso ao documento exportado"
+            )
+
+        key_prefix = f"{institution_id}/documents/{document.id}/exports/{request.version_number}/"
+        if not request.storage_key.startswith(key_prefix) or not request.storage_key.endswith(
+            f"/{job_id}.{request.export_format.lower()}"
+        ):
+            raise DocumentExportInputError("A chave de storage da exportação é inválida")
+
+        document_version = db.scalar(
+            select(DocumentVersionModel).where(
+                DocumentVersionModel.document_id == document.id,
+                DocumentVersionModel.institution_id == institution_id,
+                DocumentVersionModel.version_number == request.version_number,
+            )
+        )
+        if document_version is None:
+            raise DocumentExportInputError("A versão solicitada do documento não existe")
+        if request.template_version_id != document.template_version_id:
+            raise DocumentExportInputError(
+                "A versão do modelo mudou desde a solicitação de exportação"
+            )
+
+        template_format, template_content, fields_schema = _load_export_template(
+            db, institution_id, request.template_version_id
+        )
+        return None, _ExportContext(
+            document_id=document.id,
+            title=document_version.title,
+            sections=document_version.sections,
+            extracted_fields=document_version.extracted_fields,
+            fields_schema=fields_schema,
+            template_format=template_format,
+            template_content=template_content,
+        )
+
+
+def _complete_export_job(
+    session_factory: Any,
+    storage: S3ObjectStorage,
+    job_id: str,
+    institution_id: str,
+    request: _ExportRequest,
+    document_id: str,
+    attempts: int,
+) -> tuple[dict[str, Any] | None, JobModel | None]:
+    with session_factory() as db:
+        _set_tenant_context(db, institution_id)
+        job = db.scalar(
+            select(JobModel)
+            .where(JobModel.id == job_id, JobModel.institution_id == institution_id)
+            .with_for_update()
+        )
+        if job is None:
+            return {"job_id": job_id, "status": "not_found"}, None
+        if job.state == JobState.CANCELED.value:
+            storage.delete_object(bucket=request.storage_bucket, key=request.storage_key)
+            return {"job_id": job_id, "status": "canceled"}, None
+        if job.state == JobState.COMPLETED.value:
+            return {"job_id": job_id, "status": "completed", "progress": 100}, None
+
+        user = db.get(UserModel, job.requested_by_id)
+        if user is None or user.institution_id != institution_id:
+            raise DocumentExportInputError("Solicitante da exportação não encontrado")
+        job.state = JobState.COMPLETED.value
+        job.progress = 100
+        job.error = None
+        job.attempts = max(job.attempts, attempts)
+        db.add(
+            AuditLogModel(
+                institution_id=institution_id,
+                user_id=user.id,
+                action="document.exported",
+                resource_type="document",
+                resource_id=document_id,
+                details={
+                    "job_id": job_id,
+                    "version": request.version_number,
+                    "format": request.export_format,
+                    "storage_key": request.storage_key,
+                },
+            )
+        )
+        db.commit()
+        return None, job
+
+
+def _build_storage(settings: Settings, error_cls: type[Exception], message: str) -> S3ObjectStorage:
+    if (
+        not settings.storage_endpoint
+        or not settings.storage_access_key
+        or not settings.storage_secret_key
+    ):
+        raise error_cls(message)
+    return S3ObjectStorage(
+        endpoint=settings.storage_endpoint,
+        access_key=settings.storage_access_key,
+        secret_key=settings.storage_secret_key,
+        region=settings.storage_region,
+    )
+
+
 def _run_document_export_job(
     self: Task,
     settings: Settings,
@@ -889,273 +1158,94 @@ def _run_document_export_job(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     retry_number = int(getattr(self.request, "retries", 0))
-    storage: S3ObjectStorage | None = None
-    storage_bucket: str | None = None
-    storage_key: str | None = None
     try:
-        export_format = payload.get("format")
-        version_number = payload.get("version_number")
-        storage_bucket_value = payload.get("storage_bucket")
-        storage_key_value = payload.get("storage_key")
-        filename = payload.get("filename")
-        template_version_id = payload.get("template_version_id")
-        if (
-            export_format not in {"DOCX", "PDF"}
-            or isinstance(version_number, bool)
-            or not isinstance(version_number, int)
-            or version_number < 1
-            or not isinstance(storage_bucket_value, str)
-            or storage_bucket_value != settings.storage_bucket_documents
-            or not isinstance(storage_key_value, str)
-            or not isinstance(filename, str)
-            or re.fullmatch(r"[A-Za-z0-9._-]{1,120}", filename) is None
-            or (
-                template_version_id is not None
-                and not isinstance(template_version_id, str)
-            )
-        ):
-            raise DocumentExportInputError("Os dados do job de exportação são inválidos")
-
-        with session_factory() as db:
-            _set_tenant_context(db, institution_id)
-            job = db.scalar(
-                select(JobModel).where(
-                    JobModel.id == job_id,
-                    JobModel.institution_id == institution_id,
-                    JobModel.type == JobType.DOCUMENT_EXPORT.value,
-                    JobModel.resource_type == "DOCUMENT",
-                )
-            )
-            if job is None:
-                raise DocumentExportInputError("Job de exportação não encontrado")
-            if job.state == JobState.CANCELED.value:
-                return {"job_id": job_id, "status": "canceled"}
-            if job.state == JobState.COMPLETED.value:
-                return {"job_id": job_id, "status": "completed", "progress": 100}
-
-            document = db.scalar(
-                select(DocumentModel).where(
-                    DocumentModel.id == job.resource_id,
-                    DocumentModel.institution_id == institution_id,
-                )
-            )
-            user = db.get(UserModel, job.requested_by_id)
-            if document is None or user is None or user.institution_id != institution_id:
-                raise DocumentExportInputError("Documento ou solicitante da exportação não encontrado")
-            if (
-                document.author_id != user.id
-                and user.role.strip().upper() != "ADMIN"
-                and document.status != DocumentStatus.IN_VALIDATION.value
-            ):
-                raise DocumentExportInputError(
-                    "O solicitante não tem mais acesso ao documento exportado"
-                )
-            key_prefix = (
-                f"{institution_id}/documents/{document.id}/exports/{version_number}/"
-            )
-            if not storage_key_value.startswith(key_prefix) or not storage_key_value.endswith(
-                f"/{job_id}.{export_format.lower()}"
-            ):
-                raise DocumentExportInputError("A chave de storage da exportação é inválida")
-
-            document_version = db.scalar(
-                select(DocumentVersionModel).where(
-                    DocumentVersionModel.document_id == document.id,
-                    DocumentVersionModel.institution_id == institution_id,
-                    DocumentVersionModel.version_number == version_number,
-                )
-            )
-            if document_version is None:
-                raise DocumentExportInputError("A versão solicitada do documento não existe")
-            if template_version_id != document.template_version_id:
-                raise DocumentExportInputError(
-                    "A versão do modelo mudou desde a solicitação de exportação"
-                )
-
-            template_format: str | None = None
-            template_content: bytes | None = None
-            fields_schema: list[dict[str, Any]] = []
-            if template_version_id is not None:
-                template_version = db.scalar(
-                    select(TemplateVersionModel).where(
-                        TemplateVersionModel.id == template_version_id,
-                        (TemplateVersionModel.institution_id == institution_id)
-                        | (TemplateVersionModel.institution_id.is_(None)),
-                    )
-                )
-                if template_version is None:
-                    raise DocumentExportInputError("A versão do modelo não existe")
-                template = db.scalar(
-                    select(TemplateModel).where(
-                        TemplateModel.id == template_version.template_id,
-                        (TemplateModel.institution_id == institution_id)
-                        | (TemplateModel.institution_id.is_(None)),
-                    )
-                )
-                if template is None:
-                    raise DocumentExportInputError("O modelo do documento não existe")
-                template_format = template_version.body_format
-                template_content = template_version.body_content
-                fields_schema = list(template_version.fields_schema or [])
-
-            title = document_version.title
-            sections = document_version.sections
-            extracted_fields = document_version.extracted_fields
-            document_id = document.id
-
-        if not settings.storage_endpoint or not settings.storage_access_key or not settings.storage_secret_key:
-            raise DocumentExportInputError("Storage S3 não configurado para exportação")
-
-        if progress_result := _update_progress(
-            self, session_factory, job_id, institution_id, 10
-        ):
-            return {"job_id": job_id, "status": progress_result}
-        storage = S3ObjectStorage(
-            endpoint=settings.storage_endpoint,
-            access_key=settings.storage_access_key,
-            secret_key=settings.storage_secret_key,
-            region=settings.storage_region,
+        request = _parse_export_request(payload, settings.storage_bucket_documents)
+        early_response, context = _load_export_context(
+            session_factory, job_id, institution_id, request
         )
-        storage_bucket = storage_bucket_value
-        storage_key = storage_key_value
+        if early_response is not None or context is None:
+            return early_response or {"job_id": job_id, "status": "not_found"}
+
+        storage = _build_storage(
+            settings, DocumentExportInputError, "Storage S3 não configurado para exportação"
+        )
+        if progress_result := _update_progress(self, session_factory, job_id, institution_id, 10):
+            return {"job_id": job_id, "status": progress_result}
 
         rendered_content = render_document_export(
-            title=title,
-            sections=sections,
-            extracted_fields=extracted_fields,
-            fields_schema=fields_schema,
-            template_format=template_format,
-            template_content=template_content,
-            export_format=export_format,
+            title=context.title,
+            sections=context.sections,
+            extracted_fields=context.extracted_fields,
+            fields_schema=context.fields_schema,
+            template_format=context.template_format,
+            template_content=context.template_content,
+            export_format=request.export_format,
             libreoffice_binary=settings.libreoffice_binary,
             timeout_seconds=settings.libreoffice_timeout_seconds,
         )
-        if progress_result := _update_progress(
-            self, session_factory, job_id, institution_id, 85
-        ):
+        if progress_result := _update_progress(self, session_factory, job_id, institution_id, 85):
             return {"job_id": job_id, "status": progress_result}
         if _is_job_canceled(session_factory, job_id, institution_id):
             return {"job_id": job_id, "status": "canceled"}
 
         content_type = (
             "application/pdf"
-            if export_format == "PDF"
+            if request.export_format == "PDF"
             else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )
         storage.put_object(
-            bucket=storage_bucket,
-            key=storage_key,
+            bucket=request.storage_bucket,
+            key=request.storage_key,
             body=rendered_content,
             content_type=content_type,
         )
-        with session_factory() as db:
-            _set_tenant_context(db, institution_id)
-            job = db.scalar(
-                select(JobModel)
-                .where(
-                    JobModel.id == job_id,
-                    JobModel.institution_id == institution_id,
-                )
-                .with_for_update()
-            )
-            if job is None:
-                return {"job_id": job_id, "status": "not_found"}
-            if job.state == JobState.CANCELED.value:
-                storage.delete_object(bucket=storage_bucket, key=storage_key)
-                return {"job_id": job_id, "status": "canceled"}
-            if job.state == JobState.COMPLETED.value:
-                return {"job_id": job_id, "status": "completed", "progress": 100}
-
-            user = db.get(UserModel, job.requested_by_id)
-            if user is None or user.institution_id != institution_id:
-                raise DocumentExportInputError("Solicitante da exportação não encontrado")
-            job.state = JobState.COMPLETED.value
-            job.progress = 100
-            job.error = None
-            job.attempts = max(job.attempts, retry_number + 1)
-            db.add(
-                AuditLogModel(
-                    institution_id=institution_id,
-                    user_id=user.id,
-                    action="document.exported",
-                    resource_type="document",
-                    resource_id=document_id,
-                    details={
-                        "job_id": job_id,
-                        "version": version_number,
-                        "format": export_format,
-                        "storage_key": storage_key,
-                    },
-                )
-            )
-            db.commit()
+        early_done, completed_job = _complete_export_job(
+            session_factory,
+            storage,
+            job_id,
+            institution_id,
+            request,
+            context.document_id,
+            retry_number + 1,
+        )
+        if early_done is not None:
+            return early_done
 
         self.update_state(
             task_id=self.request.id,
             state="PROGRESS",
-            meta={
-                "job_id": job_id,
-                "progress": 100,
-                "document_id": document_id,
-            },
+            meta={"job_id": job_id, "progress": 100, "document_id": context.document_id},
         )
-        _notify_job_result(settings, session_factory, job, is_success=True)
+        if completed_job is not None:
+            _notify_job_result(settings, session_factory, completed_job, is_success=True)
         return {
             "job_id": job_id,
             "status": "completed",
             "progress": 100,
-            "document_id": document_id,
+            "document_id": context.document_id,
         }
     except (DocumentExportInputError, DocumentExportRenderError) as exc:
-        failed_job = _mark_failed(
-            session_factory,
-            job_id,
-            institution_id,
-            exc,
-            retry_number + 1,
+        return _fail_job_response(
+            settings, session_factory, job_id, institution_id, exc, retry_number + 1
         )
-        if failed_job is None:
-            return {"job_id": job_id, "status": "not_found"}
-        if failed_job.state == JobState.CANCELED.value:
-            return {"job_id": job_id, "status": "canceled"}
-        _notify_job_result(settings, session_factory, failed_job, is_success=False)
-        return {"job_id": job_id, "status": "failed", "error": str(exc)}
     except Exception as exc:
         if _is_job_canceled(session_factory, job_id, institution_id):
             return {"job_id": job_id, "status": "canceled"}
         if retry_number >= MAX_DOCUMENT_EXPORT_RETRIES:
-            failed_job = _mark_failed(
-                session_factory,
-                job_id,
-                institution_id,
-                exc,
-                retry_number + 1,
+            return _fail_job_response(
+                settings, session_factory, job_id, institution_id, exc, retry_number + 1
             )
-            if failed_job is None:
-                return {"job_id": job_id, "status": "not_found"}
-            if failed_job.state == JobState.CANCELED.value:
-                return {"job_id": job_id, "status": "canceled"}
-            _notify_job_result(settings, session_factory, failed_job, is_success=False)
-            return {"job_id": job_id, "status": "failed", "error": str(exc)}
-
-        with session_factory() as db:
-            _set_tenant_context(db, institution_id)
-            job = db.get(JobModel, job_id)
-            if job is None or job.institution_id != institution_id:
-                return {"job_id": job_id, "status": "not_found"}
-            if job.state == JobState.CANCELED.value:
-                return {"job_id": job_id, "status": "canceled"}
-            job.state = JobState.QUEUED.value
-            job.attempts = max(job.attempts, retry_number + 1)
-            job.error = str(exc)[:2000]
-            db.commit()
+        requeue_response = _requeue_job_for_retry(
+            session_factory, job_id, institution_id, exc, retry_number + 1
+        )
+        if requeue_response is not None:
+            return requeue_response
         countdown = min(30 * (2**retry_number), 600)
         raise self.retry(exc=exc, countdown=countdown) from exc
 
 
-def run_job_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]:
-    app_config = self.app.conf
-    settings = Settings(
+def _build_worker_settings(app_config: Any) -> Settings:
+    return Settings(
         database_url=str(app_config.docflow_database_url),
         storage_endpoint=app_config.docflow_storage_endpoint,
         storage_access_key=app_config.docflow_storage_access_key,
@@ -1181,88 +1271,89 @@ def run_job_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]
         llm_max_retries=int(app_config.docflow_llm_max_retries),
         llm_max_output_tokens=int(app_config.docflow_llm_max_output_tokens),
     )
-    session_factory = create_session_factory(settings)
+
+
+def _claim_job_for_processing(
+    session_factory: Any,
+    job_id: str,
+    institution_id: str,
+    attempts: int,
+) -> tuple[dict[str, Any] | None, tuple[str, dict[str, Any], str] | None]:
     with session_factory() as db:
         _set_tenant_context(db, institution_id)
         job: JobModel | None = db.get(JobModel, job_id)
         if job is None or job.institution_id != institution_id:
-            return {"job_id": job_id, "status": "not_found"}
+            return {"job_id": job_id, "status": "not_found"}, None
         if job.state == JobState.CANCELED.value:
-            return {"job_id": job_id, "status": "canceled"}
+            return {"job_id": job_id, "status": "canceled"}, None
         if job.state == JobState.COMPLETED.value:
-            return {"job_id": job_id, "status": "completed", "progress": 100}
+            return {"job_id": job_id, "status": "completed", "progress": 100}, None
         job.state = JobState.PROCESSING.value
         job.progress = 0
         job.error = None
-        job.attempts = max(job.attempts, int(getattr(self.request, "retries", 0)) + 1)
-        media_id = job.resource_id
-        payload = dict(job.payload or {})
-        job_type = job.type
+        job.attempts = max(job.attempts, attempts)
+        claimed = (job.resource_id, dict(job.payload or {}), job.type)
         db.commit()
+    return None, claimed
 
-    retry_number = int(getattr(self.request, "retries", 0))
-    if job_type == JobType.VIDEO_COMPRESSION.value:
-        # A compressão tem task própria na fila `cpu` (WK-09); isto só cobre mensagens
-        # publicadas na task genérica.
-        from docflow.tasks.compression import compress_video_impl
 
-        return compress_video_impl(self, job_id, institution_id)
-    if job_type == JobType.DOCUMENT_EXPORT.value:
-        return _run_document_export_job(
-            self,
-            settings,
-            session_factory,
-            job_id,
-            institution_id,
-            payload,
-        )
-    if job_type == JobType.DOCUMENT_GENERATION.value:
-        return _run_document_generation_job(
-            self,
-            settings,
-            session_factory,
-            job_id,
-            institution_id,
-            payload,
-        )
+def _parse_transcription_options(payload: dict[str, Any]) -> tuple[str, int | None]:
+    language = payload.get("language", "pt-BR")
+    if not isinstance(language, str):
+        raise TranscriptionInputError("O idioma da transcrição é inválido")
+    expected_speakers = payload.get("expected_speakers")
+    if expected_speakers is not None and (
+        isinstance(expected_speakers, bool)
+        or not isinstance(expected_speakers, int)
+        or expected_speakers < 1
+    ):
+        raise TranscriptionInputError("O número esperado de falantes deve ser positivo")
+    return language, expected_speakers
 
-    try:
-        if job_type != JobType.TRANSCRIPTION.value:
-            raise TranscriptionInputError(f"Tipo de job não suportado: {job_type}")
+
+def _load_transcription_media(
+    session_factory: Any,
+    institution_id: str,
+    media_id: str,
+) -> tuple[str, str]:
+    with session_factory() as db:
+        media: MediaModel | None = db.get(MediaModel, media_id)
         if (
-            not settings.storage_endpoint
-            or not settings.storage_access_key
-            or not settings.storage_secret_key
+            media is None
+            or media.institution_id != institution_id
+            or media.status != "READY"
+            or media.has_audio is not True
         ):
-            raise TranscriptionInputError("Storage S3 não configurado para transcrição")
+            raise TranscriptionInputError(
+                "A mídia não está disponível ou não contém áudio validado"
+            )
+        # RN-15: a habilitação pode ter sido revogada depois de o job entrar na fila.
+        try:
+            ensure_ai_processing_enabled(db, institution_id)
+        except AIProcessingDisabledError as error:
+            raise TranscriptionInputError(str(error)) from error
+        return media.storage_bucket, media.storage_key
 
-        with session_factory() as db:
-            media: MediaModel | None = db.get(MediaModel, media_id)
-            if (
-                media is None
-                or media.institution_id != institution_id
-                or media.status != "READY"
-                or media.has_audio is not True
-            ):
-                raise TranscriptionInputError(
-                    "A mídia não está disponível ou não contém áudio validado"
-                )
-            bucket, key = media.storage_bucket, media.storage_key
-            # RN-15: a habilitação pode ter sido revogada depois de o job entrar na fila.
-            try:
-                ensure_ai_processing_enabled(db, institution_id)
-            except AIProcessingDisabledError as error:
-                raise TranscriptionInputError(str(error)) from error
+
+def _run_transcription_job(
+    self: Task,
+    settings: Settings,
+    session_factory: Any,
+    job_id: str,
+    institution_id: str,
+    media_id: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    retry_number = int(getattr(self.request, "retries", 0))
+    try:
+        storage = _build_storage(
+            settings, TranscriptionInputError, "Storage S3 não configurado para transcrição"
+        )
+        bucket, key = _load_transcription_media(session_factory, institution_id, media_id)
 
         if progress_result := _update_progress(self, session_factory, job_id, institution_id, 5):
             return {"job_id": job_id, "status": progress_result}
 
-        storage = S3ObjectStorage(
-            endpoint=settings.storage_endpoint,
-            access_key=settings.storage_access_key,
-            secret_key=settings.storage_secret_key,
-            region=settings.storage_region,
-        )
         media_url = storage.presign_object(
             bucket=bucket,
             key=key,
@@ -1271,10 +1362,7 @@ def run_job_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]
                 int(settings.ffmpeg_timeout_seconds) + 900,
             ),
         )
-        normalizer = FFmpegAudioNormalizer(
-            settings.ffmpeg_binary,
-            settings.ffmpeg_timeout_seconds,
-        )
+        normalizer = FFmpegAudioNormalizer(settings.ffmpeg_binary, settings.ffmpeg_timeout_seconds)
 
         def is_canceled() -> bool:
             return _is_job_canceled(session_factory, job_id, institution_id)
@@ -1287,18 +1375,7 @@ def run_job_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]
             ):
                 return {"job_id": job_id, "status": progress_result}
 
-            language_value = payload.get("language", "pt-BR")
-            if not isinstance(language_value, str):
-                raise TranscriptionInputError("O idioma da transcrição é inválido")
-            language = language_value
-            expected_speakers_value = payload.get("expected_speakers")
-            if expected_speakers_value is not None and (
-                isinstance(expected_speakers_value, bool)
-                or not isinstance(expected_speakers_value, int)
-                or expected_speakers_value < 1
-            ):
-                raise TranscriptionInputError("O número esperado de falantes deve ser positivo")
-            expected_speakers = expected_speakers_value
+            language, expected_speakers = _parse_transcription_options(payload)
             provider = create_transcription_provider(settings)
             if progress_result := _update_progress(
                 self, session_factory, job_id, institution_id, 50
@@ -1322,13 +1399,7 @@ def run_job_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]
 
         quotas = _quota_service(settings, session_factory)
         status, completed_job, quota_alerts = _persist_transcription(
-            session_factory,
-            job_id,
-            institution_id,
-            media_id,
-            language,
-            result,
-            quotas=quotas,
+            session_factory, job_id, institution_id, media_id, language, result, quotas=quotas
         )
         quotas.notify(quota_alerts)
         if status != "completed":
@@ -1347,30 +1418,14 @@ def run_job_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]
         if _is_job_canceled(session_factory, job_id, institution_id):
             return {"job_id": job_id, "status": "canceled"}
         if isinstance(exc, TranscriptionInputError) or retry_number >= MAX_TRANSCRIPTION_RETRIES:
-            failed_job = _mark_failed(
-                session_factory,
-                job_id,
-                institution_id,
-                exc,
-                retry_number + 1,
+            return _fail_job_response(
+                settings, session_factory, job_id, institution_id, exc, retry_number + 1
             )
-            if failed_job is None:
-                return {"job_id": job_id, "status": "not_found"}
-            if failed_job.state == JobState.CANCELED.value:
-                return {"job_id": job_id, "status": "canceled"}
-            _notify_job_result(settings, session_factory, failed_job, is_success=False)
-            return {"job_id": job_id, "status": "failed", "error": str(exc)}
-
-        with session_factory() as db:
-            job = db.get(JobModel, job_id)
-            if job is None or job.institution_id != institution_id:
-                return {"job_id": job_id, "status": "not_found"}
-            if job.state == JobState.CANCELED.value:
-                return {"job_id": job_id, "status": "canceled"}
-            job.state = JobState.QUEUED.value
-            job.attempts = max(job.attempts, retry_number + 1)
-            job.error = str(exc)[:2000]
-            db.commit()
+        requeue_response = _requeue_job_for_retry(
+            session_factory, job_id, institution_id, exc, retry_number + 1
+        )
+        if requeue_response is not None:
+            return requeue_response
         retry_after = (
             exc.retry_after_seconds if isinstance(exc, TranscriptionRateLimitError) else None
         )
@@ -1378,3 +1433,43 @@ def run_job_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]
         if retry_after is not None:
             countdown = min(max(0, int(retry_after)), 600)
         raise self.retry(exc=exc, countdown=countdown) from exc
+
+
+def run_job_impl(self: Task, job_id: str, institution_id: str) -> dict[str, Any]:
+    settings = _build_worker_settings(self.app.conf)
+    session_factory = create_session_factory(settings)
+    retry_number = int(getattr(self.request, "retries", 0))
+
+    early_response, claimed = _claim_job_for_processing(
+        session_factory, job_id, institution_id, retry_number + 1
+    )
+    if early_response is not None or claimed is None:
+        return early_response or {"job_id": job_id, "status": "not_found"}
+
+    media_id, payload, job_type = claimed
+    if job_type == JobType.VIDEO_COMPRESSION.value:
+        # A compressão tem task própria na fila `cpu` (WK-09); isto só cobre mensagens
+        # publicadas na task genérica.
+        from docflow.tasks.compression import compress_video_impl
+
+        return compress_video_impl(self, job_id, institution_id)
+    if job_type == JobType.DOCUMENT_EXPORT.value:
+        return _run_document_export_job(
+            self, settings, session_factory, job_id, institution_id, payload
+        )
+    if job_type == JobType.DOCUMENT_GENERATION.value:
+        return _run_document_generation_job(
+            self, settings, session_factory, job_id, institution_id, payload
+        )
+    if job_type != JobType.TRANSCRIPTION.value:
+        return _fail_job_response(
+            settings,
+            session_factory,
+            job_id,
+            institution_id,
+            TranscriptionInputError(f"Tipo de job não suportado: {job_type}"),
+            retry_number + 1,
+        )
+    return _run_transcription_job(
+        self, settings, session_factory, job_id, institution_id, media_id, payload
+    )
