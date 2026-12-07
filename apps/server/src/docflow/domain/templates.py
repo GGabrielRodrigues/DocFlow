@@ -58,82 +58,103 @@ _FIELD_RULES: dict[TemplateFieldType, frozenset[str]] = {
 }
 
 
+def _validate_text_rules(key: str, validation: dict[str, Any]) -> None:
+    _validate_integer_rule(key, validation, "min_length")
+    _validate_integer_rule(key, validation, "max_length")
+    if (
+        "min_length" in validation
+        and "max_length" in validation
+        and validation["min_length"] > validation["max_length"]
+    ):
+        raise TemplateValidationError(f"Campo {key}: min_length excede max_length")
+    _validate_pattern(key, validation, "pattern")
+
+
+def _validate_date_bound(key: str, validation: dict[str, Any], rule: str) -> None:
+    if rule not in validation:
+        return
+    value = validation[rule]
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        raise TemplateValidationError(f"Campo {key}: {rule} deve usar o formato YYYY-MM-DD")
+    if _is_invalid_iso_date(value):
+        raise TemplateValidationError(
+            f"Campo {key}: {rule} deve ser uma data válida no formato YYYY-MM-DD"
+        )
+
+
+def _validate_date_rules(key: str, validation: dict[str, Any]) -> None:
+    _validate_date_bound(key, validation, "min_date")
+    _validate_date_bound(key, validation, "max_date")
+    if (
+        "min_date" in validation
+        and "max_date" in validation
+        and validation["min_date"] > validation["max_date"]
+    ):
+        raise TemplateValidationError(f"Campo {key}: min_date excede max_date")
+
+
+def _validate_list_rules(key: str, validation: dict[str, Any]) -> None:
+    _validate_integer_rule(key, validation, "min_items")
+    _validate_integer_rule(key, validation, "max_items")
+    if (
+        "min_items" in validation
+        and "max_items" in validation
+        and validation["min_items"] > validation["max_items"]
+    ):
+        raise TemplateValidationError(f"Campo {key}: min_items excede max_items")
+    _validate_pattern(key, validation, "item_pattern")
+
+
+_SCHEMA_RULE_VALIDATORS = {
+    TemplateFieldType.TEXT: _validate_text_rules,
+    TemplateFieldType.DATE: _validate_date_rules,
+    TemplateFieldType.LIST: _validate_list_rules,
+}
+
+_VALID_FIELD_TYPES = frozenset(item.value for item in TemplateFieldType)
+
+
+def _validate_single_field_schema(index: int, field: dict[str, Any], keys: set[str]) -> None:
+    key = field.get("key")
+    label = field.get("label")
+    field_type = field.get("type")
+    required = field.get("required")
+    validation = field.get("validation", {})
+
+    if not isinstance(key, str) or not _FIELD_KEY.fullmatch(key):
+        raise TemplateValidationError(
+            f"Campo {index + 1}: key deve usar snake_case ASCII e começar com letra"
+        )
+    if key in keys:
+        raise TemplateValidationError(f"Chave de campo duplicada: {key}")
+    keys.add(key)
+    if not isinstance(label, str) or not label.strip():
+        raise TemplateValidationError(f"Campo {key}: label é obrigatório")
+    if field_type not in _VALID_FIELD_TYPES:
+        raise TemplateValidationError(f"Campo {key}: tipo não suportado")
+    if not isinstance(required, bool):
+        raise TemplateValidationError(f"Campo {key}: required deve ser booleano")
+    if not isinstance(validation, dict):
+        raise TemplateValidationError(f"Campo {key}: validation deve ser um objeto")
+
+    field_enum = TemplateFieldType(field_type)
+    unknown_rules = set(validation) - _FIELD_RULES[field_enum]
+    if unknown_rules:
+        raise TemplateValidationError(
+            f"Campo {key}: regra(s) não suportada(s) para {field_type}: "
+            f"{', '.join(sorted(unknown_rules))}"
+        )
+
+    _SCHEMA_RULE_VALIDATORS[field_enum](key, validation)
+
+
 def validate_fields_schema(fields: list[dict[str, Any]]) -> None:
     if not fields:
         raise TemplateValidationError("O modelo deve definir ao menos um campo")
 
     keys: set[str] = set()
     for index, field in enumerate(fields):
-        key = field.get("key")
-        label = field.get("label")
-        field_type = field.get("type")
-        required = field.get("required")
-        validation = field.get("validation", {})
-
-        if not isinstance(key, str) or not _FIELD_KEY.fullmatch(key):
-            raise TemplateValidationError(
-                f"Campo {index + 1}: key deve usar snake_case ASCII e começar com letra"
-            )
-        if key in keys:
-            raise TemplateValidationError(f"Chave de campo duplicada: {key}")
-        keys.add(key)
-        if not isinstance(label, str) or not label.strip():
-            raise TemplateValidationError(f"Campo {key}: label é obrigatório")
-        if field_type not in {item.value for item in TemplateFieldType}:
-            raise TemplateValidationError(f"Campo {key}: tipo não suportado")
-        if not isinstance(required, bool):
-            raise TemplateValidationError(f"Campo {key}: required deve ser booleano")
-        if not isinstance(validation, dict):
-            raise TemplateValidationError(f"Campo {key}: validation deve ser um objeto")
-
-        field_enum = TemplateFieldType(field_type)
-        unknown_rules = set(validation) - _FIELD_RULES[field_enum]
-        if unknown_rules:
-            raise TemplateValidationError(
-                f"Campo {key}: regra(s) não suportada(s) para {field_type}: "
-                f"{', '.join(sorted(unknown_rules))}"
-            )
-
-        if field_enum == TemplateFieldType.TEXT:
-            _validate_integer_rule(key, validation, "min_length")
-            _validate_integer_rule(key, validation, "max_length")
-            if (
-                "min_length" in validation
-                and "max_length" in validation
-                and validation["min_length"] > validation["max_length"]
-            ):
-                raise TemplateValidationError(f"Campo {key}: min_length excede max_length")
-            _validate_pattern(key, validation, "pattern")
-        elif field_enum == TemplateFieldType.DATE:
-            for rule in ("min_date", "max_date"):
-                if rule in validation:
-                    value = validation[rule]
-                    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-                        raise TemplateValidationError(
-                            f"Campo {key}: {rule} deve usar o formato YYYY-MM-DD"
-                        )
-                    try:
-                        date.fromisoformat(value)
-                    except ValueError as error:
-                        raise TemplateValidationError(
-                            f"Campo {key}: {rule} deve ser uma data válida no formato YYYY-MM-DD"
-                        ) from error
-            if (
-                "min_date" in validation
-                and "max_date" in validation
-                and validation["min_date"] > validation["max_date"]
-            ):
-                raise TemplateValidationError(f"Campo {key}: min_date excede max_date")
-        else:
-            _validate_integer_rule(key, validation, "min_items")
-            _validate_integer_rule(key, validation, "max_items")
-            if (
-                "min_items" in validation
-                and "max_items" in validation
-                and validation["min_items"] > validation["max_items"]
-            ):
-                raise TemplateValidationError(f"Campo {key}: min_items excede max_items")
-            _validate_pattern(key, validation, "item_pattern")
+        _validate_single_field_schema(index, field, keys)
 
 
 def _validate_integer_rule(key: str, rules: dict[str, Any], rule: str) -> None:
@@ -156,36 +177,38 @@ def _validate_pattern(key: str, rules: dict[str, Any], rule: str) -> None:
         raise TemplateValidationError(f"Campo {key}: {rule} é inválido") from error
 
 
-def validate_field_value(field: dict[str, Any], value: Any) -> None:
-    key = field["key"]
-    field_type = TemplateFieldType(field["type"])
-    validation = field.get("validation", {})
+def _validate_text_value(
+    key: str, _field: dict[str, Any], value: Any, validation: dict[str, Any]
+) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise TemplateValidationError(f"Campo {key}: informe um texto não vazio")
+    if "min_length" in validation and len(value) < validation["min_length"]:
+        raise TemplateValidationError(f"Campo {key}: texto menor que o mínimo permitido")
+    if "max_length" in validation and len(value) > validation["max_length"]:
+        raise TemplateValidationError(f"Campo {key}: texto maior que o máximo permitido")
+    pattern = validation.get("pattern")
+    if pattern is not None and re.fullmatch(pattern, value) is None:
+        raise TemplateValidationError(f"Campo {key}: texto não corresponde ao formato esperado")
 
-    if field_type == TemplateFieldType.TEXT:
-        if not isinstance(value, str) or not value.strip():
-            raise TemplateValidationError(f"Campo {key}: informe um texto não vazio")
-        if "min_length" in validation and len(value) < validation["min_length"]:
-            raise TemplateValidationError(f"Campo {key}: texto menor que o mínimo permitido")
-        if "max_length" in validation and len(value) > validation["max_length"]:
-            raise TemplateValidationError(f"Campo {key}: texto maior que o máximo permitido")
-        pattern = validation.get("pattern")
-        if pattern is not None and re.fullmatch(pattern, value) is None:
-            raise TemplateValidationError(f"Campo {key}: texto não corresponde ao formato esperado")
-        return
 
-    if field_type == TemplateFieldType.DATE:
-        if (
-            not isinstance(value, str)
-            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value)
-            or _is_invalid_iso_date(value)
-        ):
-            raise TemplateValidationError(f"Campo {key}: informe uma data válida em YYYY-MM-DD")
-        if "min_date" in validation and value < validation["min_date"]:
-            raise TemplateValidationError(f"Campo {key}: data anterior ao mínimo permitido")
-        if "max_date" in validation and value > validation["max_date"]:
-            raise TemplateValidationError(f"Campo {key}: data posterior ao máximo permitido")
-        return
+def _validate_date_value(
+    key: str, _field: dict[str, Any], value: Any, validation: dict[str, Any]
+) -> None:
+    if (
+        not isinstance(value, str)
+        or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value)
+        or _is_invalid_iso_date(value)
+    ):
+        raise TemplateValidationError(f"Campo {key}: informe uma data válida em YYYY-MM-DD")
+    if "min_date" in validation and value < validation["min_date"]:
+        raise TemplateValidationError(f"Campo {key}: data anterior ao mínimo permitido")
+    if "max_date" in validation and value > validation["max_date"]:
+        raise TemplateValidationError(f"Campo {key}: data posterior ao máximo permitido")
 
+
+def _validate_list_value(
+    key: str, field: dict[str, Any], value: Any, validation: dict[str, Any]
+) -> None:
     if not isinstance(value, list) or not all(
         isinstance(item, str) and item.strip() for item in value
     ):
@@ -199,6 +222,20 @@ def validate_field_value(field: dict[str, Any], value: Any) -> None:
     pattern = validation.get("item_pattern")
     if pattern is not None and any(re.fullmatch(pattern, item) is None for item in value):
         raise TemplateValidationError(f"Campo {key}: um item não corresponde ao formato esperado")
+
+
+_FIELD_VALUE_VALIDATORS = {
+    TemplateFieldType.TEXT: _validate_text_value,
+    TemplateFieldType.DATE: _validate_date_value,
+    TemplateFieldType.LIST: _validate_list_value,
+}
+
+
+def validate_field_value(field: dict[str, Any], value: Any) -> None:
+    key = field["key"]
+    field_type = TemplateFieldType(field["type"])
+    validation = field.get("validation", {})
+    _FIELD_VALUE_VALIDATORS[field_type](key, field, value, validation)
 
 
 def _is_invalid_iso_date(value: str) -> bool:
