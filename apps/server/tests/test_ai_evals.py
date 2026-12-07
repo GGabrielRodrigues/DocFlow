@@ -22,6 +22,7 @@ from docflow.domain.document_generation import (
 )
 from docflow.domain.evals import (
     DiarizationSegment,
+    DocumentCaseEvalInput,
     EvalReport,
     EvalThresholds,
     EvaluationChecks,
@@ -30,7 +31,6 @@ from docflow.domain.evals import (
     compare_eval_reports,
     compute_der,
     compute_wer,
-    DocumentCaseEvalInput,
     evaluate_document_case,
     render_comparison_markdown,
     render_report_markdown,

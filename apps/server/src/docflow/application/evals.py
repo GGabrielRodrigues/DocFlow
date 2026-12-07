@@ -16,6 +16,7 @@ from docflow.domain.document_generation import (
 )
 from docflow.domain.evals import (
     DiarizationSegment,
+    DocumentCaseEvalInput,
     DocumentCaseEvalResult,
     EvalReport,
     EvalThresholds,
@@ -24,7 +25,6 @@ from docflow.domain.evals import (
     TranscriptionCaseEvalResult,
     compute_der,
     compute_wer,
-    DocumentCaseEvalInput,
     evaluate_document_case,
     summarize_document_evals,
     summarize_transcription_evals,
